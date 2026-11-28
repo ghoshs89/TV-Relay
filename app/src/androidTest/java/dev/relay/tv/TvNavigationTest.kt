@@ -51,13 +51,13 @@ class TvNavigationTest {
             // Home first, so the tab switch below isn't undone by start-up.
             if (device.wait(Until.findObject(By.text("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
-            check(scenario, tab = 1, ready = "All channels", listPrefix = "ch:", name = "Live TV")
-            check(scenario, tab = 2, ready = "Top rated", listPrefix = "mv:", name = "Movies")
-            check(scenario, tab = 3, ready = "Top rated", listPrefix = "sr:", name = "Series")
+            check(scenario, tab = 1, ready = "All channels", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
+            check(scenario, tab = 2, ready = "Top rated", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Top rated", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
         }
     }
 
-    private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, listPrefix: String, name: String) {
+    private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, chipPrefix: String, listPrefix: String, name: String) {
         scenario.onActivity { app.ui.tab = tab }
         val opened = device.wait(Until.findObject(By.textContains(ready)), 20_000)
         if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
@@ -72,8 +72,16 @@ class TvNavigationTest {
         if (entered == null || entered == FocusProbe.NO_KEY) {
             throw AssertionError("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})")
         }
-        // Up to the top chips, then Down until the list.
-        repeat(6) { device.pressDPadUp(); Thread.sleep(150) }
+        // Up to the top chips (and no further: Up from there goes to the sidebar), then Down until the list.
+        var atChips = FocusProbe.lastKey?.startsWith(chipPrefix) == true
+        repeat(8) {
+            if (!atChips) {
+                device.pressDPadUp()
+                Thread.sleep(300)
+                atChips = FocusProbe.lastKey?.startsWith(chipPrefix) == true
+            }
+        }
+        if (!atChips) throw AssertionError("$name: Up must reach the top chips (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
         var reached = false
         repeat(8) {
             if (!reached) {
