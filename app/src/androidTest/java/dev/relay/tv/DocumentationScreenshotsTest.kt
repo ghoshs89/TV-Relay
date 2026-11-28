@@ -92,10 +92,10 @@ class DocumentationScreenshotsTest {
                 assertTrue("The demo guide should contain programmes", device.wait(Until.hasObject(By.textContains("Programme ")), 30_000))
                 capture(folder, "guide")
                 scenario.onActivity { app.ui.tab = 2 }
-                waitFor("Top rated")
+                waitFor("Recently added")
                 capture(folder, "movies")
                 scenario.onActivity { app.ui.tab = 3 }
-                waitFor("Top rated")
+                waitFor("Recently added")
                 capture(folder, "series")
                 scenario.onActivity { app.ui.tab = 5 }
                 waitFor("About & diagnostics")

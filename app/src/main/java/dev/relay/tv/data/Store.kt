@@ -177,8 +177,9 @@ class Store(ctx: Context) {
         val e = prefs.edit()
         prefs.all.keys.filter { it.startsWith("trakt_") }.forEach { e.remove(it) }
         e.remove("home_rows_trakt").putBoolean(TRAKT_PURGED, true).apply()
-        // Saving the settings again leaves out the old Trakt fields, which this version no longer has.
-        settings = settings
+        // Saving the settings again leaves out the old Trakt fields, which this version no longer has
+        // (only when they are there, so an upgrade otherwise leaves the saved settings exactly as they were).
+        if (prefs.getString("settings", null)?.contains("trakt", ignoreCase = true) == true) settings = settings
     }
 
     // ---------- Dismissals ("Not interested", Up next) ----------

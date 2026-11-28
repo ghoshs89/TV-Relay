@@ -59,8 +59,8 @@ class TvNavigationTest {
             if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             check(scenario, tab = 1, ready = "All channels", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
-            check(scenario, tab = 2, ready = "Top rated", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
-            check(scenario, tab = 3, ready = "Top rated", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
+            check(scenario, tab = 2, ready = "Browse all categories", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Browse all categories", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
         }
     }
 
