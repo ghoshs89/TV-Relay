@@ -38,6 +38,8 @@ data class SyncData(
     val screens: Map<String, Screen> = emptyMap(),
     /** Per profile: what was dismissed ("Not interested", Up next) and when; see [Dismissals]. */
     val dismissed: Map<String, Map<String, Long>> = emptyMap(),
+    /** Per profile: its Trakt sign-in ([TraktLink]), shared so one sign-in covers every screen. */
+    val trakt: Map<String, TraktLink> = emptyMap(),
 )
 
 /**
@@ -122,6 +124,7 @@ object SyncCodec {
             }
         }
         for ((pid, until) in d.allow) if (pid in ids && until > now - DAY) out["allow:$pid"] = JsonPrimitive(until)
+        for ((pid, link) in d.trakt) if (pid in ids) out["trakt:$pid"] = enc(link)
         for ((pid, m) in d.dismissed) {
             if (pid !in ids) continue
             for ((item, at) in m) out["dis:$pid:$item"] = JsonPrimitive(at)
@@ -190,6 +193,7 @@ object SyncCodec {
             if (pid in ids) (v as? JsonPrimitive)?.content?.toLongOrNull()?.let { pid to it } else null
         }.toMap()
         val screens = live("screen:").mapNotNull { (id, v) -> dec<Screen>(v)?.let { id to it } }.toMap()
+        val trakt = live("trakt:").mapNotNull { (pid, v) -> if (pid in ids) dec<TraktLink>(v)?.let { pid to it } else null }.toMap()
         val dismissed = HashMap<String, MutableMap<String, Long>>()
         for ((k, v) in live("dis:")) {
             val pid = k.substringBefore(':')
@@ -202,7 +206,7 @@ object SyncCodec {
             profiles = profiles, favs = favs, history = history, settings = settings, tracks = tracks,
             reminders = reminders, liveSort = liveSort, pinnedCats = pincats, channels = channels,
             parentPin = parentPin, account = account, useOthers = others, allow = allow, screens = screens,
-            dismissed = dismissed,
+            dismissed = dismissed, trakt = trakt,
         )
     }
 

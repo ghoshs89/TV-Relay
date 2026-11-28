@@ -1048,6 +1048,8 @@ class PlayerActivity : ComponentActivity() {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration) }
             }
+            // The previous episode is over (played to the end, or skipped to the next): Trakt hears "stop".
+            lastItem?.let { prev -> if (prev.key != currentItem()?.key) app.trakt.scrobble(req.profileId, prev, "stop", 100f) }
             lastItem = currentItem()
             lastDuration = 0
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) infoPending = true
@@ -1092,6 +1094,7 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                     finishedOnLeave = true
                     saveProgress(finished = true)
+                    currentItem()?.let { app.trakt.scrobble(req.profileId, it, "stop", 100f) }
                     app.store.flush()
                     finish()
                 }
@@ -1099,7 +1102,13 @@ class PlayerActivity : ComponentActivity() {
         }
 
         // Auto picture-in-picture follows whether something is playing and the picture's shape.
-        override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPipParams()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            refreshPipParams()
+            // Trakt: playing is "start", a pause is "pause" (films and episodes, never from kids profiles).
+            if (!req.live && player.playbackState != Player.STATE_ENDED) {
+                currentItem()?.let { app.trakt.scrobble(req.profileId, it, if (isPlaying) "start" else "pause", traktProgress()) }
+            }
+        }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = refreshPipParams()
 
@@ -1258,6 +1267,7 @@ class PlayerActivity : ComponentActivity() {
         upNext.hide()
         if (player.hasNextMediaItem()) {
             saveProgress(finished = true)
+                currentItem()?.let { app.trakt.scrobble(req.profileId, it, "stop", traktProgress()) }
             player.seekToNextMediaItem()
             return
         }
@@ -1268,6 +1278,7 @@ class PlayerActivity : ComponentActivity() {
             if (Playback.movie(this, m, m.ext, 0)) {
                 finishedOnLeave = true
                 saveProgress(finished = true)
+                currentItem()?.let { app.trakt.scrobble(req.profileId, it, "stop", traktProgress()) }
                 app.store.flush()
                 finish()
             }
@@ -1290,6 +1301,7 @@ class PlayerActivity : ComponentActivity() {
                     if (ordered.isNotEmpty() && Playback.episodes(this@PlayerActivity, s, ordered, 0, 0)) {
                         finishedOnLeave = true
                         saveProgress(finished = true)
+                currentItem()?.let { app.trakt.scrobble(req.profileId, it, "stop", traktProgress()) }
                         app.store.flush()
                         finish()
                     } else {
@@ -1550,6 +1562,12 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Progress ----------
 
+    /** How far into the film or episode, 0 to 100, for Trakt. */
+    private fun traktProgress(): Float {
+        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return 0f
+        return (player.currentPosition * 100f / dur).coerceIn(0f, 100f)
+    }
+
     private fun saveProgress(finished: Boolean) {
         if (!::player.isInitialized || req.live) return
         val item = currentItem() ?: return
@@ -1615,6 +1633,8 @@ class PlayerActivity : ComponentActivity() {
         }
         if (::player.isInitialized) {
             if (!finishedOnLeave) saveProgress(finished = false)
+            // Leaving the player: Trakt hears "stop" (at 80% or more it counts as watched there).
+            if (!req.live && !finishedOnLeave && isFinishing) currentItem()?.let { app.trakt.scrobble(req.profileId, it, "stop", traktProgress()) }
             if (!req.live) resumeVodAfterStop = player.playWhenReady
             player.pause()
             val screenOn = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false

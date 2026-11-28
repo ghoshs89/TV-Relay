@@ -147,9 +147,13 @@ class Store(ctx: Context) {
 
     fun isFav(pid: String, kind: String, id: Int) = favs(pid).any { it.kind == kind && it.id == id }
 
+    /** Called after My list changes on this screen (not when sync applies another screen's change). */
+    var onFavToggled: ((pid: String, item: FavItem, added: Boolean) -> Unit)? = null
+
     fun toggleFav(pid: String, item: FavItem) {
         val list = favs(pid)
         val exists = list.any { it.kind == item.kind && it.id == item.id }
+        onFavToggled?.invoke(pid, item, !exists)
         write(
             "fav_$pid",
             if (exists) list.filterNot { it.kind == item.kind && it.id == item.id } else listOf(item.copy(at = System.currentTimeMillis())) + list,
@@ -166,6 +170,14 @@ class Store(ctx: Context) {
         val next = ps.map { p -> p.homeRows?.let { p.copy(homeRows = HomeLayout.withWatchNext(it)) } ?: p }
         if (next != ps) profiles = next
         prefs.edit().putBoolean(WATCH_NEXT_ROWS, true).apply()
+    }
+
+    // ---------- Trakt sign-ins (one per profile; synced, never backed up) ----------
+
+    fun traktLink(pid: String): TraktLink? = read<TraktLink?>("trakt_$pid", null)
+
+    fun setTraktLink(pid: String, link: TraktLink?) {
+        write("trakt_$pid", link)
     }
 
     // ---------- Dismissals ("Not interested", Up next) ----------
@@ -314,7 +326,10 @@ class Store(ctx: Context) {
         val newProfiles = b.profiles.map { it.copy(pin = oldPins[it.id]) }
         val ids = newProfiles.map { it.id }.toSet()
         val local = settings
-        val newSettings = b.settings.copy(tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, logUntil = local.logUntil)
+        val newSettings = b.settings.copy(
+            tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, logUntil = local.logUntil,
+            traktClientId = local.traktClientId, traktClientSecret = local.traktClientSecret,
+        )
         // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
         // while the API keys (kept from this screen) keep their own stamps.
         val t = System.currentTimeMillis()
@@ -373,7 +388,7 @@ class Store(ctx: Context) {
         private val REPLACED_PREFIXES = listOf("fav_", "hist_", "trk_", "lastcat_", "dis_")
 
         /** Shared settings a restore leaves as this screen had them. */
-        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey")
+        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "traktClientId", "traktClientSecret")
 
         /**
          * Applies incoming shared settings field-by-field onto [current], leaving per-screen settings and
@@ -422,6 +437,7 @@ class Store(ctx: Context) {
             useOthers = ps.associate { it.id to read<Map<String, String>>("usx_${it.id}", emptyMap()) }.filterValues { it.isNotEmpty() },
             allow = ps.mapNotNull { p -> prefs.getLong("allow_${p.id}", 0L).takeIf { it > 0 }?.let { p.id to it } }.toMap(),
             dismissed = ps.associate { it.id to dismissed(it.id) }.filterValues { it.isNotEmpty() },
+            trakt = ps.mapNotNull { p -> traktLink(p.id)?.let { p.id to it } }.toMap(),
         )
     }
 
@@ -489,6 +505,11 @@ class Store(ctx: Context) {
                 write("hist_$pid", mergedHistory, history = true)
                 changes++
             }
+            go(snapshot.trakt[pid], target.trakt[pid], cur.trakt[pid]) {
+                // The newer sign-in wins, so a renewal another screen made replaces this screen's older token.
+                val t = target.trakt[pid]
+                write("trakt_$pid", if (t == null) null else TraktLinks.newer(cur.trakt[pid], t))
+            }
             go(snapshot.dismissed[pid].orEmpty(), target.dismissed[pid].orEmpty(), cur.dismissed[pid].orEmpty()) {
                 write("dis_$pid", target.dismissed[pid].orEmpty())
             }
@@ -545,6 +566,7 @@ class Store(ctx: Context) {
             recKey == "parentpin" -> touched[PARENT_PIN]
             recKey == "account" -> touched["account"]
             recKey.startsWith("allow:") -> touched["allow_${owner("allow:")}"]
+            recKey.startsWith("trakt:") -> touched["trakt_${owner("trakt:")}"]
             recKey.startsWith("dis:") -> (v as? JsonPrimitive)?.content?.toLongOrNull() ?: touched["dis_${owner("dis:")}"]
             else -> null
         }
@@ -577,6 +599,7 @@ class Store(ctx: Context) {
     }
 
     private fun removeProfileKeys(pid: String) {
+        write<TraktLink?>("trakt_$pid", null)
         write<Map<String, Long>?>("dis_$pid", null)
         write<List<FavItem>?>("fav_$pid", null)
         write<List<WatchEntry>?>("hist_$pid", null)

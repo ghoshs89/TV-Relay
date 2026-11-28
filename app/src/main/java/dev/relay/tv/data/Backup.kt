@@ -73,7 +73,7 @@ object Backups {
         settings = stripSettings(b.settings),
     )
 
-    fun stripSettings(s: Settings): Settings = s.copy(tmdbKey = "", ratingsKey = "", logUntil = 0L)
+    fun stripSettings(s: Settings): Settings = s.copy(tmdbKey = "", ratingsKey = "", logUntil = 0L, traktClientId = "", traktClientSecret = "")
 
     fun encode(b: BackupFile): String = pretty.encodeToString(BackupFile.serializer(), sanitize(b))
 

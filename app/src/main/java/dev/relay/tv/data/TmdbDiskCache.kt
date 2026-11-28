@@ -52,6 +52,11 @@ class TmdbDiskCache(
         }
     }
 
+    /** Forgets everything kept here. */
+    fun clear() {
+        dir.listFiles()?.forEach { it.delete() }
+    }
+
     /** Keeps the newest [maxFiles] files. */
     fun trim() {
         val files = dir.listFiles()?.filter { it.name.endsWith(".json") } ?: return

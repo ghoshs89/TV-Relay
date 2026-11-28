@@ -151,6 +151,13 @@ data class Settings(
     /** Refresh rate: "" follows [matchFrameRate]; "off", "seamless" (only when the TV can do it without blanking), "always" (switch modes). */
     val frameRateMode: String = "",
     val showStreamInfo: Boolean = true,
+    /** Trakt app (shared between screens; never in backups): its ID and secret from trakt.tv/oauth/applications. */
+    val traktClientId: String = "",
+    val traktClientSecret: String = "",
+    /** Send what you watch to Trakt (films and episodes; never from kids profiles). */
+    val traktScrobble: Boolean = true,
+    /** Adding to or removing from My list does the same on the Trakt watchlist. */
+    val traktWatchlist: Boolean = true,
     val audioDelayMs: Int = 0,
     val subSize: Int = 1, // 0 small, 1 medium, 2 large, 3 extra large
     val subYellow: Boolean = false,
@@ -333,6 +340,9 @@ data class PlayItem(
     val ext: String,
     val seriesId: Int? = null,
     val resumeMs: Long = 0,
+    /** Episodes: season and episode numbers (for Trakt scrobbling). */
+    val season: Int? = null,
+    val episode: Int? = null,
     val urls: List<String> = emptyList(),
     /** Live: stream ids of other versions of this channel, tried in order if this one fails. */
     val alternates: List<String> = emptyList(),

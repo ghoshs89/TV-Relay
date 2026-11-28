@@ -47,6 +47,9 @@ class RelayApp : Application(), ImageLoaderFactory {
 
     val session = Session()
 
+    /** Trakt sign-ins, scrobbling and what Trakt knows (see TraktService). */
+    val trakt by lazy { dev.relay.tv.trakt.TraktService(this) }
+
     /** Watch next: Up next and recommendations for the profile on screen. */
     val suggestions by lazy { dev.relay.tv.ui.Suggestions(this) }
 
@@ -73,6 +76,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         store = Store(this)
         registerActivityLifecycleCallbacks(dev.relay.tv.data.FlushOnStop(store))
         store.addWatchNextRows()
+        // My list changes are mirrored to the profile's Trakt watchlist (when signed in and switched on).
+        store.onFavToggled = { pid, item, added -> trakt.mirrorMyList(pid, item.kind, item.id, added) }
         AppLog.secrets = {
             val acc = store.account
             val liveAcc = if (::api.isInitialized) api.account else null
@@ -82,7 +87,10 @@ class RelayApp : Application(), ImageLoaderFactory {
                 liveAcc?.username, liveAcc?.password,
                 BuildConfig.UPDATE_TOKEN.ifBlank { null },
                 s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null },
-            ).distinct() + (if (::sync.isInitialized) sync.settings.secrets() else emptyList())
+                s.traktClientId.ifBlank { null }, s.traktClientSecret.ifBlank { null },
+            ).distinct() + (if (::sync.isInitialized) sync.settings.secrets() else emptyList()) +
+                // Every profile's Trakt sign-in.
+                store.profiles.mapNotNull { store.traktLink(it.id) }.flatMap { listOf(it.access, it.refresh) }
         }
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)

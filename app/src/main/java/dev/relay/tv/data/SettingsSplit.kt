@@ -18,6 +18,7 @@ object SettingsSplit {
         "xmltvUrl", "epgOffsetMin", "posterScores", "langOrder", "langFeatured", "hiddenCats",
         "pinnedVod", "pinnedSeries", "mergeVariants", "preferredVersions", "fullGuideSearch",
         "watchNext", "skipBackSec", "skipForwardSec", "askStillWatching", "setupDone",
+        "traktClientId", "traktClientSecret", "traktScrobble", "traktWatchlist",
     )
 
     val PER_SCREEN: Set<String> = linkedSetOf(
