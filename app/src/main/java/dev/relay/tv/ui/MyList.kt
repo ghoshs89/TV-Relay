@@ -38,20 +38,20 @@ fun MyListTab() {
     store.version.intValue
     val pid = app.session.profileId.orEmpty()
     val restrict = app.session.restrict(store.settings)
-    val access = remember(restrict, catalog.adultCats, catalog.libraryVersion) { catalog.restrictions(restrict) }
+    val access = remember(restrict, catalog.adultCats, catalog.libraryVersion, catalog.langVersion, catalog.kidsGate()) { catalog.restrictions(restrict) }
     var filter by rememberSaveable { mutableStateOf("all") }
     var removing by remember { mutableStateOf<FavItem?>(null) }
 
     val favs = store.favs(pid)
     val items = remember(favs, filter, access, catalog.libraryVersion) {
         favs.filter { f ->
-            val cat = when (f.kind) {
-                "movie" -> catalog.movieById[f.id]?.categoryId
-                "series" -> catalog.seriesById[f.id]?.categoryId
-                "live" -> catalog.channelById[f.id]?.categoryId
-                else -> null
+            val ok = when (f.kind) {
+                "movie" -> access.allowsTitle(false, f.id)
+                "series" -> access.allowsTitle(true, f.id)
+                "live" -> access.allowsChannel(f.id)
+                else -> false
             }
-            cat != null && access.allowsCategory(cat) && (filter == "all" || f.kind == filter)
+            ok && (filter == "all" || f.kind == filter)
         }.distinctBy { it.kind to it.id }
     }
     val channels = remember(items) { items.filter { it.kind == "live" }.mapNotNull { catalog.channelById[it.id] } }

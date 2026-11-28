@@ -71,7 +71,8 @@ fun SearchTab() {
     var results by remember { mutableStateOf(Results()) }
     var searching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(ui.query, catalog.channels, catalog.movies, catalog.series, restrict) {
+    val kidsAge = catalog.kidsGate()
+    LaunchedEffect(ui.query, catalog.channels, catalog.movies, catalog.series, restrict, kidsAge) {
         delay(dev.relay.tv.data.DeviceTier.current.searchPauseMs)
         val match = SearchText.matcher(ui.query)
         val ready = SearchText.matcherNormalized(ui.query)
@@ -85,15 +86,17 @@ fun SearchTab() {
         results = withContext(Dispatchers.Default) {
             // Gather more than shown, then put your languages first.
             val hidden = app.store.settings.hiddenCats
+            // The same check as playback: adult categories and, on a kids profile, the child's age.
+            val access = catalog.restrictions(restrict)
             Results(
                 onTv = catalog.searchGuide(match).filter { (ch, _) ->
-                    catalog.allowed(ch.categoryId, restrict) && "live:${ch.categoryId}" !in hidden
+                    access.allowsChannel(ch.id) && "live:${ch.categoryId}" !in hidden
                 }.sortedBy { (ch, _) -> rank.rank(catalog.channelLang(ch.id)) }.take(30),
-                channels = found(catalog.channels, catalog.searchChannels, 400, ready) { catalog.allowed(it.categoryId, restrict) }
+                channels = found(catalog.channels, catalog.searchChannels, 400, ready) { access.allowsChannel(it.id) }
                     .sortedBy { rank.rank(catalog.channelLang(it.id)) }.take(40),
-                movies = found(catalog.movies, catalog.searchMovies, 600, ready) { catalog.allowed(it.categoryId, restrict) }
+                movies = found(catalog.movies, catalog.searchMovies, 600, ready) { access.allowsTitle(false, it.id) }
                     .sortedBy { rank.rank(catalog.movieLang(it.id)) }.take(60),
-                series = found(catalog.series, catalog.searchSeries, 600, ready) { catalog.allowed(it.categoryId, restrict) }
+                series = found(catalog.series, catalog.searchSeries, 600, ready) { access.allowsTitle(true, it.id) }
                     .sortedBy { rank.rank(catalog.seriesLang(it.id)) }.take(60),
             )
         }

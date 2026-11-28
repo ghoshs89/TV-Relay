@@ -203,7 +203,7 @@ fun HomeScreen() {
         val ch = catalog.channelById[id] ?: return@LaunchedEffect
         // The same limits as browsing: a restricted profile can't reach a category this way that it can't open.
         val access = catalog.restrictions(app.session.restrict(app.store.settings))
-        if (!access.allowsCategory(ch.categoryId)) return@LaunchedEffect
+        if (!access.allowsChannel(ch.id)) return@LaunchedEffect
         val list = catalog.channelsByCat[ch.categoryId].orEmpty().ifEmpty { listOf(ch) }
         AppLog.i("App", "Starting on last channel ${ch.name}")
         Playback.live(ctx, list, list.indexOfFirst { it.id == id }.coerceAtLeast(0))
@@ -226,7 +226,10 @@ fun HomeScreen() {
         }
         if (app.session.profileSwitchLock(app.store) != null) gate.run("Parent PIN to leave the kids profile", leave) else leave()
     }
-    val onTop = LocalFocusEnabled.current
+    // A kids profile without a year of birth shows only the blocker until a parent sets it.
+    catalog.minute
+    val blockedKid = app.session.profile?.takeIf { catalog.kidsGate() == dev.relay.tv.data.KidsAge.BLOCKED }
+    val onTop = LocalFocusEnabled.current && blockedKid == null
     val activeDest = Dest.active(ui)
     androidx.activity.compose.BackHandler(enabled = onTop && ((tv && !sidebarFocused) || activeDest != Dest.HOME)) {
         if (tv && !sidebarFocused) {
@@ -237,7 +240,12 @@ fun HomeScreen() {
         }
     }
     // On a TV the sidebar's current item gets focus first; Right goes into the content.
-    if (tv) InitialFocus(requesters.getValue(activeDest))
+    if (tv && blockedKid == null) InitialFocus(requesters.getValue(activeDest))
+
+    if (blockedKid != null) {
+        KidsBlocker(blockedKid, switchProfile)
+        return
+    }
 
     NavFrame(
         tv = tv,
@@ -333,18 +341,19 @@ fun HomeTab() {
     val restrict = app.session.restrict(store.settings)
     val profile = app.session.profile
     val isKids = profile?.kids == true
-    val kidsMaxAge = profile?.effectiveKidsAge() ?: dev.relay.tv.data.KidsAge.DEFAULT_MAX_AGE
-    val restrictions = remember(restrict, catalog.adultCats, catalog.libraryVersion) { catalog.restrictions(restrict) }
+    // Kids profiles: the child's age from the year of birth (re-read each minute, so it changes on 1 January).
+    catalog.minute
+    val kidsAge = catalog.kidsGate()
+    val restrictions = remember(restrict, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) { catalog.restrictions(restrict) }
 
     // The store hands back the same list until something is written, so these are worked out
     // again only when the history, favourites or channels really change.
     val suggestions = app.suggestions
     val allowsRef: (dev.relay.tv.data.TitleRef?) -> Boolean = { ref ->
-        ref != null && restrictions.allowsCategory(ref.categoryId) &&
-            (!isKids || (suggestions.kidsBandOf(ref)?.let { it <= kidsMaxAge } == true))
+        ref != null && restrictions.allowsTitle(ref.tv, ref.id)
     }
     val history = store.history(pid)
-    val continueWatching = remember(history, restrict, isKids, kidsMaxAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
+    val continueWatching = remember(history, restrict, isKids, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
         history.filter { e ->
             e.kind != "live" && e.inProgress && when (e.kind) {
                 "movie" -> e.streamId.toIntOrNull()?.let { allowsRef(suggestions.ref(false, it)) } == true
@@ -353,20 +362,20 @@ fun HomeTab() {
             }
         }.distinctBy { it.key }.take(20)
     }
-    val recentChannels = remember(history, catalog.channels, restrict, catalog.adultCats) {
+    val recentChannels = remember(history, catalog.channels, restrict, catalog.adultCats, kidsAge) {
         history.filter { it.kind == "live" }
             .mapNotNull { e -> e.streamId.toIntOrNull()?.let { catalog.channelById[it] } }
-            .filter { restrictions.allowsCategory(it.categoryId) }
+            .filter { restrictions.allowsChannel(it.id) }
             .distinctBy { it.id }.take(20)
     }
     val favs = store.favs(pid)
-    val favChannels = remember(favs, catalog.channels, restrict, catalog.adultCats) {
+    val favChannels = remember(favs, catalog.channels, restrict, catalog.adultCats, kidsAge) {
         favs.filter { it.kind == "live" }
             .mapNotNull { catalog.channelById[it.id] }
-            .filter { restrictions.allowsCategory(it.categoryId) }
+            .filter { restrictions.allowsChannel(it.id) }
             .distinctBy { it.id }
     }
-    val myList = remember(favs, restrict, isKids, kidsMaxAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
+    val myList = remember(favs, restrict, isKids, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
         favs.filter { f ->
             f.kind != "live" && when (f.kind) {
                 "movie" -> allowsRef(suggestions.ref(false, f.id))
@@ -558,15 +567,15 @@ fun HomeTab() {
                     }
                     row == HomeLayout.MY_LIST -> Rail(HomeLayout.label(row), myList, key = { "${it.kind}:${it.id}" }) { f ->
                         PosterCard(f.name, f.image, {
-                            if (f.kind == "movie") catalog.movieById[f.id]?.takeIf { restrictions.allowsCategory(it.categoryId) }?.let { nav.push(Route.MovieDetail(it)) }
-                            else catalog.seriesById[f.id]?.takeIf { restrictions.allowsCategory(it.categoryId) }?.let { nav.push(Route.SeriesDetail(it)) }
+                            if (f.kind == "movie") catalog.movieById[f.id]?.takeIf { restrictions.allowsTitle(false, it.id) }?.let { nav.push(Route.MovieDetail(it)) }
+                            else catalog.seriesById[f.id]?.takeIf { restrictions.allowsTitle(true, it.id) }?.let { nav.push(Route.SeriesDetail(it)) }
                         }, key = "ml:${f.kind}:${f.id}", onFocused = {
                             hero = HeroFocus.Title(f.name, f.image, suggestions.ref(f.kind == "series", f.id))
                         })
                     }
                     row.startsWith(HomeLayout.LANG) -> {
                         val lang = row.removePrefix(HomeLayout.LANG)
-                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsMaxAge, catalog.langVersion, hidden)
+                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, catalog.langVersion, hidden)
                         val cache = app.ui.homeLangRows
                         var list by remember(lang) { mutableStateOf(cache[lang]?.second ?: emptyList()) }
                         LaunchedEffect(lang, inputs) {
@@ -585,7 +594,7 @@ fun HomeTab() {
                         Rail(HomeLayout.label(row), list, key = { it.railKey }) { t -> TitleCard(t, "nl:$lang") { hero = it } }
                     }
                     row == HomeLayout.NEW_MOVIES -> {
-                        val list = remember(catalog.moviesByAdded, restrict, isKids, kidsMaxAge, hidden, catalog.langVersion) {
+                        val list = remember(catalog.moviesByAdded, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
                             catalog.moviesByAdded.asSequence()
                                 .filter { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                                 .take(30).toList()
@@ -593,7 +602,7 @@ fun HomeTab() {
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m -> TitleCard(HomeTitle.M(m), "ram") { hero = it } }
                     }
                     row == HomeLayout.NEW_SERIES -> {
-                        val list = remember(catalog.seriesByAdded, restrict, isKids, kidsMaxAge, hidden, catalog.langVersion) {
+                        val list = remember(catalog.seriesByAdded, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
                             catalog.seriesByAdded.asSequence()
                                 .filter { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                                 .take(30).toList()
@@ -601,7 +610,7 @@ fun HomeTab() {
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x -> TitleCard(HomeTitle.S(x), "ras") { hero = it } }
                     }
                     row == HomeLayout.TOP_MOVIES -> {
-                        val list = remember(catalog.moviesByRating, restrict, isKids, kidsMaxAge, hidden, catalog.langVersion) {
+                        val list = remember(catalog.moviesByRating, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
                             catalog.moviesByRating.asSequence()
                                 .filter { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                                 .take(30).toList()
@@ -614,7 +623,7 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.TOP_SERIES -> {
-                        val list = remember(catalog.seriesByRating, restrict, isKids, kidsMaxAge, hidden, catalog.langVersion) {
+                        val list = remember(catalog.seriesByRating, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
                             catalog.seriesByRating.asSequence()
                                 .filter { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                                 .take(30).toList()

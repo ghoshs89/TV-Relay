@@ -35,6 +35,10 @@ interface PlayLookups {
 
     /** The open profile may see this category (kids profiles and hidden adult categories say no). */
     fun allows(categoryId: String): Boolean
+
+    /** A kids profile's age gate for one channel, film (tv = false) or series. */
+    fun allowsChannel(id: Int): Boolean = true
+    fun allowsTitle(tv: Boolean, id: Int): Boolean = true
 }
 
 object PlayDecider {
@@ -48,20 +52,20 @@ object PlayDecider {
         return when (c.kind) {
             PlayCommand.LIVE -> {
                 val ch = c.id.toIntOrNull()?.let { tv.channel(it) } ?: return notHere
-                if (!tv.allows(ch.categoryId)) return notAllowed
+                if (!tv.allows(ch.categoryId) || !tv.allowsChannel(ch.id)) return notAllowed
                 // Up and Down zap through the channel's own category, as when a channel is started on the TV.
-                val list = tv.channelsIn(ch.categoryId).filter { tv.allows(it.categoryId) }.ifEmpty { listOf(ch) }
+                val list = tv.channelsIn(ch.categoryId).filter { tv.allows(it.categoryId) && tv.allowsChannel(it.id) }.ifEmpty { listOf(ch) }
                 PlayDecision.Live(list, list.indexOfFirst { it.id == ch.id }.coerceAtLeast(0))
             }
             PlayCommand.MOVIE -> {
                 val m = c.id.toIntOrNull()?.let { tv.movie(it) } ?: return notHere
-                if (!tv.allows(m.categoryId)) return notAllowed
+                if (!tv.allows(m.categoryId) || !tv.allowsTitle(false, m.id)) return notAllowed
                 PlayDecision.Film(m, c.positionMs)
             }
             PlayCommand.EPISODE -> {
                 val seriesId = c.seriesId ?: return notHere
                 val cat = tv.seriesCategory(seriesId) ?: return notHere
-                if (!tv.allows(cat)) return notAllowed
+                if (!tv.allows(cat) || !tv.allowsTitle(true, seriesId)) return notAllowed
                 PlayDecision.Episode(
                     WatchEntry(
                         key = "ep:${c.id}", kind = "episode", title = c.title, streamId = c.id,
@@ -72,7 +76,7 @@ object PlayDecider {
             }
             PlayCommand.CATCHUP -> {
                 val ch = c.id.toIntOrNull()?.let { tv.channel(it) } ?: return notHere
-                if (!tv.allows(ch.categoryId)) return notAllowed
+                if (!tv.allows(ch.categoryId) || !tv.allowsChannel(ch.id)) return notAllowed
                 if (!ch.hasArchive) return PlayDecision.Refuse("${ch.name} has no catch-up on $tvName.")
                 // A little slack: the phone listed it as available a moment ago.
                 if (c.start < nowSec - ch.archiveDays * 86_400L - 3_600) return PlayDecision.Refuse("That programme is no longer available on catch-up.")

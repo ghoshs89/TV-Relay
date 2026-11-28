@@ -88,11 +88,11 @@ class Suggestions(private val app: RelayApp) {
         kidsOnly: Boolean = false,
         kidsMaxAge: Int = KidsAge.DEFAULT_MAX_AGE,
     ): (TitleRef) -> Boolean {
+        // The same check as browsing and playback: adult categories and, on a kids profile, the child's age.
         val r = app.catalog.restrictions(restrict)
         return { t ->
-            r.allowsCategory(t.categoryId) &&
-                (if (t.tv) "series:${t.categoryId}" else "vod:${t.categoryId}") !in hidden &&
-                (!kidsOnly || (kidsBandOf(t)?.let { it <= kidsMaxAge } == true))
+            r.allowsTitle(t.tv, t.id) &&
+                (if (t.tv) "series:${t.categoryId}" else "vod:${t.categoryId}") !in hidden
         }
     }
 
@@ -133,9 +133,11 @@ class Suggestions(private val app: RelayApp) {
     private suspend fun compute(stamp: String): State? {
         val pid = app.session.profileId ?: return null
         if (app.catalog.movies.isEmpty() && app.catalog.series.isEmpty()) return State(stamp)
-        val profile = app.session.profile
-        val kidsOnly = profile?.kids == true
-        val kidsMaxAge = profile?.effectiveKidsAge() ?: KidsAge.DEFAULT_MAX_AGE
+        val kidsAge = app.catalog.kidsGate()
+        // A kids profile without a year of birth sees nothing until a parent sets it.
+        if (kidsAge == KidsAge.BLOCKED) return State(stamp)
+        val kidsOnly = kidsAge != null
+        val kidsMaxAge = kidsAge ?: KidsAge.MAX_KID_AGE
         val s = app.store.settings
         val restrict = app.session.restrict(s)
         val langs = app.session.langRank(s)
@@ -228,9 +230,10 @@ class Suggestions(private val app: RelayApp) {
     ): Map<String, List<TitleRef>> {
         val collapsed = TitleVersions.collapse(kidsPool, langs)
         val buckets = LinkedHashMap<String, MutableList<TitleRef>>()
-        KidsAge.eligibleBands(maxAge).forEach { buckets[it] = ArrayList() }
+        // The child's own age band first, then the younger ones.
+        KidsAge.bandsFor(maxAge).forEach { buckets[it] = ArrayList() }
         for (t in collapsed) {
-            val age = kidsBandOf(t) ?: continue
+            val age = app.catalog.titleMinAge(t.tv, t.id) ?: continue
             if (age > maxAge) continue
             buckets[KidsAge.bandOf(age)]?.add(t)
         }
@@ -470,7 +473,7 @@ class Suggestions(private val app: RelayApp) {
                 pid, hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis,
                 app.catalog.libraryVersion, app.catalog.langVersion,
                 s.tmdbKey.hashCode(), app.session.restrict(s),
-                profile?.kids ?: false, profile?.effectiveKidsAge() ?: KidsAge.DEFAULT_MAX_AGE,
+                profile?.kids ?: false, app.catalog.kidsGate() ?: -2,
                 s.hiddenCats.hashCode(), app.session.langOrder(s).joinToString(","),
             ).joinToString("|")
         }

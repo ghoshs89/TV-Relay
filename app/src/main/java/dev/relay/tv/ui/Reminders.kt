@@ -63,7 +63,7 @@ object ReminderCenter {
         val fire = if (due == null) {
             list.firstOrNull { r ->
                 now >= r.start - 30 && now < r.start + 300 &&
-                    (!access.restrict || app.catalog.channelById[r.channelId]?.let { access.allowsCategory(it.categoryId) } == true)
+                    (!access.restrict || access.allowsChannel(r.channelId))
             }
         } else null
         val keep = list.filter { it != fire && it.end > now }

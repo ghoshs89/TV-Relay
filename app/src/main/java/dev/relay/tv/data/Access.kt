@@ -9,6 +9,9 @@ import java.security.SecureRandom
  * can't be skipped by reaching a title some other way.
  *
  * When [restrict] is on, anything whose category is adult, or can't be identified, is blocked.
+ * On a kids profile [kidsAge] adds the age gate (see [KidsAge]): a title or channel passes only when
+ * the youngest age it suits ([titleAge], [channelAge]) is at most the child's age. A kids profile
+ * without a year of birth ([KidsAge.BLOCKED]) is allowed nothing.
  */
 class Restrictions(
     val restrict: Boolean,
@@ -16,18 +19,43 @@ class Restrictions(
     private val channelCat: (Int) -> String?,
     private val movieCat: (Int) -> String?,
     private val seriesCat: (Int) -> String?,
+    /** Null when not a kids profile; [KidsAge.BLOCKED] when its year of birth is not set. */
+    val kidsAge: Int? = null,
+    private val titleAge: (tv: Boolean, id: Int) -> Int? = { _, _ -> null },
+    private val channelAge: (Int) -> Int? = { null },
 ) {
     fun allowsCategory(categoryId: String?): Boolean = !restrict || (categoryId != null && categoryId !in adultCats)
 
+    /** True on a kids profile whose year of birth is not set: nothing may be shown or played. */
+    val kidsBlocked: Boolean get() = kidsAge == KidsAge.BLOCKED
+
+    private fun ageOk(minAge: Int?): Boolean {
+        val age = kidsAge ?: return true
+        if (age < 0) return false
+        return minAge != null && minAge <= age
+    }
+
+    /** A film (tv = false) or series this profile may see: its category and, on a kids profile, its age. */
+    fun allowsTitle(tv: Boolean, id: Int): Boolean {
+        val cat = if (tv) seriesCat(id) else movieCat(id)
+        if (!allowsCategory(cat)) return false
+        return kidsAge == null || ageOk(titleAge(tv, id))
+    }
+
+    /** A channel this profile may see. */
+    fun allowsChannel(id: Int): Boolean {
+        if (!allowsCategory(channelCat(id))) return false
+        return kidsAge == null || ageOk(channelAge(id))
+    }
+
     fun allows(item: PlayItem): Boolean {
-        if (!restrict) return true
-        val cat = when (item.kind) {
-            "live", "catchup" -> item.streamId.toIntOrNull()?.let(channelCat)
-            "movie" -> item.streamId.toIntOrNull()?.let(movieCat)
-            "episode" -> item.seriesId?.let(seriesCat)
-            else -> null
+        if (!restrict && kidsAge == null) return true
+        return when (item.kind) {
+            "live", "catchup" -> item.streamId.toIntOrNull()?.let(::allowsChannel) == true
+            "movie" -> item.streamId.toIntOrNull()?.let { allowsTitle(false, it) } == true
+            "episode" -> item.seriesId?.let { allowsTitle(true, it) } == true
+            else -> false
         }
-        return allowsCategory(cat)
     }
 
     /**
@@ -37,13 +65,14 @@ class Restrictions(
     fun admit(req: PlayRequest): PlayRequest? {
         val chosen = req.items.getOrNull(req.index) ?: return null
         if (!allows(chosen)) return null
-        if (!restrict || req.vetted) return req
+        // A vetted list was already filtered with [allowsChannel] by the caller (Playback.live).
+        if ((!restrict && kidsAge == null) || req.vetted) return req
         val kept = req.items.filter(::allows)
         val index = kept.indexOf(chosen).coerceAtLeast(0)
         // Fallback versions of a channel must pass too.
         val clean = kept.map { item ->
             if (item.alternates.isEmpty()) item
-            else item.copy(alternates = item.alternates.filter { a -> allowsCategory(a.toIntOrNull()?.let(channelCat)) })
+            else item.copy(alternates = item.alternates.filter { a -> a.toIntOrNull()?.let(::allowsChannel) == true })
         }
         return req.copy(items = clean, index = index)
     }
@@ -53,11 +82,11 @@ class Restrictions(
      * this profile can't see (a kids profile must never fall back into an adult category).
      */
     fun fallbackIds(channelId: Int, versions: List<Channel>): List<String> =
-        versions.filter { it.id != channelId && allowsCategory(it.categoryId) }.map { it.id.toString() }
+        versions.filter { it.id != channelId && allowsCategory(it.categoryId) && (kidsAge == null || ageOk(channelAge(it.id))) }.map { it.id.toString() }
 
     /** Channel-number lookup across the whole catalog, skipping channels this profile can't see. */
     fun findByNumber(channels: List<Channel>, num: Int): Channel? =
-        channels.firstOrNull { it.num == num && allowsCategory(it.categoryId) }
+        channels.firstOrNull { it.num == num && allowsCategory(it.categoryId) && (kidsAge == null || ageOk(channelAge(it.id))) }
 
     companion object {
         val NONE = Restrictions(false, emptySet(), { null }, { null }, { null })

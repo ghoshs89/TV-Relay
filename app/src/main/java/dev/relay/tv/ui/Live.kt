@@ -139,7 +139,14 @@ fun LiveTab() {
     val st = store.settings
     val rank = app.session.langRank(st)
     val hidden = st.hiddenCats
-    val allCats = remember(catalog.liveCats, restrict) { catalog.liveCats.filter { !(restrict && it.adult) } }
+    // Kids profiles: only categories whose name and type suit the child's age (channels are checked one by one too).
+    val kidsAge = catalog.kidsGate()
+    val allCats = remember(catalog.liveCats, restrict, kidsAge) {
+        catalog.liveCats.filter { c ->
+            !(restrict && c.adult) && (kidsAge == null || (kidsAge >= 0 &&
+                dev.relay.tv.data.KidsAge.channelMinAge("", c.name, ContentKinds.ofLiveCategory(c.name))?.let { it <= kidsAge } == true))
+        }
+    }
     val allGroups = remember(allCats) { LiveBrowse.group(allCats) }
     // Categories hidden one by one or with their whole country (Settings → Manage categories).
     val hiddenIds: Set<String> = remember(allCats, allGroups, hidden) {
@@ -221,6 +228,7 @@ fun LiveTab() {
         favIds = if (sort == 3 || selection is LiveSelection.Favourites) favSet.toList() else emptyList(),
         preferred = st.preferredVersions,
         kind = activeKind,
+        kidsAge = kidsAge,
     )
     // The list is built off the screen thread. A new query cancels the one still running, and the
     // previous list stays up until the new one is ready.
@@ -668,9 +676,10 @@ private fun ChannelDetails(ch: Channel, groupId: String?) {
         val fav = store.isFav(pid, "live", ch.id)
         val current = epg?.firstOrNull { it.start <= nowSec && nowSec < it.end }
         val restrict = app.session.restrict(store.settings)
-        val restrictions = remember(restrict, app.catalog.adultCats) { app.catalog.restrictions(restrict) }
-        val versions = remember(ch.id, app.catalog.channels, store.settings.preferredVersions, restrict, app.catalog.adultCats) {
-            app.catalog.versionsOf(ch.id).filter { restrictions.allowsCategory(it.categoryId) }
+        val kidsAge = app.catalog.kidsGate()
+        val restrictions = remember(restrict, app.catalog.adultCats, kidsAge) { app.catalog.restrictions(restrict) }
+        val versions = remember(ch.id, app.catalog.channels, store.settings.preferredVersions, restrict, app.catalog.adultCats, kidsAge) {
+            app.catalog.versionsOf(ch.id).filter { restrictions.allowsChannel(it.id) }
         }
         // Two buttons per row, so up to five of them leave room for the programme list on a 540 dp screen.
         val actions = buildList {
@@ -771,8 +780,8 @@ private fun ChannelVersionsDialog(ch: Channel, onDismiss: () -> Unit) {
     store.version.intValue
     val ctx = LocalContext.current
     val restrict = app.session.restrict(store.settings)
-    val restrictions = remember(restrict, app.catalog.adultCats) { app.catalog.restrictions(restrict) }
-    val versions = app.catalog.versionsOf(ch.id).filter { restrictions.allowsCategory(it.categoryId) }
+    val restrictions = remember(restrict, app.catalog.adultCats, app.catalog.kidsGate()) { app.catalog.restrictions(restrict) }
+    val versions = app.catalog.versionsOf(ch.id).filter { restrictions.allowsChannel(it.id) }
     val key = app.catalog.versionKeyOf(ch.id)
     val chosen = key?.let { store.settings.preferredVersions[it] }
     val first = remember { FocusRequester() }

@@ -59,13 +59,15 @@ fun MoviesTab() {
     val version = store.version.intValue
     val pid = app.session.profileId
     val restrict = app.session.restrict(store.settings)
+    // Kids profiles: the child's age (or blocked without a year of birth); lists and categories follow it.
+    val kidsAge = catalog.kidsGate()
 
     val s = store.settings
     val rank = app.session.langRank(s)
     val featured = app.session.langFeatured(s)
     val langOrder = app.session.langOrder(s)
-    val cats = remember(catalog.vodCats, restrict, version, catalog.langVersion) {
-        arrangeCats(catalog.vodCats, "vod", s.pinnedVod, s.hiddenCats, restrict, featured) { rank.rank(catalog.vodCatLang(it)) }
+    val cats = remember(catalog.vodCats, restrict, kidsAge, version, catalog.langVersion) {
+        arrangeCats(catalog.vodCats, "vod", s.pinnedVod, s.hiddenCats, restrict, featured, kidsAge) { rank.rank(catalog.vodCatLang(it)) }
     }
     val availableKinds = remember(catalog.vodCats, catalog.moviesByAdded, restrict, s.hiddenCats, catalog.libraryVersion, catalog.langVersion) {
         val visible = catalog.vodCats.filter { !(restrict && it.adult) && "vod:${it.id}" !in s.hiddenCats }
@@ -84,7 +86,7 @@ fun MoviesTab() {
         titleQuery(
             ui.movieCat, "movie", "vod",
             if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
+            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter, kidsAge,
         ),
         titleGeneration(catalog), ui.movieLists, catalog.movieSource,
     )
@@ -157,13 +159,15 @@ fun SeriesTab() {
     val version = store.version.intValue
     val pid = app.session.profileId
     val restrict = app.session.restrict(store.settings)
+    // Kids profiles: the child's age (or blocked without a year of birth); lists and categories follow it.
+    val kidsAge = catalog.kidsGate()
 
     val s = store.settings
     val rank = app.session.langRank(s)
     val featured = app.session.langFeatured(s)
     val langOrder = app.session.langOrder(s)
-    val cats = remember(catalog.seriesCats, restrict, version, catalog.langVersion) {
-        arrangeCats(catalog.seriesCats, "series", s.pinnedSeries, s.hiddenCats, restrict, featured) { rank.rank(catalog.seriesCatLang(it)) }
+    val cats = remember(catalog.seriesCats, restrict, kidsAge, version, catalog.langVersion) {
+        arrangeCats(catalog.seriesCats, "series", s.pinnedSeries, s.hiddenCats, restrict, featured, kidsAge) { rank.rank(catalog.seriesCatLang(it)) }
     }
     val availableKinds = remember(catalog.seriesCats, catalog.seriesByAdded, restrict, s.hiddenCats, catalog.libraryVersion, catalog.langVersion) {
         val visible = catalog.seriesCats.filter { !(restrict && it.adult) && "series:${it.id}" !in s.hiddenCats }
@@ -182,7 +186,7 @@ fun SeriesTab() {
         titleQuery(
             ui.seriesCat, "series", "series",
             if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
+            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter, kidsAge,
         ),
         titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
     )
@@ -267,6 +271,7 @@ private fun titleQuery(
     langFilter: String? = null,
     kindFilter: String? = null,
     dubbedOnly: Boolean = false,
+    kidsAge: Int? = null,
 ): TitleQuery {
     val selection = when {
         cat == UiState.RECENT -> TitleSelection.Recent
@@ -286,6 +291,7 @@ private fun titleQuery(
         langFilter = langFilter,
         kindFilter = kindFilter,
         dubbedOnly = dubbedOnly,
+        kidsAge = kidsAge,
     )
 }
 
@@ -300,15 +306,27 @@ private fun arrangeCats(
     hidden: Set<String>,
     restrict: Boolean,
     featured: List<String>,
+    kidsAge: Int? = null,
     rank: (String) -> Int,
 ): List<Category> {
-    val visible = cats.filter { !(restrict && it.adult) && "$type:${it.id}" !in hidden }
+    val visible = cats.filter { !(restrict && it.adult) && "$type:${it.id}" !in hidden && kidsCategoryOk(it.name, kidsAge) }
     val byId = visible.associateBy { it.id }
     val top = pinned.mapNotNull { byId[it] }
     val topIds = top.map { it.id }.toSet()
     val rest = visible.filter { it.id !in topIds }.sortedBy { rank(it.id) }
     return specials() + featured.map { Category("$LANG$it", Langs.label(it)) } +
         top.map { it.copy(name = ProviderNames.clean(it.name)) } + rest
+}
+
+/**
+ * Which provider categories a kids profile sees: under 13 only children's, family and animation
+ * categories; from 13 any category whose name isn't a blocked one (its titles are still checked one by one).
+ */
+private fun kidsCategoryOk(name: String, kidsAge: Int?): Boolean {
+    val age = kidsAge ?: return true
+    if (age < 0) return false
+    val c = dev.relay.tv.data.KidsAge.categoryCues(name)
+    return !c.blocked && (age >= 13 || c.forChildren)
 }
 
 private fun specials() = listOf(

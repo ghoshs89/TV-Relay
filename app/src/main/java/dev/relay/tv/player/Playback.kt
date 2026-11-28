@@ -67,7 +67,7 @@ object Playback {
         val chosen = channels[index.coerceIn(0, channels.lastIndex)]
         val r = app.catalog.restrictions(app.session.restrict(app.store.settings))
         // Restricted profiles lose blocked channels here, from the channels, so no play entries are built for them.
-        val visible = if (r.restrict) channels.filter { r.allowsCategory(it.categoryId) } else channels
+        val visible = if (r.restrict || r.kidsAge != null) channels.filter { r.allowsChannel(it.id) } else channels
         val at = if (visible === channels) index.coerceIn(0, channels.lastIndex) else visible.indexOfFirst { it.id == chosen.id }
         if (at < 0) {
             // The chosen channel is blocked: let the usual check refuse it and say so.

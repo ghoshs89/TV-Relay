@@ -84,8 +84,16 @@ data class Profile(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val kidsMaxAge: Int = 0,
+    /** Kids profiles: year of birth; the age is this year minus it and goes up every 1 January. 0 = not set. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val birthYear: Int = 0,
 ) {
+    /** The old age tier (before a year of birth existed). Kept so older data still reads. */
     fun effectiveKidsAge(): Int = KidsAge.normalizeMaxAge(kidsMaxAge)
+
+    /** This kids profile's age now, or null when it has no year of birth (or is not a kids profile). */
+    fun kidsAge(year: Int = KidsAge.currentYear()): Int? = if (kids) KidsAge.ageFromBirthYear(birthYear, year) else null
 }
 
 @Serializable

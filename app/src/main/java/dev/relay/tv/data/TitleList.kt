@@ -28,6 +28,8 @@ data class TitleQuery(
     val kindFilter: String? = null,
     /** Filter to dubbed titles (e.g. Hindi dubbed Hollywood/South films). */
     val dubbedOnly: Boolean = false,
+    /** On a kids profile, the child's age: only titles suited to it are kept ([KidsAge.BLOCKED] keeps none). */
+    val kidsAge: Int? = null,
 )
 
 /** What [buildTitleList] reads from the library. Implemented by [Catalog] for movies and for series; fakes in tests. */
@@ -41,6 +43,8 @@ interface TitleSource<T> {
     fun kind(t: T): String? = null
     fun apiGenres(t: T): List<String> = emptyList()
     fun isDubbed(t: T): Boolean = false
+    /** The youngest age the title suits, or null when no child may see it (see [KidsAge.minAge]). */
+    fun minAge(t: T): Int? = null
     fun id(t: T): Int
     fun category(t: T): String
 }
@@ -60,6 +64,7 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
         is TitleSelection.Category -> src.inCategory(s.id)
     }
     var allowed = if (q.blockedCats.isEmpty()) base else base.filterChecked(check) { src.category(it) !in q.blockedCats }
+    q.kidsAge?.let { age -> allowed = allowed.filterChecked(check) { t -> src.minAge(t)?.let { it <= age } == true } }
     if (q.langFilter != null) allowed = allowed.filterChecked(check) { src.lang(src.id(it)) == q.langFilter }
     if (q.kindFilter != null) {
         allowed = allowed.filterChecked(check) {

@@ -165,6 +165,8 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
         override fun movie(id: Int): Movie? = catalog.movieById[id]
         override fun seriesCategory(id: Int): String? = catalog.seriesById[id]?.categoryId
         override fun allows(categoryId: String): Boolean = restrictions.allowsCategory(categoryId)
+        override fun allowsChannel(id: Int): Boolean = restrictions.allowsChannel(id)
+        override fun allowsTitle(tv: Boolean, id: Int): Boolean = restrictions.allowsTitle(tv, id)
     }
 
     private fun <T> onMain(block: () -> T): T {

@@ -367,7 +367,8 @@ fun AddProfileDialog(nextColor: Int, onDismiss: () -> Unit, onSave: (Profile) ->
     var name by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var kids by remember { mutableStateOf(false) }
-    var kidsMaxAge by remember { mutableIntStateOf(dev.relay.tv.data.KidsAge.DEFAULT_MAX_AGE) }
+    var birthYear by remember { mutableIntStateOf(0) }
+    var pickingYear by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
     InitialFocus(fr)
     TvDialog(onDismiss) {
@@ -382,17 +383,21 @@ fun AddProfileDialog(nextColor: Int, onDismiss: () -> Unit, onSave: (Profile) ->
             { kids = !kids },
         )
         if (kids) {
+            // A kids profile needs a year of birth: what it shows follows the child's age.
             PillButton(
-                "Kids age rating: ${dev.relay.tv.data.KidsAge.label(kidsMaxAge)}",
-                {
-                    val tiers = dev.relay.tv.data.KidsAge.TIERS
-                    kidsMaxAge = tiers[(tiers.indexOf(kidsMaxAge) + 1) % tiers.size]
-                },
+                if (birthYear == 0) "Year of birth: choose (needed)" else "Year of birth: ${dev.relay.tv.data.KidsAge.birthYearLabel(birthYear)}",
+                { pickingYear = true },
             )
         }
+        if (pickingYear) {
+            YearOfBirthDialog(name.ifBlank { "this profile" }, birthYear, onDismiss = { pickingYear = false }) { y ->
+                birthYear = y
+                pickingYear = false
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Save", {
-                if (name.isNotBlank()) {
+            PillButton(if (kids && birthYear == 0) "Save (choose the year of birth first)" else "Save", {
+                if (name.isNotBlank() && (!kids || birthYear > 0)) {
                     onSave(
                         Profile(
                             id = UUID.randomUUID().toString(),
@@ -400,7 +405,7 @@ fun AddProfileDialog(nextColor: Int, onDismiss: () -> Unit, onSave: (Profile) ->
                             pin = pin.ifBlank { null },
                             kids = kids,
                             color = nextColor % Palette.avatars.size,
-                            kidsMaxAge = if (kids) kidsMaxAge else 0,
+                            birthYear = if (kids) birthYear else 0,
                         ),
                     )
                 }

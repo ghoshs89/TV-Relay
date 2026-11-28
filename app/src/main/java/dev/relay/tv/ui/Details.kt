@@ -75,7 +75,7 @@ fun MovieDetailScreen(m: Movie) {
     store.version.intValue
     store.historyVersion.intValue
     val pid = app.session.profileId
-    if (!app.catalog.allowed(m.categoryId, app.session.restrict(store.settings))) {
+    if (!app.catalog.restrictions(app.session.restrict(store.settings)).allowsTitle(false, m.id)) {
         LaunchedEffect(Unit) { nav.pop(app.ui.focus) }
         return
     }
@@ -228,7 +228,7 @@ fun SeriesDetailScreen(s: Series) {
     store.version.intValue
     store.historyVersion.intValue
     val pid = app.session.profileId
-    if (!app.catalog.allowed(s.categoryId, app.session.restrict(store.settings))) {
+    if (!app.catalog.restrictions(app.session.restrict(store.settings)).allowsTitle(true, s.id)) {
         LaunchedEffect(Unit) { nav.pop(app.ui.focus) }
         return
     }

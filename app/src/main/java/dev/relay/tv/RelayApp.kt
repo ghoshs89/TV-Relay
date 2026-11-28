@@ -118,6 +118,9 @@ class RelayApp : Application(), ImageLoaderFactory {
             pick
         }
         catalog.settings = { store.settings }
+        // Kids profiles: the age gate follows the profile on screen and its year of birth.
+        catalog.kidsGate = { dev.relay.tv.data.KidsAge.gateOf(session.profile) }
+        catalog.titleInfo = { tv, id, name -> if (::tmdb.isInitialized) tmdb.cached(tv, id, name) else null }
         catalog.guide = XmltvGuide(this, http)
         Palette.neutral = store.settings.neutralTheme
         ReminderCenter.start(appScope)

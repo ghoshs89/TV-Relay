@@ -33,13 +33,15 @@ object KidsAge {
     fun bandOf(age: Int): String = when {
         age <= AGE_6 -> "0-6"
         age <= AGE_9 -> "7-9"
-        else -> "10-12"
+        age <= AGE_12 -> "10-12"
+        else -> "13-17"
     }
 
     fun bandLabel(band: String): String = when (band) {
         "0-6" -> "For little kids (0–6)"
         "7-9" -> "For older kids (7–9)"
         "10-12" -> "For pre-teens (10–12)"
+        "13-17" -> "For teens (13–17)"
         else -> band
     }
 
@@ -190,4 +192,149 @@ object KidsAge {
     /** Convenience check on a TMDB recommendation using its `adult` flag and `genre_ids`. */
     fun isTmdbRecAllowedForKids(rec: Tmdb.Rec): Boolean =
         !rec.adult && rec.genreIds.none { it in BLOCKED_TMDB_GENRES }
+
+    // ---------- Year of birth (the age goes up every 1 January) ----------
+
+    /** Oldest age a kids profile can have; an older child is counted as 17. */
+    const val MAX_KID_AGE = 17
+
+    fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+    /** The child's age in [year]: the year minus the year of birth, from 0 to 17. Null when unset or in the future. */
+    fun ageFromBirthYear(birthYear: Int, year: Int = currentYear()): Int? =
+        if (birthYear <= 0 || birthYear > year) null else (year - birthYear).coerceAtMost(MAX_KID_AGE)
+
+    /**
+     * The age gate for [p]: null when it is not a kids profile, [BLOCKED] when it is one without a year
+     * of birth (nothing may be shown or played until a parent sets it), otherwise the age.
+     */
+    fun gateOf(p: Profile?, year: Int = currentYear()): Int? {
+        if (p == null || !p.kids) return null
+        return ageFromBirthYear(p.birthYear, year) ?: BLOCKED
+    }
+
+    const val BLOCKED = -1
+
+    /** Years offered when setting a year of birth: this year back to 17 years ago. */
+    fun birthYearChoices(year: Int = currentYear()): List<Int> = (year downTo year - MAX_KID_AGE).toList()
+
+    /** "Born 2018 · age 8, goes up on 1 January". */
+    fun birthYearLabel(birthYear: Int, year: Int = currentYear()): String {
+        val age = ageFromBirthYear(birthYear, year) ?: return "Not set"
+        return "Born $birthYear · age $age, goes up on 1 January"
+    }
+
+    /**
+     * The youngest age a certificate is meant for, finer than [minAgeForCert]: G, U and TV-G are 0,
+     * TV-Y7 is 7, PG is 9, 12A is 12, PG-13 is 13, TV-14 is 14, R, TV-MA and India's A are 18.
+     * Null when unrated or unknown.
+     */
+    fun certAge(cert: String?): Int? {
+        val raw = cert?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val c = raw.replace("US:", "").replace("U.S.:", "").trim()
+        val compact = c.replace("-", "").replace(" ", "")
+        return when (compact) {
+            "G", "TVY", "TVG", "U", "AL", "ALL", "L", "0", "0+", "E", "C", "TP" -> 0
+            "3", "3+" -> 3
+            "4", "4+" -> 4
+            "6", "6+" -> 6
+            "TVY7", "TVY7FV", "Y7", "7", "7+", "UA7+", "U/A7+", "PG7" -> 7
+            "C8", "8", "8+" -> 8
+            "PG", "TVPG" -> 9
+            "10", "10+", "PG10" -> 10
+            "11", "11+" -> 11
+            "12", "12+", "12A", "PG12", "UA", "U/A" -> 12
+            "PG13", "13", "13+", "UA13+", "U/A13+", "M" -> 13
+            "TV14", "14", "14+", "14A" -> 14
+            "15", "15+", "MA15+" -> 15
+            "16", "16+", "UA16+", "U/A16+" -> 16
+            "17", "17+" -> 17
+            "R", "TVMA", "NC17", "A", "18", "18+", "X", "XX", "XXX", "MA", "R18", "AO", "R21", "21", "21+" -> 18
+            else -> when {
+                compact in setOf("NR", "UNRATED", "NOTRATED", "N/A", "NONE") -> null
+                else -> Regex("^(\\d{1,2})\\+?$").matchEntire(compact)?.groupValues?.get(1)?.toIntOrNull()
+            }
+        }
+    }
+
+    /**
+     * The youngest age [title] suits, from 0 to 17, or null when no child may see it. Strict: a
+     * certificate decides when there is one; an unrated title is allowed only when its category,
+     * genre or name says it is for children (preschool from 0, kids from 6, family and animation
+     * from 9). Horror, crime, adult and gore never pass.
+     */
+    fun minAge(
+        title: String,
+        categoryName: String,
+        certification: String? = null,
+        genres: List<String> = emptyList(),
+        genreIds: List<Int> = emptyList(),
+        adult: Boolean = false,
+    ): Int? {
+        if (adult) return null
+        val tw = wordStr(title)
+        val cw = wordStr(categoryName)
+        if (isBlocked(tw, cw, genres, genreIds)) return null
+        val cert = certAge(certification)
+        if (cert != null && cert > MAX_KID_AGE) return null
+        val lowerGenres = genres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val hasKidsOrFamilyGenre = genreIds.any { it in SAFE_TMDB_GENRES } || lowerGenres.any { it in setOf("animation", "family", "kids") }
+        val explicitKidsCat = hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS)
+        val explicitFamilyCat = hasAnyWord(cw, FAMILY_ANIMATION_WORDS)
+        val isAnime = tw.contains(" ANIME ") || cw.contains(" ANIME ") || lowerGenres.contains("anime")
+        if (isAnime && cert == null && !explicitKidsCat && !cw.contains(" FAMILY ")) return null
+        val preschoolCue = hasAnyWord(tw, PRESCHOOL_WORDS) || hasAnyWord(cw, PRESCHOOL_WORDS)
+        if (cert != null) {
+            // PG-type certificates on a title whose genres don't suit children wait until 13.
+            if (cert in 9..12) {
+                val pgOk = explicitKidsCat || explicitFamilyCat || hasKidsOrFamilyGenre ||
+                    lowerGenres.isEmpty() || lowerGenres.any { it in SAFE_PG_GENRE_NAMES }
+                if (!pgOk) return 13
+            }
+            return if (preschoolCue && cert <= AGE_6) 0 else cert
+        }
+        return when {
+            preschoolCue -> 0
+            explicitKidsCat || genreIds.contains(10762) || lowerGenres.contains("kids") -> AGE_6
+            explicitFamilyCat || hasKidsOrFamilyGenre -> AGE_9
+            else -> null
+        }
+    }
+
+    /** What a category's name says on its own, for skipping the per-title work in general categories. */
+    data class CategoryCues(val blocked: Boolean, val forChildren: Boolean)
+
+    fun categoryCues(categoryName: String): CategoryCues {
+        val cw = wordStr(categoryName)
+        val blocked = hasAnyWord(cw, BLOCKED_WORDS)
+        val forChildren = hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS) ||
+            hasAnyWord(cw, FAMILY_ANIMATION_WORDS) || cw.contains(" ANIME ")
+        return CategoryCues(blocked, forChildren)
+    }
+
+    /**
+     * The youngest age a live channel suits, from its name, category and type ([ContentKinds]), or null
+     * when no child may watch it. Kids channels from 0; documentaries, sport and music from 9; news and
+     * general entertainment from 13; film channels and anything unrecognised from 16.
+     */
+    fun channelMinAge(channelName: String, categoryName: String, kind: String?): Int? {
+        val nw = wordStr(channelName)
+        val cw = wordStr(categoryName)
+        if (hasAnyWord(nw, BLOCKED_WORDS) || hasAnyWord(cw, BLOCKED_WORDS)) return null
+        val kidsCue = kind == ContentKinds.KIDS || hasAnyWord(nw, PRESCHOOL_WORDS) || hasAnyWord(nw, KIDS_CAT_WORDS) ||
+            hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS)
+        if (kidsCue) return 0
+        return when (kind) {
+            ContentKinds.DOCS, ContentKinds.SPORTS, ContentKinds.MUSIC -> 9
+            ContentKinds.NEWS, ContentKinds.ENTERTAINMENT -> 13
+            else -> 16
+        }
+    }
+
+    /** The age bands a child of [age] sees rows for: their own band first, then the younger ones. */
+    fun bandsFor(age: Int): List<String> {
+        val all = listOf("0-6", "7-9", "10-12", "13-17")
+        val own = all.indexOf(bandOf(age.coerceIn(0, MAX_KID_AGE)))
+        return listOf(all[own]) + all.take(own).reversed()
+    }
 }

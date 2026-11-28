@@ -129,6 +129,7 @@ fun SettingsTab() {
     var catsOpen by remember { mutableStateOf(false) }
     var limitsFor by remember { mutableStateOf<Profile?>(null) }
     var pinFor by remember { mutableStateOf<Profile?>(null) }
+    var yearFor by remember { mutableStateOf<Profile?>(null) }
     var syncSetup by remember { mutableStateOf(false) }
     var confirmStopSync by remember { mutableStateOf(false) }
     var joinSync by remember { mutableStateOf(false) }
@@ -459,19 +460,11 @@ fun SettingsTab() {
                     store.profiles.filter { it.kids }.forEach { p ->
                         item {
                             Setting(
-                                "Age rating for ${p.name}",
-                                dev.relay.tv.data.KidsAge.label(p.effectiveKidsAge()),
+                                "Year of birth for ${p.name}",
+                                if (p.birthYear == 0) "Not set: this profile shows nothing until it is" else dev.relay.tv.data.KidsAge.birthYearLabel(p.birthYear),
                                 kidsLocked && !store.hasParentPin,
                             ) {
-                                gate.run("Parent PIN for kids age rating") {
-                                    val tiers = dev.relay.tv.data.KidsAge.TIERS
-                                    val cur = p.effectiveKidsAge()
-                                    val next = tiers[(tiers.indexOf(cur) + 1) % tiers.size]
-                                    val updated = p.copy(kidsMaxAge = next)
-                                    store.profiles = store.profiles.map { if (it.id == p.id) updated else it }
-                                    if (app.session.profile?.id == p.id) app.session.profile = updated
-                                    AppLog.i("Access", "Kids age rating for ${p.name}: ${dev.relay.tv.data.KidsAge.label(next)}")
-                                }
+                                gate.run("Parent PIN to set the year of birth") { yearFor = p }
                             }
                         }
                         item {
@@ -1103,6 +1096,12 @@ fun SettingsTab() {
     if (homeOpen) HomeLayoutDialog(onDismiss = { homeOpen = false })
     if (catsOpen) CategoryManagerDialog(onDismiss = { catsOpen = false })
     limitsFor?.let { p -> KidsLimitsDialog(p.id, onDismiss = { limitsFor = null }) }
+    yearFor?.let { p ->
+        YearOfBirthDialog(p.name, p.birthYear, onDismiss = { yearFor = null }) { y ->
+            saveBirthYear(p, y)
+            yearFor = null
+        }
+    }
     pinFor?.let { p ->
         TextEditDialog(
             "PIN for ${p.name}", "", { pinFor = null },
@@ -1281,17 +1280,20 @@ private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
                 if (extraLeft > 0) " · extra time: $extraLeft min left" else "",
             fontSize = Type.small, color = Palette.dim,
         )
+        var pickingYear by remember { mutableStateOf(false) }
         ListRow(
-            "Age rating",
-            {
-                val tiers = dev.relay.tv.data.KidsAge.TIERS
-                val cur = p.effectiveKidsAge()
-                val next = tiers[(tiers.indexOf(cur) + 1) % tiers.size]
-                save(p.copy(kidsMaxAge = next))
-                AppLog.i("Access", "Kids age rating for ${p.name}: ${dev.relay.tv.data.KidsAge.label(next)}")
-            },
-            key = "kl:age", trailing = dev.relay.tv.data.KidsAge.label(p.effectiveKidsAge()), focusRequester = first,
+            "Year of birth",
+            { pickingYear = true },
+            key = "kl:age",
+            trailing = if (p.birthYear == 0) "Not set" else dev.relay.tv.data.KidsAge.birthYearLabel(p.birthYear),
+            focusRequester = first,
         )
+        if (pickingYear) {
+            YearOfBirthDialog(p.name, p.birthYear, onDismiss = { pickingYear = false }) { y ->
+                save(p.copy(birthYear = y))
+                pickingYear = false
+            }
+        }
         ListRow(
             "Daily limit", { save(p.copy(dailyLimitMin = KidsLimits.next(KidsLimits.DAILY_CHOICES, p.dailyLimitMin))) },
             key = "kl:daily", trailing = KidsLimits.label(p.dailyLimitMin),

@@ -102,15 +102,71 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
 
     fun allowed(categoryId: String, restrict: Boolean) = !restrict || categoryId !in adultCats
 
-    /** The single playback restriction check for a profile (see [Restrictions]). */
-    fun restrictions(restrict: Boolean): Restrictions =
-        if (!restrict) Restrictions.NONE
+    /** The single playback restriction check for a profile (see [Restrictions]), with the kids age gate when on one. */
+    fun restrictions(restrict: Boolean): Restrictions {
+        val age = kidsGate()
+        return if (!restrict && age == null) Restrictions.NONE
         else Restrictions(
-            true, adultCats,
+            restrict || age != null, adultCats,
             channelCat = { channelById[it]?.categoryId },
             movieCat = { movieById[it]?.categoryId },
             seriesCat = { seriesById[it]?.categoryId },
+            kidsAge = age,
+            titleAge = ::titleMinAge,
+            channelAge = ::channelMinAge,
         )
+    }
+
+    // ---------- Kids age gate ----------
+
+    /** The profile on screen: null when not a kids profile, [KidsAge.BLOCKED] without a year of birth, else the age. */
+    var kidsGate: () -> Int? = { null }
+
+    /** What TMDB already told us about a title (memory only), for its certificate and genres. */
+    var titleInfo: (tv: Boolean, tmdbId: String?, name: String) -> Tmdb.Info? = { _, _, _ -> null }
+
+    private val catCues = java.util.concurrent.ConcurrentHashMap<String, KidsAge.CategoryCues>()
+
+    private fun cues(key: String, name: String): KidsAge.CategoryCues = catCues.getOrPut(key) { KidsAge.categoryCues(name) }
+
+    /**
+     * The youngest age a film (tv = false) or series suits, or null when no child may see it. Titles in a
+     * general category with no certificate or genres known are skipped without any text work, so a kids
+     * profile can filter a library of 166,000 films quickly.
+     */
+    fun titleMinAge(tv: Boolean, id: Int): Int? {
+        val name: String
+        val cat: String
+        val tmdbId: String?
+        if (tv) {
+            val s = seriesById[id] ?: return null
+            name = s.name; cat = s.categoryId; tmdbId = s.tmdbId
+        } else {
+            val m = movieById[id] ?: return null
+            name = m.name; cat = m.categoryId; tmdbId = m.tmdbId
+        }
+        val catName = if (tv) seriesCatName(cat) else vodCatName(cat)
+        val c = cues((if (tv) "s:" else "m:") + cat, catName)
+        if (c.blocked) return null
+        val meta = if (tv) seriesMeta(id) else movieMeta(id)
+        val info = if (meta?.cert == null) titleInfo(tv, tmdbId, name) else null
+        val cert = meta?.cert ?: info?.certification
+        val genres = meta?.genres?.takeIf { it.isNotEmpty() } ?: info?.genres.orEmpty()
+        if (cert == null && genres.isEmpty() && !c.forChildren) return null
+        return KidsAge.minAge(name, catName, certification = cert, genres = genres)
+    }
+
+    /** The youngest age a channel suits, or null when no child may watch it. */
+    fun channelMinAge(id: Int): Int? {
+        val ch = channelById[id] ?: return null
+        val catName = liveCatNameOf(ch.categoryId)
+        val c = cues("l:" + ch.categoryId, catName)
+        if (c.blocked) return null
+        return KidsAge.channelMinAge(ch.name, catName, chKind[ch.id])
+    }
+
+    private fun liveCatNameOf(id: String): String = liveCatNames.getOrPut(id) { liveCats.firstOrNull { it.id == id }?.name.orEmpty() }
+    private val liveCatNames = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // ---------- Loading and refreshing ----------
 
@@ -503,6 +559,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         seriesByAdded = emptyList(); seriesByRating = emptyList()
         moviesByName = emptyList(); seriesByName = emptyList()
         libraryVersion++
+        catCues.clear(); liveCatNames.clear()
         langVersion++
         adultCats = emptySet()
         rawChannels = emptyList()
@@ -764,6 +821,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         moviesByAdded = ms.added; moviesByRating = ms.rated
         moviesByName = ms.byName
         libraryVersion++
+        catCues.clear(); liveCatNames.clear()
         langVersion++
 
         // Stage 3: series.
@@ -778,6 +836,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         seriesByAdded = ss.added; seriesByRating = ss.rated
         seriesByName = ss.byName
         libraryVersion++
+        catCues.clear(); liveCatNames.clear()
         langVersion++
 
         indexMs = System.currentTimeMillis() - t0
@@ -1147,6 +1206,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun inCategory(cat: String): List<Channel> = channelsByCat[cat].orEmpty()
         override fun lang(id: Int): String? = chLang[id]
         override fun kind(ch: Channel): String? = chKind[ch.id]
+        override fun minAge(ch: Channel): Int? = channelMinAge(ch.id)
         override fun sortKey(ch: Channel): String = sortKeys[ch.id] ?: ChannelKeys.sortKey(ch.name)
         override fun isHd(ch: Channel): Boolean = ch.id in hdIds
         override fun hasGuide(ch: Channel): Boolean = guide?.entries(ch.id)?.isNotEmpty() == true
@@ -1164,6 +1224,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun kind(t: Movie): String? = vodCatKind[t.categoryId]
         override fun apiGenres(t: Movie): List<String> = movieMeta(t.id)?.genres.orEmpty()
         override fun isDubbed(t: Movie): Boolean = isDubbedMovie(t)
+        override fun minAge(t: Movie): Int? = titleMinAge(false, t.id)
         override fun id(t: Movie): Int = t.id
         override fun category(t: Movie): String = t.categoryId
     }
@@ -1178,6 +1239,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun kind(t: Series): String? = seriesCatKind[t.categoryId]
         override fun apiGenres(t: Series): List<String> = seriesMeta(t.id)?.genres.orEmpty()
         override fun isDubbed(t: Series): Boolean = isDubbedSeries(t)
+        override fun minAge(t: Series): Int? = titleMinAge(true, t.id)
         override fun id(t: Series): Int = t.id
         override fun category(t: Series): String = t.categoryId
     }

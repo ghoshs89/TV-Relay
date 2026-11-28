@@ -40,6 +40,8 @@ data class LiveQuery(
     val preferred: Map<String, Int>,
     /** Content type ("sports", "news"...), or null when any type is shown. */
     val kind: String? = null,
+    /** On a kids profile, the child's age: only channels suited to it are kept ([KidsAge.BLOCKED] keeps none). */
+    val kidsAge: Int? = null,
 )
 
 class LiveResult(
@@ -75,6 +77,8 @@ interface LiveData {
     fun inCategory(cat: String): List<Channel>
     fun lang(id: Int): String?
     fun kind(ch: Channel): String? = null
+    /** The youngest age the channel suits, or null when no child may watch it (see [KidsAge.channelMinAge]). */
+    fun minAge(ch: Channel): Int? = null
     fun sortKey(ch: Channel): String
     fun isHd(ch: Channel): Boolean
     fun hasGuide(ch: Channel): Boolean
@@ -117,6 +121,7 @@ fun buildLiveList(data: LiveData, q: LiveQuery, check: () -> Unit = {}): LiveRes
     }
 
     var list: List<Channel> = base
+    q.kidsAge?.let { age -> list = list.filterChecked(check) { ch -> data.minAge(ch)?.let { it <= age } == true } }
     if (q.kind != null) list = list.filterChecked(check) { data.kind(it) == q.kind }
     val f = q.filters
     if (LiveFilters.CATCHUP in f) list = list.filterChecked(check) { it.hasArchive }
