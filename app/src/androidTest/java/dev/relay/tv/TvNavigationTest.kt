@@ -141,7 +141,9 @@ class TvNavigationTest {
         step(name, "Right along the row")
         if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
         device.pressDPadCenter()
-        if (device.wait(Until.findObject(By.textContains("Back")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
+        // The grid's header (Back · name · Categories ▾); the Back chip can sit under a widened sidebar.
+        if (device.wait(Until.findObject(By.text("Categories ▾")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
+        step(name, "See all opened")
         Thread.sleep(800)
         device.pressBack()
         if (device.wait(Until.findObject(By.textContains("Browse all categories")), 10_000) == null) {
