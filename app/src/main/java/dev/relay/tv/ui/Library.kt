@@ -607,17 +607,16 @@ private fun <T> Browser(
         Column(Modifier.fillMaxSize()) {
             if (header != null) {
                 // "See all": Back to the rows, the list's name, and Categories ▾ to switch to another list.
-                LazyRow(
-                    modifier = Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid),
-                    contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 4.dp),
+                // A plain row (three items), so it never scrolls the Back chip out of sight.
+                Row(
+                    Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid)
+                        .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item(key = "sp:back") { Chip("‹  Back", false, "sp:back") { onBack() } }
-                    item(key = "sp:title") {
-                        Text(header, color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                    item(key = "sp:cats") { Chip("Categories ▾", false, "sp:cats") { pickerOpen = true } }
+                    Chip("‹  Back", false, "sp:back") { onBack() }
+                    Text(header, Modifier.weight(1f, fill = false), color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
                 }
             } else {
             // Row 1: Unified top browse bar matching Home (presets + Categories modal).
