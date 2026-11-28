@@ -22,6 +22,7 @@ import androidx.test.uiautomator.Until
 import dev.relay.tv.data.Account
 import dev.relay.tv.data.Channel
 import dev.relay.tv.data.FavItem
+import dev.relay.tv.data.KidsAge
 import dev.relay.tv.data.ParentPin
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
@@ -47,7 +48,9 @@ class ReliabilityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app get() = RelayApp.instance
     private val adult = Profile("adult", "Grown-up")
-    private val kid = Profile("kid", "Kids", kids = true)
+    // A kids profile needs a year of birth to open (without one it shows the lock; see the next test).
+    private val kid = Profile("kid", "Kids", kids = true, birthYear = KidsAge.currentYear() - 8)
+    private val unsetKid = Profile("kid-unset", "Little one", kids = true)
     private val testAccount = Account("Test", listOf("http://10.0.2.2:8099"), "bench", "bench")
 
     @Test fun concurrentProfileEditPreservesLocalDataButAcceptedDeletionCleansItUp() {
@@ -112,6 +115,27 @@ class ReliabilityTest {
             app.session.autoPickDone = false
         }
         ActivityScenario.launch(MainActivity::class.java).use(::waitForKidsHome)
+    }
+
+    @Test fun kidsProfileWithoutAYearOfBirthShowsOnlyTheLock() {
+        instrumentation.runOnMainSync {
+            app.store.profiles = listOf(adult, unsetKid)
+            app.store.parentPin = ParentPin.hash("1234")
+            app.store.lastProfileId = unsetKid.id
+            app.session.profile = null
+            app.session.autoPickDone = false
+            configureProvider()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val device = UiDevice.getInstance(instrumentation)
+            assertTrue(
+                "A kids profile without a year of birth must show the lock",
+                device.wait(Until.hasObject(By.textStartsWith("Ask a parent to set")), 20_000),
+            )
+            assertTrue(device.hasObject(By.text("Set year of birth")))
+            assertFalse("Nothing else may open behind the lock", device.hasObject(By.text("Home")))
+            scenario.onActivity { assertEquals(unsetKid, app.session.profile) }
+        }
     }
 
     private fun waitForKidsHome(scenario: ActivityScenario<MainActivity>) {

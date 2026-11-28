@@ -90,6 +90,23 @@ Watch next pre-release against 1.0.144 (one run each, 28 Nov, same emulator imag
 | Native heap at the end | 53 MB | 68 MB |
 | Cold start, channels on screen (saved copy) | 1.4 s | 0.7 s |
 
+Kids ages, Trakt, lists and Media3 1.8 against 1.0.144 (one run each, 28 Nov, same emulator image; runs 145 and 152). The benchmark has no keys and no Trakt, so the lists and Trakt work stay idle; what it measures is the year-of-birth checks, Media3 1.8 and Gemini's 1.0.151 browsing changes, which were never benchmarked on their own:
+
+| What | 1.0.144 (run 145) | This branch (run 152) |
+|---|---|---|
+| Home browse, 95th percentile frame | 186 ms | 91 ms |
+| Holding Down in Live TV, 95th percentile | 53 ms | 36 ms |
+| Holding Up through Movies, 95th percentile | 221 ms | 20 ms |
+| Holding Down through Series, 95th percentile | 53 ms | 53 ms |
+| Home fling, 95th percentile | 20 ms | 41 ms (3 frames over 100 ms) |
+| Typing in Search, 95th percentile | 65 ms | 120 ms |
+| First picture after tuning | 1,261 ms | 1,270 ms |
+| Janky frames, whole run | 32.6% | 34.8% |
+| Native heap at the end | 53 MB | 61 MB |
+| Cold start, channels on screen (saved copy) | 1.4 s | 1.1 s |
+
+No held-key stretch is worse. Home fling and Search typing are slower than 1.0.144, and most stretches are slower than the 1.0.147 run (146) above; with one run per build and Home and Search also changed in 1.0.151, the cause is not pinned down (to-do 18).
+
 ## 4. Rules that came out of the work
 
 1. **A push to `main` that changes the app is a release** to every device. Docs and tools alone do not build. Work on a branch; check it with **Run workflow** (publishes nothing, uses up a build number).
