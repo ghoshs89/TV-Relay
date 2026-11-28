@@ -37,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -119,6 +123,7 @@ object Sidebar {
  * [requesters] let the caller put focus on the current destination (Back from the content).
  * Right goes back to where focus was in the content. Choosing an item switches to it; focus stays here.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TvSidebar(
     requesters: Map<Dest, FocusRequester>,
@@ -144,6 +149,11 @@ fun TvSidebar(
                 open = it.hasFocus
                 onFocusChanged(it.hasFocus)
             }
+            // Only Left enters the sidebar from the content. Otherwise Down from a chip row above a tall
+            // hero strip (Movies, Series) lands on a sidebar icon that is nearer than the first poster,
+            // and the grid can't be reached. Back and the start-up focus request items directly.
+            .focusProperties { enter = { direction -> if (direction == FocusDirection.Left) FocusRequester.Default else FocusRequester.Cancel } }
+            .focusGroup()
             .onPreviewKeyEvent { e ->
                 // Right leaves the sidebar for the item that had focus in the content, or its first item
                 // so the expanded sidebar never makes Compose's geometric search skip the first column.
