@@ -100,7 +100,6 @@ class TvNavigationTest {
 
     private fun onScreen(): List<String> {
         dumpTree()
-        return
-        device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
+        return device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
     }
 }
