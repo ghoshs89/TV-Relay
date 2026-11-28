@@ -354,7 +354,7 @@ fun LiveTab() {
                 EmptyState(
                     when {
                         shown.baseSize > 0 -> "No channels match these filters."
-                        ui.liveCat == UiState.FAV -> "No favourite channels yet. Open a channel's panel and press Favourite."
+                        ui.liveCat == UiState.FAV -> "No favourite channels yet. Press Right on a channel and OK on its ☆."
                         ui.liveCat == UiState.HISTORY -> "Channels you watch will show up here."
                         catalog.loading -> "Loading… ${catalog.progress?.text.orEmpty()}"
                         else -> "No channels in this category."
@@ -377,13 +377,12 @@ fun LiveTab() {
                                 fav = ch.id in favSet,
                                 showNumber = showNumbers,
                                 onFocused = { focused.value = ch },
-                                // Hold OK: add to or take off Favourites without opening the panel.
-                                onLongClick = {
-                                    val wasFav = ch.id in favSet
-                                    store.toggleFav(pid, FavItem("live", ch.id, ch.name, ch.logo))
-                                    Toast.makeText(
-                                        ctx, if (wasFav) "Removed from Favourites" else "Added to Favourites", Toast.LENGTH_SHORT,
-                                    ).show()
+                                // The ☆ at the end of the row (Right from the row), or hold OK on the row.
+                                onToggleFav = {
+                                    if (pid != null) {
+                                        val added = dev.relay.tv.data.Favourites.toggleChannel(store, pid, ch.id, ch.name, ch.logo)
+                                        Toast.makeText(ctx, dev.relay.tv.data.Favourites.message(added), Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 onClick = { Playback.live(ctx, channels, i) },
                             )
@@ -515,7 +514,7 @@ fun LiveTextDialog(title: String, value: String, onValueChange: (String) -> Unit
 }
 
 @Composable
-private fun ChannelRow(ch: Channel, fav: Boolean, showNumber: Boolean, onFocused: () -> Unit, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun ChannelRow(ch: Channel, fav: Boolean, showNumber: Boolean, onFocused: () -> Unit, onToggleFav: () -> Unit, onClick: () -> Unit) {
     val catalog = RelayApp.instance.catalog
     // Each row loads and shows its own programmes, so one arriving doesn't redraw the whole list.
     val guideRound = catalog.epgVersion
@@ -527,9 +526,10 @@ private fun ChannelRow(ch: Channel, fav: Boolean, showNumber: Boolean, onFocused
     }
     val nn = remember(ch.id, loaded, guideRound, catalog.minute) { catalog.nowNext(ch.id) }
     val name = remember(ch.name) { ProviderNames.clean(ch.name) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Focusable(
-        onClick, Modifier.fillMaxWidth().height(66.dp), key = "ch:${ch.id}",
-        shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onLongClick,
+        onClick, Modifier.weight(1f).height(66.dp), key = "ch:${ch.id}",
+        shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onToggleFav,
     ) { f ->
         Row(
             Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface).padding(horizontal = 12.dp),
@@ -579,8 +579,21 @@ private fun ChannelRow(ch: Channel, fav: Boolean, showNumber: Boolean, onFocused
                 Text("CATCH-UP", color = Palette.accent2, fontSize = Type.label, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
             }
-            if (fav) Icon(Icons.Filled.Star, null, tint = Palette.accent, modifier = Modifier.size(18.dp))
         }
+    }
+    Spacer(Modifier.width(6.dp))
+    // One press to add or take off Favourites: Right from the row, then OK.
+    Focusable(
+        onToggleFav, Modifier.size(66.dp), key = "chfav:${ch.id}",
+        shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.04f, onFocused = onFocused,
+    ) { f ->
+        Box(
+            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (fav) "★" else "☆", color = if (fav) Palette.accent else Palette.dim, fontSize = Type.title)
+        }
+    }
     }
 }
 

@@ -45,10 +45,22 @@ import dev.relay.tv.ui.Palette
 import dev.relay.tv.ui.initials
 import dev.relay.tv.ui.Type
 
-/** Channel list drawn over live video. OK picks a channel; Back closes it. */
+/** Channel list drawn over live video. OK picks a channel; Right reaches its ☆ (favourite); Back closes it. */
 @Composable
-fun ChannelOverlay(items: List<PlayItem>, current: Int, onPick: (Int) -> Unit) {
+fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPick: (Int) -> Unit) {
     val app = RelayApp.instance
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    app.store.version.intValue // favourites redraw when one is added or removed
+    val favIds = remember(app.store.version.intValue) {
+        app.store.favs(profileId).filter { it.kind == "live" }.map { it.id }.toHashSet()
+    }
+    val toggle: (PlayItem) -> Unit = { item ->
+        item.streamId.toIntOrNull()?.let { id ->
+            val ch = app.catalog.channelById[id]
+            val added = dev.relay.tv.data.Favourites.toggleChannel(app.store, profileId, id, ch?.name ?: item.title, ch?.logo ?: item.image)
+            android.widget.Toast.makeText(ctx, dev.relay.tv.data.Favourites.message(added), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 4).coerceAtLeast(0))
     val currentFocus = remember { FocusRequester() }
     InitialFocus(currentFocus)
@@ -71,7 +83,7 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, onPick: (Int) -> Unit) {
     ) {
         Column(Modifier.width(440.dp).fillMaxHeight().padding(start = 32.dp, top = 28.dp, bottom = 20.dp)) {
             Text("Channels", color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold)
-            Text("OK to watch  ·  Back to close", color = Palette.dim, fontSize = Type.label)
+            Text("OK to watch  ·  Right then OK: favourite  ·  Back to close", color = Palette.dim, fontSize = Type.label)
             Spacer(Modifier.height(10.dp))
             LazyColumn(
                 state = state,
@@ -80,12 +92,15 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, onPick: (Int) -> Unit) {
             ) {
                 itemsIndexed(items) { i, item ->
                     val playing = i == current
+                    val fav = item.streamId.toIntOrNull()?.let { it in favIds } == true
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                     Focusable(
                         { onPick(i) },
-                        Modifier.fillMaxWidth().height(58.dp),
+                        Modifier.weight(1f).height(58.dp),
                         shape = RoundedCornerShape(8.dp),
                         scaleOnFocus = 1.02f,
                         focusRequester = if (playing) currentFocus else null,
+                        onLongClick = { toggle(item) },
                     ) { f ->
                         Row(
                             Modifier
@@ -115,6 +130,21 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, onPick: (Int) -> Unit) {
                                 }
                             }
                         }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Focusable(
+                        { toggle(item) },
+                        Modifier.size(58.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        scaleOnFocus = 1.05f,
+                    ) { f ->
+                        Box(
+                            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Color(0x66000000)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(if (fav) "★" else "☆", color = if (fav) Palette.accent else Palette.dim, fontSize = Type.title)
+                        }
+                    }
                     }
                 }
             }

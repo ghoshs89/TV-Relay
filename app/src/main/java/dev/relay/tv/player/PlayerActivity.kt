@@ -52,6 +52,7 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import dev.relay.tv.data.Favourites
 import dev.relay.tv.data.PlaybackDiagnosis
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -102,6 +103,8 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var leaveHint: TextView
     private lateinit var channelsView: ComposeView
     private lateinit var channelsButton: TextView
+    /** Live: adds the playing channel to, or takes it off, the profile's favourites. */
+    private lateinit var favButton: TextView
 
     /** Phones only: hands what is playing to a TV of the household ("Play on TV"). */
     private lateinit var playOnTvButton: TextView
@@ -110,6 +113,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var frameRate: FrameRateMatcher
 
     private var liveIndex = 0
+    @Volatile private var videoDecoder: String? = null
+    @Volatile private var audioDecoder: String? = null
+    private val decoderKinds = HashMap<String, DecoderLabel.Kind>()
     private var previousLiveIndex: Int? = null
     private var hostAttempt = 0
     private var liveRetries = 0
@@ -417,6 +423,18 @@ class PlayerActivity : ComponentActivity() {
             .setHandleAudioBecomingNoisy(!isTv)
             .build()
         player.addListener(listener)
+        // Which decoders play the stream, for the stream info (a decoder that is reused keeps its name).
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
+            ) { videoDecoder = decoderName }
+
+            override fun onAudioDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
+            ) { audioDecoder = decoderName }
+        })
         // Refresh rate: "seamless" is Media3's own (Surface.setFrameRate only when the TV can switch without blanking);
         // "off" stops even that; "always" also switches the display mode (FrameRateMatcher, once the video is ready).
         if (FrameRateMode.of(s) == FrameRateMode.OFF) player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
@@ -487,6 +505,7 @@ class PlayerActivity : ComponentActivity() {
                         ChannelOverlay(
                             items = req.items,
                             current = liveIndex,
+                            profileId = req.profileId,
                             onPick = { i ->
                                 closeChannelOverlay()
                                 switchLive(i)
@@ -497,37 +516,23 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
-        channelsButton = TextView(this).apply {
-            text = "☰  Channels"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setPadding(tvPx(32), tvPx(18), tvPx(32), tvPx(18))
-            setBackgroundColor(0xCC1E2B45.toInt())
-            visibility = View.GONE
-            isFocusable = false
-            setOnClickListener {
-                view.hideController()
-                openChannelOverlay()
-            }
+        channelsButton = topButton("☰  Channels") {
+            view.hideController()
+            openChannelOverlay()
         }
-        playOnTvButton = TextView(this).apply {
-            text = "Play on TV"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setPadding(tvPx(32), tvPx(18), tvPx(32), tvPx(18))
-            setBackgroundColor(0xCC1E2B45.toInt())
-            visibility = View.GONE
-            isFocusable = false
-            setOnClickListener {
-                view.hideController()
-                playOnTvOpen = true
-                updatePauseTitle()
-            }
+        favButton = topButton(Favourites.buttonLabel(false)) { toggleFavourite() }
+        playOnTvButton = topButton("Play on TV") {
+            view.hideController()
+            playOnTvOpen = true
+            updatePauseTitle()
         }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 channelsButton.visibility = if (req.live && visibility == View.VISIBLE) View.VISIBLE else View.GONE
+                favButton.visibility = channelsButton.visibility
+                if (favButton.visibility == View.VISIBLE) favButton.text = Favourites.buttonLabel(isFavourite())
                 playOnTvButton.visibility = if (visibility == View.VISIBLE && canPlayOnTv()) View.VISIBLE else View.GONE
+                linkTopButtons()
             },
         )
         val playOnTvView = ComposeView(this).apply {
@@ -583,6 +588,11 @@ class PlayerActivity : ComponentActivity() {
         val topButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(playOnTvButton)
+            addView(
+                favButton,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { leftMargin = tvPx(16) },
+            )
             addView(
                 channelsButton,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1129,7 +1139,14 @@ class PlayerActivity : ComponentActivity() {
         if (infoPending) {
             infoPending = false
             if (app.store.settings.showStreamInfo) {
-                val text = StreamInfo.describe(video, player.audioFormat, bandwidth.bitrateEstimate)
+                val audioFormat = player.audioFormat
+                val decoders = DecoderLabel.line(
+                    videoDecoder, videoDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN,
+                    audioDecoder, audioDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN,
+                    audioFormat?.sampleMimeType,
+                )
+                val text = listOfNotNull(StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }, decoders)
+                    .joinToString("\n")
                 if (text.isNotBlank()) {
                     infoView.text = text
                     infoView.visibility = View.VISIBLE
@@ -1138,6 +1155,23 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Hardware or software, as Android reports it (Android 10 and later), else from the name. */
+    private fun decoderKind(name: String): DecoderLabel.Kind = decoderKinds.getOrPut(name) {
+        if (DecoderLabel.isFfmpeg(name)) return@getOrPut DecoderLabel.Kind.SOFTWARE
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos.firstOrNull { it.name == name }
+            }.getOrNull()?.let { info ->
+                return@getOrPut when {
+                    info.isHardwareAccelerated -> DecoderLabel.Kind.HARDWARE
+                    info.isSoftwareOnly -> DecoderLabel.Kind.SOFTWARE
+                    else -> DecoderLabel.kindByName(name)
+                }
+            }
+        }
+        DecoderLabel.kindByName(name)
     }
 
     private fun handleError(e: PlaybackException) {
@@ -1350,6 +1384,59 @@ class PlayerActivity : ComponentActivity() {
         leaveHint.visibility = View.VISIBLE
         handler.removeCallbacks(hideLeaveHint)
         handler.postDelayed(hideLeaveHint, BACK_WINDOW_MS)
+    }
+
+    // ---------- Buttons above the controls (Play on TV, Favourite, Channels) ----------
+
+    /**
+     * A button at the top right while the controls show. It takes focus with the remote: Up from the
+     * controls reaches it, Down goes back. While it has focus the controls stay up.
+     */
+    private fun topButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        id = View.generateViewId()
+        text = label
+        setTextColor(Color.WHITE)
+        textSize = 16f
+        setPadding(tvPx(32), tvPx(18), tvPx(32), tvPx(18))
+        setBackgroundColor(TOP_IDLE)
+        visibility = View.GONE
+        isFocusable = true
+        setOnClickListener { onClick() }
+        setOnFocusChangeListener { v, has ->
+            v.setBackgroundColor(if (has) TOP_FOCUSED else TOP_IDLE)
+            (v as TextView).setTextColor(if (has) Color.BLACK else Color.WHITE)
+            // Don't let the controls (and with them these buttons) time out under the viewer's finger.
+            view.controllerShowTimeoutMs = if (has) 0 else 4_000
+            if (has) view.showController()
+        }
+    }
+
+    /** Up from Media3's controls goes to the first visible top button; Down from a top button goes back. */
+    private fun linkTopButtons() {
+        val visible = listOf(playOnTvButton, favButton, channelsButton).filter { it.visibility == View.VISIBLE }
+        val up = visible.lastOrNull()?.id ?: View.NO_ID
+        val controls = listOf(
+            androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_progress,
+            androidx.media3.ui.R.id.exo_subtitle, androidx.media3.ui.R.id.exo_settings,
+            androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_next,
+            androidx.media3.ui.R.id.exo_rew, androidx.media3.ui.R.id.exo_ffwd,
+        ).mapNotNull { view.findViewById<View>(it) }
+        controls.forEach { it.nextFocusUpId = up }
+        val down = view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.id ?: View.NO_ID
+        visible.forEach { it.nextFocusDownId = down }
+    }
+
+    private fun currentChannelId(): Int? = req.items.getOrNull(liveIndex)?.streamId?.toIntOrNull()
+
+    private fun isFavourite(): Boolean = currentChannelId()?.let { app.store.isFav(req.profileId, "live", it) } == true
+
+    private fun toggleFavourite() {
+        val id = currentChannelId() ?: return
+        val item = req.items[liveIndex]
+        val ch = app.catalog.channelById[id]
+        val added = Favourites.toggleChannel(app.store, req.profileId, id, ch?.name ?: item.title, ch?.logo ?: item.image)
+        favButton.text = Favourites.buttonLabel(added)
+        Toast.makeText(this, Favourites.message(added), Toast.LENGTH_SHORT).show()
     }
 
     // ---------- Channel list overlay ----------
@@ -1656,6 +1743,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private val TOP_IDLE = 0xCC1E2B45.toInt()
+        private val TOP_FOCUSED = 0xFF3DDC97.toInt()
+
         /** The player on screen, if any (for "Play on TV" handing over to this screen). Main thread. */
         var current: java.lang.ref.WeakReference<PlayerActivity>? = null
             private set
