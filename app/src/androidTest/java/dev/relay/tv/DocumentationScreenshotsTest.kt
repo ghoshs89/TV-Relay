@@ -127,7 +127,9 @@ class DocumentationScreenshotsTest {
         }
     }
 
-    private fun waitFor(label: String) = checkNotNull(device.wait(Until.findObject(By.text(label)), 15_000)) { label }
+    private fun waitFor(label: String) = checkNotNull(device.wait(Until.findObject(By.text(label)), 15_000)) {
+        "$label not on screen; showing: " + device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(40)
+    }
 
     private fun capture(folder: java.io.File, name: String, settleMs: Long = 1_700) {
         Thread.sleep(settleMs)

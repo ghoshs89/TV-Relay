@@ -57,7 +57,7 @@ class TvNavigationTest {
 
     private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, listPrefix: String, name: String) {
         scenario.onActivity { app.ui.tab = tab }
-        assertNotNull("$name: the screen must open", device.wait(Until.findObject(By.text(ready)), 20_000))
+        assertNotNull("$name: the screen must open; showing: ${onScreen()}", device.wait(Until.findObject(By.text(ready)), 20_000))
         Thread.sleep(1_500)
         // Into the sidebar, then Right.
         repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
@@ -66,7 +66,7 @@ class TvNavigationTest {
         device.pressDPadRight()
         Thread.sleep(1_000)
         val entered = FocusProbe.lastKey
-        assertTrue("$name: Right from the sidebar must move into the screen (focus: $entered)", entered != null && entered != FocusProbe.NO_KEY)
+        assertTrue("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})", entered != null && entered != FocusProbe.NO_KEY)
         // Up to the top chips, then Down until the list.
         repeat(6) { device.pressDPadUp(); Thread.sleep(150) }
         var reached = false
@@ -77,6 +77,9 @@ class TvNavigationTest {
                 reached = FocusProbe.lastKey?.startsWith(listPrefix) == true
             }
         }
-        assertTrue("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey})", reached)
+        assertTrue("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})", reached)
     }
+
+    private fun onScreen(): List<String> =
+        device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(40)
 }
