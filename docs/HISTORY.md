@@ -21,10 +21,12 @@ Plans 1 to 4 are finished and their full text is in the repository's history (`g
 | Update channel toggle | Per-screen **Update channel** toggle in About & diagnostics (Stable only vs Stable and beta pre-releases) and CI pre-release publishing | 1.0.139 | |
 | Watch next and the Modern look | Built from our own code after studying NuvioTV's layout (GPL-3.0, so nothing copied), with Gemini's review of the plan: left sidebar (TV) and bottom bar (phone), Modern Home with a still hero, Up next and per-profile recommendations (TMDB recommendations matched to the provider's library, or a local ranking), dismissals synced as records older screens keep, a 7-day TMDB disk cache, new detail pages, an end-of-episode card, and trailers opened in SmartTube, Morphe, ReVanced or YouTube | 1.0.147, 1.0.148 (pre-release) | In-app or background trailers (against YouTube's terms); three benchmark passes per build (the bench job's 30-minute limit fits one) |
 | Unified browsing, kids age bands & cast filmographies | On `modern-watch-next`: removed the duplicate inner left rail from Live TV, Movies and Series (replaced by Home-style top browse/filter bar + **Categories ▾** modal + compact focused Hero) and folded **Guide** into **Live TV → Guide grid**; added per-profile kids age ratings (`0–6`, `7–9`, `10–12`), strict certification/genre gating and age-grouped Kids Home rows; added clickable **Cast** cards opening TMDB combined filmographies (`PersonDetailScreen`) matched to the library; fixed Hindi-dubbed Hollywood category rules, Live TV country synonym merging, added the **Dubbed** filter chip + `Hindi dubbed` badge, and added throttled background TMDB/MDBList enrichment (`MetadataEnricher`) with `LibrarySnapshot.LOGIC = 2` | `modern-watch-next` pre-release | |
-| Kids ages, Trakt, lists and Media3 1.8 | Gemini's plan for the next beta, rebuilt and finished: kids profiles by **year of birth** (any age from 0 to 17, going up on 1 January; one `Restrictions` check for every list, search, page and way into playback, Play on TV included; a lock until a parent sets the year); **Trakt** (device-code sign-in with a QR code, one sign-in per profile shared through the encrypted sync file with a single renewing screen and self-healing clashes, scrobbling, My list ↔ watchlist, app ID and secret from the phone page, never in the APK or backups); **lists** from Trakt, MDBList and TMDB matched to the library in Movies and Series, a Trakt watchlist row on Home, and Watch next blending Trakt history and recommendations with MDBList scores; **Media3 1.8** with DASH and FFmpeg 1.8.0+1, hardware decoders first, Dolby Vision as HDR10, stereo mix, night mode, volume boost, tunneling and seamless refresh rate (written from scratch; no NuvioTV code) | Next pre-release | Bundled mpv, dav1d or libass (25 to 40 MB more); an "Open in external player" button; Watcht not checked by us (it reads Trakt); MDBList's list format not checked against its documentation (to-do 16) |
+| Kids ages, Trakt, lists and Media3 1.8 | Gemini's plan for the next beta, rebuilt and finished: kids profiles by **year of birth** (any age from 0 to 17, going up on 1 January; one `Restrictions` check for every list, search, page and way into playback, Play on TV included; a lock until a parent sets the year); **Trakt** (device-code sign-in with a QR code, one sign-in per profile shared through the encrypted sync file with a single renewing screen and self-healing clashes, scrobbling, My list ↔ watchlist, app ID and secret from the phone page, never in the APK or backups); **lists** from Trakt, MDBList and TMDB matched to the library in Movies and Series, a Trakt watchlist row on Home, and Watch next blending Trakt history and recommendations with MDBList scores; **Media3 1.8** with DASH and FFmpeg 1.8.0+1, hardware decoders first, Dolby Vision as HDR10, stereo mix, night mode, volume boost, tunneling and seamless refresh rate (written from scratch; no NuvioTV code) | 1.0.153 (pre-release) | Bundled mpv, dav1d or libass (25 to 40 MB more); an "Open in external player" button; Watcht not checked by us (it reads Trakt); MDBList's list format not checked against its documentation (to-do 16) |
 | Hardening, filters & telemetry | Content-type chips (Sports, News, Movies, Kids, Documentary, Music and genres) and quick language chips; serialized sync runner and main-thread store access; live background stop/re-tune and reconnect counter preservation; updater package/signature verification and dismissible install dialog; parental category checks across Home, detail, reminder and version views; PBKDF2 v2 PIN verification with 5-try cooldown; active pairing lock; 256 MB XMLTV cap; cleartext traffic disabled on external APIs; opt-in anonymous usage stats, direct crash/log uploads (`#CODE`), and Cloudflare Worker + D1 dashboard | 1.0.143 (pre-release), 1.0.144 | Optional future wire bump for pairing commitment and v2 default PIN hash |
 
 ### Notes on recent releases
+
+**Kids ages, Trakt, lists and Media3 1.8 ([1.0.153](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.153), pre-release):** the unit tests, lint (0 critical) and 11 emulator tests passed. The locked-kids test now uses a kids profile with a year of birth, and a new test checks that one without shows only the lock. The release APK (9.5 MB) holds no keys or tokens. 1.0.144 stays the latest stable release. [Pre-release run](https://github.com/ghoshs89/TV-Relay/actions/runs/46170282997)
 
 **Playback and Settings (1.0.135):** [Relay 1.0.135](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.135) passed 692 unit tests and the Android emulator suite. The signed upgrade from 1.0.126 preserved the test profile, favourite, watch entry, resume position, and settings, and the household sync migration out of the app repository was completed. [Release verification](https://github.com/ghoshs89/TV-Relay/actions/runs/45914019573)
 
@@ -90,22 +92,22 @@ Watch next pre-release against 1.0.144 (one run each, 28 Nov, same emulator imag
 | Native heap at the end | 53 MB | 68 MB |
 | Cold start, channels on screen (saved copy) | 1.4 s | 0.7 s |
 
-Kids ages, Trakt, lists and Media3 1.8 against 1.0.144 (one run each, 28 Nov, same emulator image; runs 145 and 152). The benchmark has no keys and no Trakt, so the lists and Trakt work stay idle; what it measures is the year-of-birth checks, Media3 1.8 and Gemini's 1.0.151 browsing changes, which were never benchmarked on their own:
+Kids ages, Trakt, lists and Media3 1.8 against 1.0.144 (28 Nov, same emulator image; run 145 for 1.0.144, runs 152 and 153 for the branch). The benchmark has no keys and no Trakt, so the lists and Trakt work stay idle; what it measures is the year-of-birth checks, Media3 1.8 and Gemini's 1.0.151 browsing changes, which were never benchmarked on their own:
 
-| What | 1.0.144 (run 145) | This branch (run 152) |
+| What | 1.0.144 (run 145) | This branch (runs 152 / 153) |
 |---|---|---|
-| Home browse, 95th percentile frame | 186 ms | 91 ms |
-| Holding Down in Live TV, 95th percentile | 53 ms | 36 ms |
-| Holding Up through Movies, 95th percentile | 221 ms | 20 ms |
-| Holding Down through Series, 95th percentile | 53 ms | 53 ms |
-| Home fling, 95th percentile | 20 ms | 41 ms (3 frames over 100 ms) |
-| Typing in Search, 95th percentile | 65 ms | 120 ms |
-| First picture after tuning | 1,261 ms | 1,270 ms |
-| Janky frames, whole run | 32.6% | 34.8% |
-| Native heap at the end | 53 MB | 61 MB |
-| Cold start, channels on screen (saved copy) | 1.4 s | 1.1 s |
+| Home browse, 95th percentile frame | 186 ms | 91 / 37 ms |
+| Holding Down in Live TV, 95th percentile | 53 ms | 36 / 22 ms |
+| Holding Up through Movies, 95th percentile | 221 ms | 20 / 20 ms |
+| Holding Down through Series, 95th percentile | 53 ms | 53 / 39 ms |
+| Home fling, 95th percentile | 20 ms | 41 / 103 ms |
+| Typing in Search, 95th percentile | 65 ms | 120 / 118 ms |
+| First picture after tuning | 1,261 ms | 1,270 / 1,221 ms |
+| Janky frames, whole run | 32.6% | 34.8% / 23.1% |
+| Native heap at the end | 53 MB | 61 / 58 MB |
+| Cold start, channels on screen (saved copy) | 1.4 s | 1.1 / 0.9 s |
 
-No held-key stretch is worse. Home fling and Search typing are slower than 1.0.144, and most stretches are slower than the 1.0.147 run (146) above; with one run per build and Home and Search also changed in 1.0.151, the cause is not pinned down (to-do 18).
+No held-key stretch is worse. Home fling and typing in Search are slower than 1.0.144 in both runs. The search itself runs off the screen thread (the check changed here is a few lookups per result), so the cost is in drawing; Home and Search also changed in 1.0.151, which was never benchmarked, so the cause is not pinned down (to-do 18).
 
 ## 4. Rules that came out of the work
 
