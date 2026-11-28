@@ -130,6 +130,8 @@ fun SettingsTab() {
     var limitsFor by remember { mutableStateOf<Profile?>(null) }
     var pinFor by remember { mutableStateOf<Profile?>(null) }
     var yearFor by remember { mutableStateOf<Profile?>(null) }
+    var channelsFor by remember { mutableStateOf<Profile?>(null) }
+    var approvalsFor by remember { mutableStateOf<Profile?>(null) }
     var syncSetup by remember { mutableStateOf(false) }
     var confirmStopSync by remember { mutableStateOf(false) }
     var joinSync by remember { mutableStateOf(false) }
@@ -465,6 +467,24 @@ fun SettingsTab() {
                                 kidsLocked && !store.hasParentPin,
                             ) {
                                 gate.run("Parent PIN to set the year of birth") { yearFor = p }
+                            }
+                        }
+                        item {
+                            Setting(
+                                "Live TV channels for ${p.name}",
+                                if (p.kidsChannels.isEmpty()) "None: Live TV is empty on this profile" else "${p.kidsChannels.size / 2} allowed",
+                                kidsLocked && !store.hasParentPin,
+                            ) {
+                                gate.run("Parent PIN to choose channels") { channelsFor = p }
+                            }
+                        }
+                        item {
+                            Setting(
+                                "Approve titles for ${p.name}",
+                                "Films and series without an age certificate: ${p.kidsApproved.size} approved",
+                                kidsLocked && !store.hasParentPin,
+                            ) {
+                                gate.run("Parent PIN to approve titles") { approvalsFor = p }
                             }
                         }
                         item {
@@ -1142,6 +1162,8 @@ fun SettingsTab() {
     if (homeOpen) HomeLayoutDialog(onDismiss = { homeOpen = false })
     if (catsOpen) CategoryManagerDialog(onDismiss = { catsOpen = false })
     limitsFor?.let { p -> KidsLimitsDialog(p.id, onDismiss = { limitsFor = null }) }
+    channelsFor?.let { p -> KidsChannelsDialog(p.id, onDismiss = { channelsFor = null }) }
+    approvalsFor?.let { p -> KidsApprovalsDialog(p.id, onDismiss = { approvalsFor = null }) }
     yearFor?.let { p ->
         YearOfBirthDialog(p.name, p.birthYear, onDismiss = { yearFor = null }) { y ->
             saveBirthYear(p, y)

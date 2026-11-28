@@ -240,7 +240,9 @@ object KidsAge {
             "6", "6+" -> 6
             "TVY7", "TVY7FV", "Y7", "7", "7+", "UA7+", "U/A7+", "PG7" -> 7
             "C8", "8", "8+" -> 8
-            "PG", "TVPG" -> 9
+            "PG" -> 9
+            // TV-PG covers a lot (Gemini's review of the age map): from 11, like the tweens tier.
+            "TVPG" -> 11
             "10", "10+", "PG10" -> 10
             "11", "11+" -> 11
             "12", "12+", "12A", "PG12", "UA", "U/A" -> 12
@@ -270,11 +272,15 @@ object KidsAge {
         genres: List<String> = emptyList(),
         genreIds: List<Int> = emptyList(),
         adult: Boolean = false,
+        /** A parent approved this one title for the child: allowed without a certificate, even past a blocked word. */
+        approvedTitle: Boolean = false,
+        /** A parent approved its whole category: titles without a certificate are allowed, blocked words still count. */
+        approvedCategory: Boolean = false,
     ): Int? {
         if (adult) return null
         val tw = wordStr(title)
         val cw = wordStr(categoryName)
-        if (isBlocked(tw, cw, genres, genreIds)) return null
+        if (!approvedTitle && isBlocked(tw, cw, genres, genreIds)) return null
         val cert = certAge(certification)
         if (cert != null && cert > MAX_KID_AGE) return null
         val lowerGenres = genres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
@@ -282,7 +288,7 @@ object KidsAge {
         val explicitKidsCat = hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS)
         val explicitFamilyCat = hasAnyWord(cw, FAMILY_ANIMATION_WORDS)
         val isAnime = tw.contains(" ANIME ") || cw.contains(" ANIME ") || lowerGenres.contains("anime")
-        if (isAnime && cert == null && !explicitKidsCat && !cw.contains(" FAMILY ")) return null
+        if (isAnime && cert == null && !approvedTitle && !approvedCategory && !explicitKidsCat && !cw.contains(" FAMILY ")) return null
         val preschoolCue = hasAnyWord(tw, PRESCHOOL_WORDS) || hasAnyWord(cw, PRESCHOOL_WORDS)
         if (cert != null) {
             // PG-type certificates on a title whose genres don't suit children wait until 13.
@@ -293,10 +299,23 @@ object KidsAge {
             }
             return if (preschoolCue && cert <= AGE_6) 0 else cert
         }
+        // No certificate: hidden until a parent approves it (fail-closed), then allowed at any age.
+        return if (approvedTitle || approvedCategory) 0 else null
+    }
+
+    /**
+     * What a title without a certificate would suit, judged from its name, category and genres. Only a
+     * suggestion shown to a parent reviewing it: such titles stay hidden until approved.
+     */
+    fun suggestedAge(title: String, categoryName: String, genres: List<String> = emptyList()): Int? {
+        val tw = wordStr(title)
+        val cw = wordStr(categoryName)
+        if (isBlocked(tw, cw, genres, emptyList())) return null
+        val lower = genres.map { it.trim().lowercase() }
         return when {
-            preschoolCue -> 0
-            explicitKidsCat || genreIds.contains(10762) || lowerGenres.contains("kids") -> AGE_6
-            explicitFamilyCat || hasKidsOrFamilyGenre -> AGE_9
+            hasAnyWord(tw, PRESCHOOL_WORDS) || hasAnyWord(cw, PRESCHOOL_WORDS) -> 0
+            hasAnyWord(cw, KIDS_CAT_WORDS) || lower.contains("kids") -> AGE_6
+            hasAnyWord(cw, FAMILY_ANIMATION_WORDS) || lower.any { it == "animation" || it == "family" } -> AGE_9
             else -> null
         }
     }
@@ -310,25 +329,6 @@ object KidsAge {
         val forChildren = hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS) ||
             hasAnyWord(cw, FAMILY_ANIMATION_WORDS) || cw.contains(" ANIME ")
         return CategoryCues(blocked, forChildren)
-    }
-
-    /**
-     * The youngest age a live channel suits, from its name, category and type ([ContentKinds]), or null
-     * when no child may watch it. Kids channels from 0; documentaries, sport and music from 9; news and
-     * general entertainment from 13; film channels and anything unrecognised from 16.
-     */
-    fun channelMinAge(channelName: String, categoryName: String, kind: String?): Int? {
-        val nw = wordStr(channelName)
-        val cw = wordStr(categoryName)
-        if (hasAnyWord(nw, BLOCKED_WORDS) || hasAnyWord(cw, BLOCKED_WORDS)) return null
-        val kidsCue = kind == ContentKinds.KIDS || hasAnyWord(nw, PRESCHOOL_WORDS) || hasAnyWord(nw, KIDS_CAT_WORDS) ||
-            hasAnyWord(cw, PRESCHOOL_WORDS) || hasAnyWord(cw, KIDS_CAT_WORDS)
-        if (kidsCue) return 0
-        return when (kind) {
-            ContentKinds.DOCS, ContentKinds.SPORTS, ContentKinds.MUSIC -> 9
-            ContentKinds.NEWS, ContentKinds.ENTERTAINMENT -> 13
-            else -> 16
-        }
     }
 
     /** The age bands a child of [age] sees rows for: their own band first, then the younger ones. */

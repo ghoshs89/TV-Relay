@@ -123,6 +123,21 @@ class RelayApp : Application(), ImageLoaderFactory {
         catalog.settings = { store.settings }
         // Kids profiles: the age gate follows the profile on screen and its year of birth.
         catalog.kidsGate = { dev.relay.tv.data.KidsAge.gateOf(session.profile) }
+        // A kids profile's approvals and allowed channels, as sets made once per change of the list.
+        var approvedFrom: List<String>? = null
+        var approvedSet: Set<String> = emptySet()
+        catalog.kidsApprovals = {
+            val l = session.profile?.takeIf { it.kids }?.kidsApproved.orEmpty()
+            if (l !== approvedFrom) { approvedFrom = l; approvedSet = l.toHashSet() }
+            approvedSet
+        }
+        var channelsFrom: List<String>? = null
+        var channelSet: Set<String> = emptySet()
+        catalog.kidsChannels = {
+            val l = session.profile?.takeIf { it.kids }?.kidsChannels.orEmpty()
+            if (l !== channelsFrom) { channelsFrom = l; channelSet = l.toHashSet() }
+            channelSet
+        }
         catalog.titleInfo = { tv, id, name -> if (::tmdb.isInitialized) tmdb.cached(tv, id, name) else null }
         catalog.guide = XmltvGuide(this, http)
         Palette.neutral = store.settings.neutralTheme

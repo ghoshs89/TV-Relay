@@ -88,6 +88,17 @@ data class Profile(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val birthYear: Int = 0,
+    /**
+     * Kids profiles: what a parent approved that has no age certificate ("t:<title group>" for one film or
+     * series, "c:vod:<id>" / "c:series:<id>" for a whole category). Everything else without one stays hidden.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val kidsApproved: List<String> = emptyList(),
+    /** Kids profiles: the live channels a parent allowed ([KidsChannels.keysOf]); no others are shown. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val kidsChannels: List<String> = emptyList(),
 ) {
     /** The old age tier (before a year of birth existed). Kept so older data still reads. */
     fun effectiveKidsAge(): Int = KidsAge.normalizeMaxAge(kidsMaxAge)

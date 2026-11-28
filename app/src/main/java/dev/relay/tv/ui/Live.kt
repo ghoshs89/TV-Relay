@@ -141,11 +141,12 @@ fun LiveTab() {
     val hidden = st.hiddenCats
     // Kids profiles: only categories whose name and type suit the child's age (channels are checked one by one too).
     val kidsAge = catalog.kidsGate()
-    val allCats = remember(catalog.liveCats, restrict, kidsAge) {
-        catalog.liveCats.filter { c ->
-            !(restrict && c.adult) && (kidsAge == null || (kidsAge >= 0 &&
-                dev.relay.tv.data.KidsAge.channelMinAge("", c.name, ContentKinds.ofLiveCategory(c.name))?.let { it <= kidsAge } == true))
-        }
+    // Kids profiles: only categories holding a channel a parent allowed (each channel is checked too).
+    val kidsAllowed = app.session.profile?.takeIf { it.kids }?.kidsChannels
+    val allCats = remember(catalog.liveCats, restrict, kidsAge, kidsAllowed, catalog.channels) {
+        val withAllowed = if (kidsAge == null) null else catalog.channels
+            .filter { ch -> catalog.channelMinAge(ch.id) != null }.mapTo(HashSet()) { it.categoryId }
+        catalog.liveCats.filter { c -> !(restrict && c.adult) && (withAllowed == null || c.id in withAllowed) }
     }
     val allGroups = remember(allCats) { LiveBrowse.group(allCats) }
     // Categories hidden one by one or with their whole country (Settings → Manage categories).
@@ -353,6 +354,8 @@ fun LiveTab() {
             } else if (channels.isEmpty()) {
                 EmptyState(
                     when {
+                        kidsAllowed != null && kidsAllowed.isEmpty() ->
+                            "No channels yet. A parent chooses them in Settings → Profiles & parental controls → Live TV channels."
                         shown.baseSize > 0 -> "No channels match these filters."
                         ui.liveCat == UiState.FAV -> "No favourite channels yet. Press Right on a channel and OK on its ☆."
                         ui.liveCat == UiState.HISTORY -> "Channels you watch will show up here."

@@ -77,7 +77,7 @@ interface LiveData {
     fun inCategory(cat: String): List<Channel>
     fun lang(id: Int): String?
     fun kind(ch: Channel): String? = null
-    /** The youngest age the channel suits, or null when no child may watch it (see [KidsAge.channelMinAge]). */
+    /** The youngest age the channel suits, or null when no child may watch it (on kids profiles: 0 for channels a parent allowed, else null). */
     fun minAge(ch: Channel): Int? = null
     fun sortKey(ch: Channel): String
     fun isHd(ch: Channel): Boolean

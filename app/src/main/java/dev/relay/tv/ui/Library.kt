@@ -591,8 +591,9 @@ private fun <T> Browser(
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
     // not in the sidebar, where it would fall when the rows went away.
     if (header != null) {
-        LaunchedEffect(header, items != null) {
-            repeat(20) {
+        // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one.
+        LaunchedEffect(header, items != null, stale) {
+            repeat(80) {
                 val card = cardRequesters[0]
                 val ok = if (card != null && !stale) runCatching { card.requestFocus() }.isSuccess
                 else if (items != null && items.isEmpty()) runCatching { chipsEntry.requestFocus() }.isSuccess

@@ -60,24 +60,39 @@ class KidsBirthYearTest {
     }
 
     @Test
-    fun unratedTitlesNeedAChildrensCue() {
+    fun unratedTitlesStayHiddenUntilAParentApproves() {
+        // Fail-closed: no certificate means hidden, whatever the category says.
         assertNull(KidsAge.minAge("Unknown Film", "English Movies"))
-        assertEquals(6, KidsAge.minAge("Unknown Cartoon", "Kids Movies"))
-        assertEquals(0, KidsAge.minAge("Peppa Pig Festival", "Kids Movies"))
-        assertEquals(9, KidsAge.minAge("Unknown", "Family Movies"))
-        assertNull(KidsAge.minAge("Night of Horror", "Kids Movies"))
-        assertNull(KidsAge.minAge("Some Anime", "Anime"))
+        assertNull(KidsAge.minAge("Unknown Cartoon", "Kids Movies"))
+        assertNull(KidsAge.minAge("Peppa Pig Festival", "Kids Movies"))
+        // Approved: a whole category lets its titles through, but not one with a blocked word.
+        assertEquals(0, KidsAge.minAge("Unknown Cartoon", "Kids Movies", approvedCategory = true))
+        assertNull(KidsAge.minAge("Night of Horror", "Kids Movies", approvedCategory = true))
+        // One title the parent picked is let through even past a blocked word.
+        assertEquals(0, KidsAge.minAge("Star Wars: Clone Wars", "Animation", approvedTitle = true))
+        assertEquals(0, KidsAge.minAge("Some Anime", "Anime", approvedTitle = true))
+        // The age suggested to the parent reviewing it.
+        assertEquals(0, KidsAge.suggestedAge("Peppa Pig Festival", "Kids Movies"))
+        assertEquals(6, KidsAge.suggestedAge("Unknown Cartoon", "Kids Movies"))
+        assertEquals(9, KidsAge.suggestedAge("Unknown", "Family Movies"))
+        assertNull(KidsAge.suggestedAge("Night of Horror", "Kids Movies"))
     }
 
     @Test
-    fun liveChannelsFollowTheirTypeAndAge() {
-        assertEquals(0, KidsAge.channelMinAge("Cartoon Network", "Kids", ContentKinds.KIDS))
-        assertEquals(9, KidsAge.channelMinAge("Nat Geo", "Documentary", ContentKinds.DOCS))
-        assertEquals(9, KidsAge.channelMinAge("Star Sports 1", "Sports", ContentKinds.SPORTS))
-        assertEquals(13, KidsAge.channelMinAge("BBC News", "News", ContentKinds.NEWS))
-        assertEquals(16, KidsAge.channelMinAge("Movies Now", "Movies", ContentKinds.MOVIES))
-        assertEquals(16, KidsAge.channelMinAge("Random TV", "General", null))
-        assertNull(KidsAge.channelMinAge("Horror Channel", "Movies", ContentKinds.MOVIES))
+    fun tvPgIsForElevenAndUp() {
+        assertEquals(11, KidsAge.certAge("TV-PG"))
+        assertEquals(9, KidsAge.certAge("PG"))
+    }
+
+    @Test
+    fun knownChildrensChannelsAreSuggestedWithAnAge() {
+        assertEquals(0, KidsChannels.suggestedAge("UK: Nick Jr HD"))
+        assertEquals(6, KidsChannels.suggestedAge("US| Cartoon Network"))
+        assertEquals(11, KidsChannels.suggestedAge("Disney XD"))
+        assertEquals(0, KidsChannels.suggestedAge("CBeebies"))
+        assertNull(KidsChannels.suggestedAge("BBC News"))
+        assertEquals(listOf("v:k1", "n:" + ChannelKeys.sortKey("Nick Jr HD")), KidsChannels.keysOf("Nick Jr HD", "k1"))
+        assertEquals("Kids", KidsChannels.ageLabel(6))
     }
 
     @Test

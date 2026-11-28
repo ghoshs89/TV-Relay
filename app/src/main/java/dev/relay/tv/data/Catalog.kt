@@ -138,12 +138,13 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val name: String
         val cat: String
         val tmdbId: String?
+        val year: String?
         if (tv) {
             val s = seriesById[id] ?: return null
-            name = s.name; cat = s.categoryId; tmdbId = s.tmdbId
+            name = s.name; cat = s.categoryId; tmdbId = s.tmdbId; year = s.year
         } else {
             val m = movieById[id] ?: return null
-            name = m.name; cat = m.categoryId; tmdbId = m.tmdbId
+            name = m.name; cat = m.categoryId; tmdbId = m.tmdbId; year = m.year
         }
         val catName = if (tv) seriesCatName(cat) else vodCatName(cat)
         val c = cues((if (tv) "s:" else "m:") + cat, catName)
@@ -152,8 +153,28 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val info = if (meta?.cert == null) titleInfo(tv, tmdbId, name) else null
         val cert = meta?.cert ?: info?.certification
         val genres = meta?.genres?.takeIf { it.isNotEmpty() } ?: info?.genres.orEmpty()
-        if (cert == null && genres.isEmpty() && !c.forChildren) return null
+        if (cert == null) {
+            // No certificate: only what a parent approved, one title or its whole category (fail-closed).
+            val approved = kidsApprovals()
+            if (approved.isEmpty()) return null
+            val byCategory = KidsApprovals.categoryKey(tv, cat) in approved
+            val byTitle = KidsApprovals.titleKey(TitleVersions.groupKey(tv, name, year, tmdbId)) in approved
+            if (!byCategory && !byTitle) return null
+            return KidsAge.minAge(name, catName, null, genres, approvedTitle = byTitle, approvedCategory = byCategory)
+        }
         return KidsAge.minAge(name, catName, certification = cert, genres = genres)
+    }
+
+    /** The profile on screen's approvals for titles without a certificate (see [Profile.kidsApproved]). */
+    var kidsApprovals: () -> Set<String> = { emptySet() }
+
+    /** The live channels the kids profile on screen may watch (see [Profile.kidsChannels]). */
+    var kidsChannels: () -> Set<String> = { emptySet() }
+
+    /** How a channel is remembered in a kids profile's allowed list, kept across provider refreshes. */
+    fun kidsChannelKeys(id: Int): List<String> {
+        val ch = channelById[id] ?: return emptyList()
+        return KidsChannels.keysOf(ch.name, versionKeyOf(id))
     }
 
     /** The youngest age a channel suits, or null when no child may watch it. */
@@ -162,7 +183,10 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val catName = liveCatNameOf(ch.categoryId)
         val c = cues("l:" + ch.categoryId, catName)
         if (c.blocked) return null
-        return KidsAge.channelMinAge(ch.name, catName, chKind[ch.id])
+        // Kids profiles see only channels a parent allowed (fail-closed): a channel's programmes change by
+        // the hour and providers rarely rate them, so nothing is judged from names or categories.
+        val allowed = kidsChannels()
+        return if (kidsChannelKeys(id).any { it in allowed }) 0 else null
     }
 
     private fun liveCatNameOf(id: String): String = liveCatNames.getOrPut(id) { liveCats.firstOrNull { it.id == id }?.name.orEmpty() }
