@@ -16,19 +16,88 @@ import dev.relay.tv.data.AppLog
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Settings → Advanced playback → Match TV refresh rate. */
+object FrameRateMode {
+    const val OFF = "off"
+    const val SEAMLESS = "seamless"
+    const val ALWAYS = "always"
+
+    /** The screen's choice; before it existed, the old on/off setting meant always or seamless. */
+    fun of(s: dev.relay.tv.data.Settings): String = when (s.frameRateMode) {
+        OFF, SEAMLESS, ALWAYS -> s.frameRateMode
+        else -> if (s.matchFrameRate) ALWAYS else SEAMLESS
+    }
+
+    fun next(mode: String): String = when (mode) {
+        OFF -> SEAMLESS
+        SEAMLESS -> ALWAYS
+        else -> OFF
+    }
+
+    fun label(mode: String): String = when (mode) {
+        OFF -> "Off"
+        SEAMLESS -> "Seamless only (no blank screen)"
+        else -> "Always (switch display mode)"
+    }
+}
+
+/** How decoded sound leaves the player (Settings → Advanced playback → Audio output). */
+object AudioOutput {
+    /** Dolby and DTS go to a receiver that takes them; otherwise the TV decodes (FFmpeg only when it can't). */
+    const val AUTO = "auto"
+    /** Relay's own decoders (FFmpeg) first, for TVs whose built-in AC3/DTS decoding is broken. */
+    const val FFMPEG = "ffmpeg"
+    /** Decoded and mixed down to two channels, for speakers and sound bars that drop surround channels. */
+    const val STEREO = "stereo"
+
+    fun extensionMode(mode: String): Int =
+        if (mode == FFMPEG || mode == STEREO) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+}
+
 /**
- * Renderers with an optional lip-sync offset. The audio clock drives video timing, so reporting
- * the audio position [audioDelayMs] earlier makes video wait for sound that arrives late
- * (typical with soundbars); a negative value does the opposite.
+ * Renderers with Relay's audio choices: an optional lip-sync offset (the audio clock drives video
+ * timing, so reporting the audio position [audioDelayMs] earlier makes video wait for sound that arrives
+ * late; a negative value does the opposite), volume boost and night mode ([BoostNightProcessor]), a
+ * stereo mix-down ([StereoDownmix]) and the decoder order ([RelayMediaCodecSelector]).
  */
 @OptIn(UnstableApi::class)
-class RelayRenderersFactory(context: Context, private val audioDelayMs: Int) : DefaultRenderersFactory(context) {
+class RelayRenderersFactory(
+    context: Context,
+    private val audioDelayMs: Int,
+    private val audioOutput: String = AudioOutput.AUTO,
+    private val boostDb: Int = 0,
+    private val nightMode: Boolean = false,
+    dvMode: String = DecoderChoice.DV_AUTO,
+) : DefaultRenderersFactory(context) {
+    init {
+        setMediaCodecSelector(RelayMediaCodecSelector(dvMode))
+    }
+
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
         enableAudioTrackPlaybackParams: Boolean,
     ): AudioSink? {
-        val sink = super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
+        val stereo = audioOutput == AudioOutput.STEREO
+        val dsp = boostDb != 0 || nightMode
+        val sink = if (!stereo && !dsp) {
+            super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
+        } else {
+            val processors = buildList<androidx.media3.common.audio.AudioProcessor> {
+                if (stereo) add(StereoDownmix.processor())
+                if (dsp) add(BoostNightProcessor(boostDb, nightMode))
+            }
+            val b = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                // The processors work on 16-bit sound; float output would skip them.
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(processors.toTypedArray())
+            // Stereo: never pass Dolby or DTS through; decode and mix down instead.
+            @Suppress("DEPRECATION")
+            if (stereo) b.setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+            b.build()
+        }
         return if (audioDelayMs == 0) sink else DelayedAudioSink(sink, audioDelayMs * 1000L)
     }
 }

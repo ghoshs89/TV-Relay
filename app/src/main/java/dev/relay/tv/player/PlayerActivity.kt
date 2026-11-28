@@ -355,30 +355,43 @@ class PlayerActivity : ComponentActivity() {
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
             DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
-        val extractors = DefaultExtractorsFactory().setTsExtractorFlags(tsFlags)
+        // Constant-bitrate seeking lets films in formats without an index (MP3, ADTS audio) seek at all.
+        val extractors = DefaultExtractorsFactory().setTsExtractorFlags(tsFlags).setConstantBitrateSeekingEnabled(true)
         val errorPolicy = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
                 if (isPlaylistError(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
         val mediaSources = DefaultMediaSourceFactory(dataSource, extractors)
             .setLoadErrorHandlingPolicy(errorPolicy)
+        // Chunkless preparation starts HLS channels from the playlist alone, without first downloading a segment.
         hlsSource = HlsMediaSource.Factory(dataSource)
+            .setAllowChunklessPreparation(true)
             .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, true))
             .setLoadErrorHandlingPolicy(errorPolicy)
         tsSource = ProgressiveMediaSource.Factory(
             TimeshiftDataSource.Factory { timeshift },
             DefaultExtractorsFactory().setTsExtractorFlags(tsFlags),
         )
-        // ON = use FFmpeg only when the device can't decode a format itself (keeps AC3 passthrough).
-        val renderers = RelayRenderersFactory(this, s.audioDelayMs)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        // Auto = use FFmpeg only when the device can't decode a format itself (keeps AC3 passthrough);
+        // the other audio outputs prefer Relay's own decoders (see AudioOutput).
+        val renderers = RelayRenderersFactory(
+            this, s.audioDelayMs, s.audioOutput, s.volumeBoostDb, s.nightMode, s.dolbyVision,
+        )
+            .setExtensionRendererMode(AudioOutput.extensionMode(s.audioOutput))
             .setEnableDecoderFallback(true)
+        // Tunneling hands video and sound to the TV's hardware together; it can't run Relay's own audio processing.
+        val tunnel = isTv && s.tunneling && s.audioDelayMs == 0 && s.volumeBoostDb == 0 && !s.nightMode && s.audioOutput == AudioOutput.AUTO
         val selector = DefaultTrackSelector(this).apply {
             setParameters(
                 buildUponParameters()
                     .setPreferredAudioLanguages(*trackPrefs.audioOrder().toTypedArray())
-                    .setPreferredTextLanguages(*trackPrefs.textOrder().toTypedArray()),
+                    .setPreferredTextLanguages(*trackPrefs.textOrder().toTypedArray())
+                    .setTunnelingEnabled(tunnel),
             )
+        }
+        if (tunnel) AppLog.i("Player", "Hardware tunneling on")
+        if (s.audioOutput != AudioOutput.AUTO || s.volumeBoostDb != 0 || s.nightMode) {
+            AppLog.i("Player", "Audio: output ${s.audioOutput}, boost ${s.volumeBoostDb} dB, night mode ${s.nightMode}")
         }
         val plan = BufferPlan.forLive(req.live)
         val load = DefaultLoadControl.Builder()
@@ -404,6 +417,9 @@ class PlayerActivity : ComponentActivity() {
             .setHandleAudioBecomingNoisy(!isTv)
             .build()
         player.addListener(listener)
+        // Refresh rate: "seamless" is Media3's own (Surface.setFrameRate only when the TV can switch without blanking);
+        // "off" stops even that; "always" also switches the display mode (FrameRateMatcher, once the video is ready).
+        if (FrameRateMode.of(s) == FrameRateMode.OFF) player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         if (s.audioDelayMs != 0) AppLog.i("Player", "Lip-sync offset ${s.audioDelayMs} ms")
     }
 
@@ -1105,7 +1121,7 @@ class PlayerActivity : ComponentActivity() {
             if (ms > 1_500) AppLog.i("Player", line) else AppLog.d("Player", line)
         }
         val video = player.videoFormat
-        if (app.store.settings.matchFrameRate && isTv) {
+        if (FrameRateMode.of(app.store.settings) == FrameRateMode.ALWAYS && isTv) {
             video?.frameRate?.let { frameRate.match(it) }
         }
         if (infoPending) {

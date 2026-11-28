@@ -138,13 +138,14 @@ dependencies {
     // Continue watching on the Google TV / Android TV home screen.
     implementation("androidx.tvprovider:tvprovider:1.0.0")
 
-    val media3 = "1.6.1"
+    val media3 = "1.8.0"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     // FFmpeg audio decoders (AC3, E-AC3, DTS, TrueHD) for devices without hardware support.
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+1")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1")
 
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

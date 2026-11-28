@@ -844,8 +844,54 @@ fun SettingsTab() {
                     }
                     item { Setting("Player user agent", s.userAgent, kidsLocked) { edit = Edit.UA } }
                     item {
-                        Setting("Match TV refresh rate to video", if (s.matchFrameRate) "On (TVs only)" else "Off", false) {
-                            store.settings = s.copy(matchFrameRate = !s.matchFrameRate)
+                        val mode = dev.relay.tv.player.FrameRateMode.of(s)
+                        Setting("Match TV refresh rate to video", dev.relay.tv.player.FrameRateMode.label(mode), false) {
+                            store.settings = s.copy(frameRateMode = dev.relay.tv.player.FrameRateMode.next(mode))
+                        }
+                    }
+                    item {
+                        Setting(
+                            "Audio output",
+                            when (s.audioOutput) {
+                                "ffmpeg" -> "Relay's decoders first (when the TV's own sound is broken)"
+                                "stereo" -> "Stereo (mix surround down to two channels)"
+                                else -> "Auto (Dolby and DTS to a receiver that takes them)"
+                            },
+                            false,
+                        ) {
+                            store.settings = s.copy(audioOutput = when (s.audioOutput) { "auto" -> "ffmpeg"; "ffmpeg" -> "stereo"; else -> "auto" })
+                        }
+                    }
+                    item {
+                        Setting("Night mode (quieter loud scenes, clearer dialogue)", if (s.nightMode) "On" else "Off", false) {
+                            store.settings = s.copy(nightMode = !s.nightMode)
+                        }
+                    }
+                    item {
+                        Setting("Volume boost", if (s.volumeBoostDb == 0) "Off" else "+${s.volumeBoostDb} dB", false) {
+                            store.settings = s.copy(volumeBoostDb = when (s.volumeBoostDb) { 0 -> 3; 3 -> 6; 6 -> 9; else -> 0 })
+                        }
+                    }
+                    item {
+                        Setting(
+                            "Dolby Vision",
+                            when (s.dolbyVision) {
+                                "hevc" -> "Play as HDR10 (for TVs with faulty Dolby Vision)"
+                                "off" -> "Dolby Vision decoder only"
+                                else -> "Auto (HDR10 when the TV has no Dolby Vision)"
+                            },
+                            false,
+                        ) {
+                            store.settings = s.copy(dolbyVision = when (s.dolbyVision) { "auto" -> "hevc"; "hevc" -> "off"; else -> "auto" })
+                        }
+                    }
+                    item {
+                        Setting(
+                            "Hardware tunneling",
+                            if (s.tunneling) "On (TVs only; not with lip-sync, boost, night mode or stereo)" else "Off",
+                            false,
+                        ) {
+                            store.settings = s.copy(tunneling = !s.tunneling)
                         }
                     }
                     item {

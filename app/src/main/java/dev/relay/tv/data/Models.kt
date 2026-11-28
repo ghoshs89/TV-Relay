@@ -138,6 +138,18 @@ data class Settings(
     val logUntil: Long = 0L,
     // Batch 1
     val matchFrameRate: Boolean = false,
+    /** Advanced playback (per screen): "auto" passthrough, "ffmpeg" Relay's decoders first, "stereo" mix-down. */
+    val audioOutput: String = "auto",
+    /** Night mode: compress loud sounds and lift quiet dialogue. */
+    val nightMode: Boolean = false,
+    /** Volume boost in dB: 0, 3, 6 or 9. */
+    val volumeBoostDb: Int = 0,
+    /** Dolby Vision: "auto" (HEVC when there is no Dolby Vision decoder), "hevc" (always HEVC), "off". */
+    val dolbyVision: String = "auto",
+    /** Hardware video tunneling (TVs only; off when lip-sync, boost, night mode or stereo is on). */
+    val tunneling: Boolean = false,
+    /** Refresh rate: "" follows [matchFrameRate]; "off", "seamless" (only when the TV can do it without blanking), "always" (switch modes). */
+    val frameRateMode: String = "",
     val showStreamInfo: Boolean = true,
     val audioDelayMs: Int = 0,
     val subSize: Int = 1, // 0 small, 1 medium, 2 large, 3 extra large
