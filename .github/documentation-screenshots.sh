@@ -51,7 +51,7 @@ fi
 
 if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then
   echo "::group::What Relay logged (last 200 lines)"
-  adb logcat -d -v time | grep -E "Relay/|dev\.relay|AndroidRuntime|FATAL|ANR" | tail -200 || true
+  adb logcat -d -v time | grep -E "Relay/|RelayTest|dev\.relay|AndroidRuntime|FATAL|ANR" | tail -400 || true
   echo "::endgroup::"
   echo "::group::Screen when the tests ended"
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | python3 tools/bench/uidump.py || true

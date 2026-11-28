@@ -85,6 +85,22 @@ class TvNavigationTest {
         if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
     }
 
-    private fun onScreen(): List<String> =
+    /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */
+    private fun dumpTree() {
+        val out = java.io.ByteArrayOutputStream()
+        runCatching { device.dumpWindowHierarchy(out) }
+        val xml = out.toString()
+        android.util.Log.i("RelayTest", "focus probe: ${FocusProbe.lastKey}; tree ${xml.length} chars")
+        Regex("<node [^>]*>").findAll(xml).forEach { m ->
+            val n = m.value
+            fun a(k: String) = Regex("$k=\"([^\"]*)\"").find(n)?.groupValues?.get(1).orEmpty()
+            android.util.Log.i("RelayTest", "${a("class").substringAfterLast('.')} text='${a("text").take(40)}' desc='${a("content-desc").take(30)}' focused=${a("focused")} bounds=${a("bounds")}")
+        }
+    }
+
+    private fun onScreen(): List<String> {
+        dumpTree()
+        return
         device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
+    }
 }
