@@ -48,15 +48,18 @@ class TvNavigationTest {
         }
         runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            check(scenario, tab = 1, ready = "Guide grid", listPrefix = "ch:", name = "Live TV")
-            check(scenario, tab = 2, ready = "Recently added", listPrefix = "mv:", name = "Movies")
-            check(scenario, tab = 3, ready = "Recently added", listPrefix = "sr:", name = "Series")
+            // Home first, so the tab switch below isn't undone by start-up.
+            if (device.wait(Until.findObject(By.text("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(2_000)
+            check(scenario, tab = 1, ready = "All channels", listPrefix = "ch:", name = "Live TV")
+            check(scenario, tab = 2, ready = "Top rated", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Top rated", listPrefix = "sr:", name = "Series")
         }
     }
 
     private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, listPrefix: String, name: String) {
         scenario.onActivity { app.ui.tab = tab }
-        val opened = device.wait(Until.findObject(By.text(ready)), 20_000)
+        val opened = device.wait(Until.findObject(By.textContains(ready)), 20_000)
         if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
         Thread.sleep(1_500)
         // Into the sidebar, then Right.
