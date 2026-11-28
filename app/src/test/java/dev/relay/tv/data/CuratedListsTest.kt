@@ -91,23 +91,11 @@ class CuratedListsTest {
     }
 
     @Test
-    fun traktAndTmdbItemsBecomeEntries() {
-        val e = CuratedLists.fromTrakt(listOf(Trakt.Item(true, "Bluey", "2018", tmdbId = "0", certification = "TV-Y", genres = listOf("family"))))
-        assertNull("a placeholder TMDB number is dropped", e.single().tmdbId)
-        assertEquals("TV-Y", e.single().certification)
-        val t = CuratedLists.fromTmdb(listOf(Tmdb.Rec("1", false, "A", "2020"), Tmdb.Rec("2", false, "B", adult = true)))
-        assertEquals(listOf("A"), t.map { it.title })
+    fun tmdbItemsBecomeEntries() {
+        val t = CuratedLists.fromTmdb(listOf(Tmdb.Rec("1", false, "A", "2020"), Tmdb.Rec("2", false, "B", adult = true), Tmdb.Rec("0", true, "C")))
+        assertEquals(listOf("A", "C"), t.map { it.title })
+        assertNull("a placeholder TMDB number is dropped", t.last().tmdbId)
         assertEquals(Tmdb.Rec("", true, "X", "2019"), CuratedLists.toRec(ListEntry(true, "X", "2019-05-01")))
-    }
-
-    @Test
-    fun traktHistoryKeepsFilmsAndTheShowsOfEpisodesOnce() {
-        val h = Trakt.parseHistory(json(
-            """[{"type":"episode","episode":{"season":1,"number":2},"show":{"title":"Dark","ids":{"tmdb":70523}}},
-               {"type":"episode","episode":{"season":1,"number":1},"show":{"title":"Dark","ids":{"tmdb":70523}}},
-               {"type":"movie","movie":{"title":"Heat","ids":{"tmdb":949}}}]""",
-        ))
-        assertEquals(listOf("Dark" to true, "Heat" to false), h.map { it.title to it.tv })
     }
 
     // ---------- Lists in Movies and Series ----------
@@ -139,13 +127,9 @@ class CuratedListsTest {
     }
 
     @Test
-    fun theTraktWatchlistRowIsAddedOnceAfterMyList() {
-        val saved = listOf(HomeLayout.CONTINUE, HomeLayout.MY_LIST, HomeLayout.NEW_MOVIES)
-        val next = HomeLayout.withTraktWatchlist(saved)
-        assertEquals(listOf(HomeLayout.CONTINUE, HomeLayout.MY_LIST, HomeLayout.TRAKT_WATCHLIST, HomeLayout.NEW_MOVIES), next)
-        assertEquals(next, HomeLayout.withTraktWatchlist(next))
-        assertEquals(listOf(HomeLayout.CONTINUE, HomeLayout.TRAKT_WATCHLIST), HomeLayout.withTraktWatchlist(listOf(HomeLayout.CONTINUE)))
-        assertTrue(HomeLayout.TRAKT_WATCHLIST in HomeLayout.defaults(emptyList()))
-        assertEquals("From your Trakt watchlist", HomeLayout.label(HomeLayout.TRAKT_WATCHLIST))
+    fun theRemovedTraktRowLeavesSavedLayouts() {
+        val saved = listOf(HomeLayout.CONTINUE, HomeLayout.MY_LIST, "traktWatchlist", HomeLayout.NEW_MOVIES)
+        assertEquals(listOf(HomeLayout.CONTINUE, HomeLayout.MY_LIST, HomeLayout.NEW_MOVIES), HomeLayout.resolve(saved, emptyList()))
+        assertTrue(HomeLayout.defaults(emptyList()).none { it.contains("trakt", ignoreCase = true) })
     }
 }

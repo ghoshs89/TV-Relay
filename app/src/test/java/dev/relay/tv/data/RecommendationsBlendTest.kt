@@ -18,42 +18,18 @@ class RecommendationsBlendTest {
     }
 
     @Test
-    fun traktPicksFallOffByPositionAndSkipSeenAndRepeats() {
-        val a = ref(1, "A")
-        val b = ref(2, "B")
-        val seen = Recommendations.Filter(setOf(TitleVersions.groupKey(b)), emptyMap()) { true }
-        val picks = Recommendations.ranked(listOf(a, a, b, ref(3, "C")), "Recommended by Trakt", seen)
-        assertEquals(listOf(1, 3), picks.map { it.title.id })
-        assertTrue(picks[0].score > picks[1].score)
-        assertEquals("Recommended by Trakt", picks[0].reason)
-    }
-
-    @Test
-    fun aTitleBothSuggestRisesAndBoostsReorder() {
+    fun wellReviewedPicksMoveUpAndBadlyReviewedOnesDown() {
         val a = ref(1, "A")
         val b = ref(2, "B")
         val c = ref(3, "C")
         val rows = Recommendations.Rows(
-            listOf(Recommendations.Pick(a, "Because you watched X", 1.0), Recommendations.Pick(b, "Because you watched X", 0.9)),
+            listOf(Recommendations.Pick(a, "x", 1.0), Recommendations.Pick(b, "x", 0.95), Recommendations.Pick(c, "x", 0.9)),
             emptyList(),
         )
-        val extra = listOf(Recommendations.Pick(b, "Recommended by Trakt", 0.5), Recommendations.Pick(c, "Recommended by Trakt", 0.95))
-        val out = Recommendations.blend(rows, extra)
-        assertEquals(listOf(2, 1, 3), out.forYou.map { it.title.id })
-        assertEquals("Because you watched X", out.forYou[0].reason)
-        // A badly reviewed title drops below the others.
-        val boosted = Recommendations.blend(rows, extra) { t -> if (t.id == 2) -1.0 else 0.0 }
-        assertEquals(listOf(1, 3, 2), boosted.forYou.map { it.title.id })
-    }
-
-    @Test
-    fun watchesElsewhereFillUpTheSeedsAfterTheProfilesOwn() {
-        val own = listOf(Recommendations.Seed(ref(1, "Own"), 1.0, 5L))
-        val out = Recommendations.withOutsideSeeds(own, listOf(ref(1, "Own"), ref(2, "Elsewhere"), ref(3, "Blocked")), max = 3) { it.id != 3 }
-        assertEquals(listOf(1, 2), out.map { it.title.id })
-        assertTrue(out[1].weight < out[0].weight)
-        assertEquals("Because you watched Elsewhere", out[1].becauseLabel)
-        assertEquals(own, Recommendations.withOutsideSeeds(own, emptyList()))
+        val out = Recommendations.boosted(rows) { t -> when (t.id) { 1 -> -0.2; 3 -> 0.15; else -> 0.0 } }
+        assertEquals(listOf(3, 2, 1), out.forYou.map { it.title.id })
+        assertEquals(rows, Recommendations.boosted(rows) { 0.0 })
+        assertEquals(Recommendations.Rows.EMPTY, Recommendations.boosted(Recommendations.Rows.EMPTY) { 1.0 })
         assertTrue(all.ok(ref(9, "Z")))
     }
 }

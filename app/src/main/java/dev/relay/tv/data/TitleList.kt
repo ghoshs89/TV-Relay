@@ -8,7 +8,7 @@ sealed interface TitleSelection {
     data class Favourites(val ids: List<Int>) : TitleSelection
     data class Language(val key: String) : TitleSelection
     data class Category(val id: String) : TitleSelection
-    /** A list from Trakt, MDBList or TMDB ([CuratedLists]): the provider's titles on it, in the list's order. */
+    /** A list from MDBList or TMDB ([CuratedLists]): the provider's titles on it, in the list's order. */
     data class Ids(val listKey: String, val ids: List<Int>) : TitleSelection
 }
 

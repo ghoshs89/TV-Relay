@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** One title on a list from Trakt, MDBList or TMDB, before it is matched to the library. */
+/** One title on a list from MDBList or TMDB, before it is matched to the library. */
 @Serializable
 data class ListEntry(
     val tv: Boolean,
@@ -16,12 +16,10 @@ data class ListEntry(
      * a library copy found by that number must then also agree on the year and share a word of the title.
      */
     val sureId: Boolean = true,
-    val certification: String? = null,
-    val genres: List<String> = emptyList(),
     val language: String? = null,
 )
 
-/** A list as its service gave it. [key] is stable ("trakt:watchlist", "mdb:123", "tmdb:trending"). */
+/** A list as its service gave it. [key] is stable ("mdb:123", "tmdb:trending"). */
 @Serializable
 data class SourceList(val key: String, val name: String, val entries: List<ListEntry>)
 
@@ -32,21 +30,12 @@ data class MatchedList(val key: String, val name: String, val titles: List<Title
 }
 
 /**
- * Lists from Trakt (watchlist, your lists, recommendations, trending), MDBList (your lists and imported
- * lists) and TMDB (trending, top rated, kids and family), matched to what the provider has. Pure: the
+ * Lists from MDBList (your lists and imported lists) and TMDB (trending, top rated, kids and family), matched to what the provider has. Pure: the
  * service hands in the answers and a matcher.
  */
 object CuratedLists {
-    /** Category ids for lists in Movies and Series ("__list:trakt:watchlist"). */
+    /** Category ids for lists in Movies and Series ("__list:tmdb:trending"). */
     const val PREFIX = "__list:"
-
-    const val TRAKT_WATCHLIST = "trakt:watchlist"
-    const val TRAKT_RECS = "trakt:recs"
-    const val TRAKT_TRENDING = "trakt:trending"
-
-    fun fromTrakt(items: List<Trakt.Item>): List<ListEntry> = items.map {
-        ListEntry(it.tv, it.title, it.year, Tmdb.validTmdbId(it.tmdbId), true, it.certification, it.genres, it.language)
-    }
 
     fun fromTmdb(recs: List<Tmdb.Rec>): List<ListEntry> = recs.filter { !it.adult }.map {
         ListEntry(it.tv, it.title, it.year, Tmdb.validTmdbId(it.id))

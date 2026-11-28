@@ -357,7 +357,7 @@ private class ListCats(val cats: List<Category>, private val byId: Map<String, L
 }
 
 /**
- * Lists from Trakt, MDBList and TMDB that hold films ([tv] false) or series the profile may see, worked out
+ * Lists from MDBList and TMDB that hold films ([tv] false) or series the profile may see, worked out
  * in the background (see [dev.relay.tv.lists.CuratedListsService]).
  */
 @Composable

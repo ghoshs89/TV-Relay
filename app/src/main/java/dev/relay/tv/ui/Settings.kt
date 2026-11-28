@@ -130,7 +130,6 @@ fun SettingsTab() {
     var limitsFor by remember { mutableStateOf<Profile?>(null) }
     var pinFor by remember { mutableStateOf<Profile?>(null) }
     var yearFor by remember { mutableStateOf<Profile?>(null) }
-    var traktOpen by remember { mutableStateOf(false) }
     var syncSetup by remember { mutableStateOf(false) }
     var confirmStopSync by remember { mutableStateOf(false) }
     var joinSync by remember { mutableStateOf(false) }
@@ -346,12 +345,6 @@ fun SettingsTab() {
                     }
                     item {
                         Setting("Set up my library again", "Languages and Live TV countries", kidsLocked) { nav.push(Route.Setup) }
-                    }
-                    item {
-                        // Trakt: one sign-in per grown-up profile, shared between screens; never on kids profiles.
-                        Setting("Trakt (and Watcht)", traktStatus(), kidsLocked) {
-                            gate.run("Parent PIN for Trakt") { traktOpen = true }
-                        }
                     }
                     item {
                         Setting("TMDB API key (optional)", tmdbStatus ?: if (s.tmdbKey.isBlank()) "Not set" else "Set", kidsLocked) {
@@ -1149,7 +1142,6 @@ fun SettingsTab() {
     if (homeOpen) HomeLayoutDialog(onDismiss = { homeOpen = false })
     if (catsOpen) CategoryManagerDialog(onDismiss = { catsOpen = false })
     limitsFor?.let { p -> KidsLimitsDialog(p.id, onDismiss = { limitsFor = null }) }
-    if (traktOpen) TraktDialog { traktOpen = false }
     yearFor?.let { p ->
         YearOfBirthDialog(p.name, p.birthYear, onDismiss = { yearFor = null }) { y ->
             saveBirthYear(p, y)

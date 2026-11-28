@@ -147,13 +147,9 @@ class Store(ctx: Context) {
 
     fun isFav(pid: String, kind: String, id: Int) = favs(pid).any { it.kind == kind && it.id == id }
 
-    /** Called after My list changes on this screen (not when sync applies another screen's change). */
-    var onFavToggled: ((pid: String, item: FavItem, added: Boolean) -> Unit)? = null
-
     fun toggleFav(pid: String, item: FavItem) {
         val list = favs(pid)
         val exists = list.any { it.kind == item.kind && it.id == item.id }
-        onFavToggled?.invoke(pid, item, !exists)
         write(
             "fav_$pid",
             if (exists) list.filterNot { it.kind == item.kind && it.id == item.id } else listOf(item.copy(at = System.currentTimeMillis())) + list,
@@ -172,21 +168,17 @@ class Store(ctx: Context) {
         prefs.edit().putBoolean(WATCH_NEXT_ROWS, true).apply()
     }
 
-    /** Once per screen: profiles with their own Home layout get the Trakt watchlist row ([HomeLayout.withTraktWatchlist]). */
-    fun addTraktRows() {
-        if (prefs.getBoolean(TRAKT_ROWS, false)) return
-        val ps = profiles
-        val next = ps.map { p -> p.homeRows?.let { p.copy(homeRows = HomeLayout.withTraktWatchlist(it)) } ?: p }
-        if (next != ps) profiles = next
-        prefs.edit().putBoolean(TRAKT_ROWS, true).apply()
-    }
-
-    // ---------- Trakt sign-ins (one per profile; synced, never backed up) ----------
-
-    fun traktLink(pid: String): TraktLink? = read<TraktLink?>("trakt_$pid", null)
-
-    fun setTraktLink(pid: String, link: TraktLink?) {
-        write("trakt_$pid", link)
+    /**
+     * Once per screen: Trakt was removed (it couldn't sign in). Deletes what an earlier version saved
+     * for it on this screen: each profile's sign-in tokens, the Trakt app settings, and the Home row flag.
+     */
+    fun purgeTrakt() {
+        if (prefs.getBoolean(TRAKT_PURGED, false)) return
+        val e = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("trakt_") }.forEach { e.remove(it) }
+        e.remove("home_rows_trakt").putBoolean(TRAKT_PURGED, true).apply()
+        // Saving the settings again leaves out the old Trakt fields, which this version no longer has.
+        settings = settings
     }
 
     // ---------- Dismissals ("Not interested", Up next) ----------
@@ -337,7 +329,6 @@ class Store(ctx: Context) {
         val local = settings
         val newSettings = b.settings.copy(
             tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, logUntil = local.logUntil,
-            traktClientId = local.traktClientId, traktClientSecret = local.traktClientSecret,
         )
         // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
         // while the API keys (kept from this screen) keep their own stamps.
@@ -387,7 +378,7 @@ class Store(ctx: Context) {
     companion object {
         const val PARENT_PIN = "parent_pin"
         private const val WATCH_NEXT_ROWS = "home_rows_watch_next"
-        private const val TRAKT_ROWS = "home_rows_trakt"
+        private const val TRAKT_PURGED = "trakt_removed"
         private val CORRUPT = Any()
 
         /** Writes wait this long so quick repeats of one key are saved once. */
@@ -398,7 +389,7 @@ class Store(ctx: Context) {
         private val REPLACED_PREFIXES = listOf("fav_", "hist_", "trk_", "lastcat_", "dis_")
 
         /** Shared settings a restore leaves as this screen had them. */
-        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "traktClientId", "traktClientSecret")
+        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey")
 
         /**
          * Applies incoming shared settings field-by-field onto [current], leaving per-screen settings and
@@ -447,7 +438,6 @@ class Store(ctx: Context) {
             useOthers = ps.associate { it.id to read<Map<String, String>>("usx_${it.id}", emptyMap()) }.filterValues { it.isNotEmpty() },
             allow = ps.mapNotNull { p -> prefs.getLong("allow_${p.id}", 0L).takeIf { it > 0 }?.let { p.id to it } }.toMap(),
             dismissed = ps.associate { it.id to dismissed(it.id) }.filterValues { it.isNotEmpty() },
-            trakt = ps.mapNotNull { p -> traktLink(p.id)?.let { p.id to it } }.toMap(),
         )
     }
 
@@ -515,11 +505,6 @@ class Store(ctx: Context) {
                 write("hist_$pid", mergedHistory, history = true)
                 changes++
             }
-            go(snapshot.trakt[pid], target.trakt[pid], cur.trakt[pid]) {
-                // The newer sign-in wins, so a renewal another screen made replaces this screen's older token.
-                val t = target.trakt[pid]
-                write("trakt_$pid", if (t == null) null else TraktLinks.newer(cur.trakt[pid], t))
-            }
             go(snapshot.dismissed[pid].orEmpty(), target.dismissed[pid].orEmpty(), cur.dismissed[pid].orEmpty()) {
                 write("dis_$pid", target.dismissed[pid].orEmpty())
             }
@@ -576,7 +561,6 @@ class Store(ctx: Context) {
             recKey == "parentpin" -> touched[PARENT_PIN]
             recKey == "account" -> touched["account"]
             recKey.startsWith("allow:") -> touched["allow_${owner("allow:")}"]
-            recKey.startsWith("trakt:") -> touched["trakt_${owner("trakt:")}"]
             recKey.startsWith("dis:") -> (v as? JsonPrimitive)?.content?.toLongOrNull() ?: touched["dis_${owner("dis:")}"]
             else -> null
         }
@@ -609,7 +593,6 @@ class Store(ctx: Context) {
     }
 
     private fun removeProfileKeys(pid: String) {
-        write<TraktLink?>("trakt_$pid", null)
         write<Map<String, Long>?>("dis_$pid", null)
         write<List<FavItem>?>("fav_$pid", null)
         write<List<WatchEntry>?>("hist_$pid", null)

@@ -160,7 +160,7 @@ object Recommendations {
         return Rows(forYou, becauseRows(perSeed, langs))
     }
 
-    // ---------- Other services: Trakt and MDBList ----------
+    // ---------- MDBList scores ----------
 
     /** MDBList's scores nudge a pick: up when well reviewed (Rotten Tomatoes 80%+ or IMDb 7.5+), down below 40%. */
     fun ratingBoost(critics: Int?, imdb: Double?): Double = when {
@@ -170,56 +170,15 @@ object Recommendations {
     }
 
     /**
-     * Picks from another service's ranked list (Trakt's recommendations), scored by position like TMDB's:
-     * [weight] for the first, falling off. Each title once; seen, dismissed and disallowed titles are left out.
-     */
-    fun ranked(titles: List<TitleRef>, reason: String, filter: Filter, weight: Double = 1.2): List<Pick> {
-        val seen = HashSet<String>()
-        return titles.withIndex().mapNotNull { (pos, t) ->
-            val g = TitleVersions.groupKey(t)
-            if (!seen.add(g) || !filter.ok(t, g)) null else Pick(t, reason, weight * (1.0 - pos / 40.0).coerceAtLeast(0.1))
-        }
-    }
-
-    /**
-     * Adds [extra] picks to "Recommended for you": a title both suggest adds its scores up (keeping the
-     * stronger reason), and [boost] (MDBList's scores) nudges every pick before they are ranked. The
+     * "Recommended for you" ranked again after [boost] (MDBList's scores) nudges every pick. The
      * "Because you watched" rows are kept as they are.
      */
-    fun blend(rows: Rows, extra: List<Pick>, boost: (TitleRef) -> Double = { 0.0 }): Rows {
-        if (extra.isEmpty() && rows.forYou.isEmpty()) return rows
-        val byGroup = LinkedHashMap<String, Pick>()
-        for (p in rows.forYou + extra) {
-            val g = TitleVersions.groupKey(p.title)
-            val prev = byGroup[g]
-            byGroup[g] = if (prev == null) p
-            else prev.copy(score = prev.score + p.score, reason = if (prev.score >= p.score) prev.reason else p.reason)
-        }
-        val forYou = byGroup.values.map { it.copy(score = it.score + boost(it.title)) }
+    fun boosted(rows: Rows, boost: (TitleRef) -> Double): Rows {
+        if (rows.forYou.isEmpty()) return rows
+        val forYou = rows.forYou.map { it.copy(score = it.score + boost(it.title)) }
             .sortedWith(compareByDescending<Pick> { it.score }.thenBy { it.title.name })
             .take(ROW)
         return Rows(forYou, rows.because)
-    }
-
-    /**
-     * Seeds from what the profile watched elsewhere (Trakt history), after its own, up to [max]. They weigh
-     * a little less than titles watched here.
-     */
-    fun withOutsideSeeds(
-        seeds: List<Seed>,
-        outside: List<TitleRef>,
-        max: Int = MAX_SEEDS,
-        allowed: (TitleRef) -> Boolean = { true },
-    ): List<Seed> {
-        if (seeds.size >= max || outside.isEmpty()) return seeds
-        val have = seeds.mapTo(HashSet()) { TitleVersions.groupKey(it.title) }
-        val out = seeds.toMutableList()
-        for (t in outside) {
-            if (out.size >= max) break
-            if (!allowed(t) || !have.add(TitleVersions.groupKey(t))) continue
-            out += Seed(t, 0.8 / (1 + out.size * 0.5), 0L)
-        }
-        return out
     }
 
     /** "More like this" for an open title: TMDB's list when there is one, otherwise the library's look-alikes. */

@@ -393,15 +393,6 @@ fun HomeTab() {
     val upNext = watchNext?.upNext.orEmpty()
     val recs = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
-    // From your Trakt watchlist: worked out with the other lists, only for a profile signed in to Trakt.
-    val traktOn = app.trakt.linked(pid)
-    if (traktOn) {
-        val listsStamp = app.lists.stamp()
-        LaunchedEffect(listsStamp) { app.lists.refresh(listsStamp) }
-    }
-    val traktWatchlist = if (!traktOn) emptyList()
-    else app.lists.state.takeIf { it.stamp.startsWith(pid.orEmpty() + "|") }
-        ?.byKey(dev.relay.tv.data.CuratedLists.TRAKT_WATCHLIST)?.titles.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
     var hero by remember { mutableStateOf<HeroFocus?>(null) }
@@ -493,20 +484,6 @@ fun HomeTab() {
                                 onFocused = { hero = HeroFocus.Title(t.name, img, t) },
                             )
                         }
-                    }
-                    row == HomeLayout.TRAKT_WATCHLIST -> Rail(HomeLayout.label(row), traktWatchlist, key = { it.key }) { t ->
-                        val img = if (t.tv) catalog.seriesById[t.id]?.cover else catalog.movieById[t.id]?.poster
-                        val rt = posterScore(if (t.tv) "s" else "m", t.id)
-                        PosterCard(
-                            t.name, img,
-                            {
-                                if (t.tv) catalog.seriesById[t.id]?.let { nav.push(Route.SeriesDetail(it)) }
-                                else catalog.movieById[t.id]?.let { nav.push(Route.MovieDetail(it)) }
-                            },
-                            key = "tw:${t.key}", subtitle = t.year,
-                            badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
-                            onFocused = { hero = HeroFocus.Title(t.name, img, t, reason = "On your Trakt watchlist") },
-                        )
                     }
                     row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }, hint = "Hold OK to remove") { u ->
                         val series = catalog.seriesById[u.seriesId]

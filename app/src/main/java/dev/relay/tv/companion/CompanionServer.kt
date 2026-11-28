@@ -177,9 +177,8 @@ class CompanionServer(
                 val (tmdbSet, ratingsSet) = onMain {
                     RelayApp.instance.store.settings.let { it.tmdbKey.isNotBlank() to it.ratingsKey.isNotBlank() }
                 }
-                val traktSet = onMain { RelayApp.instance.trakt.configured }
                 val syncRepo = RelayApp.instance.sync.settings.config?.repo?.toString()
-                respond(sock, 200, "text/html; charset=utf-8", page(tmdbSet, ratingsSet, syncRepo, pair != null, traktSet).toByteArray())
+                respond(sock, 200, "text/html; charset=utf-8", page(tmdbSet, ratingsSet, syncRepo, pair != null).toByteArray())
             }
 
             method == "POST" && action == "login" -> {
@@ -199,8 +198,6 @@ class CompanionServer(
                 val form = KeysForm(
                     tmdb = f["tmdb"].orEmpty(), ratings = f["ratings"].orEmpty(),
                     removeTmdb = f["rm_tmdb"] != null, removeRatings = f["rm_ratings"] != null,
-                    traktId = f["trakt_id"].orEmpty(), traktSecret = f["trakt_secret"].orEmpty(),
-                    removeTrakt = f["rm_trakt"] != null,
                 )
                 val result = receiveKeys(form)
                 AppLog.i("Companion", "Keys received from phone")
@@ -287,9 +284,7 @@ class CompanionServer(
      */
     private fun receiveKeys(form: KeysForm): KeysResult {
         val app = RelayApp.instance
-        val trakt = runBlocking { KeysIntake.processTrakt(form) { app.trakt.client.checkClient(it) } }
-        if (trakt?.id != null) onMain { app.trakt.setApp(trakt.id, trakt.secret.orEmpty()) }
-        val keys = runBlocking {
+        val result = runBlocking {
             KeysIntake.process(
                 form,
                 checkTmdb = { app.tmdb.check(it) },
@@ -301,11 +296,6 @@ class CompanionServer(
                     }
                 },
             )
-        }
-        val result = when {
-            trakt == null -> keys
-            !keys.changed && form.tmdb.isBlank() && form.ratings.isBlank() -> KeysResult(listOf(trakt.message), trakt.id != null)
-            else -> KeysResult(keys.lines + trakt.message, keys.changed || trakt.id != null)
         }
         main.post {
             Toast.makeText(app, result.lines.joinToString("\n"), Toast.LENGTH_LONG).show()
@@ -393,26 +383,12 @@ class CompanionServer(
         </form></section>
     """
 
-    private fun traktSection(traktSet: Boolean) = """
-        <section><h2>Trakt</h2>
-        <p class="hint">Optional. Trakt keeps what you watch and your watchlist, and apps such as Watcht show the same. Make a free app on developer.trakt.tv (My Apps, Create an app; any name; Development; redirect URI <code>urn:ietf:wg:oauth:2.0:oob</code>), then paste its Client ID here, and its Client Secret only if Trakt shows one (newer apps say "Not issued"). Each profile signs in on the TV afterwards. They are shared with your other screens, never shown here and never put in backups.</p>
-        <form method="post" action="/$token/keys">
-          <label>Client ID <b class="state">${if (traktSet) "Set" else "Not set"}</b>
-            <input name="trakt_id" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the Client ID"></label>
-          <label>Client Secret (optional)
-            <input name="trakt_secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Only if Trakt shows one"></label>
-          <label class="check"><input type="checkbox" name="rm_trakt" value="1"> Remove the Trakt app (signs every profile out)</label>
-          <a href="https://developer.trakt.tv/apps/new" target="_blank" rel="noopener">Make the app on Trakt</a><br>
-          <button type="submit">Save Trakt app</button>
-        </form></section>
-    """
-
-    private fun page(tmdbSet: Boolean, ratingsSet: Boolean, syncRepo: String?, joining: Boolean, traktSet: Boolean = false) = """
+    private fun page(tmdbSet: Boolean, ratingsSet: Boolean, syncRepo: String?, joining: Boolean) = """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Relay on your TV</title><style>$CSS</style></head><body><main>
         <h1>Relay <span>on your TV</span></h1>
         ${if (scope.showsLogin) loginSection() else ""}
-        ${if (scope.showsKeys) keysSection(tmdbSet, ratingsSet) + traktSection(traktSet) else ""}
+        ${if (scope.showsKeys) keysSection(tmdbSet, ratingsSet) else ""}
         ${if (joining && scope.showsJoin) joinSection() else ""}
         ${if (scope.showsSync) syncSection(syncRepo) else ""}
         ${if (scope.showsRest) restSections() else ""}

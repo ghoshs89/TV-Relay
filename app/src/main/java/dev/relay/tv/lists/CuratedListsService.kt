@@ -7,7 +7,6 @@ import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.CuratedLists
 import dev.relay.tv.data.KidsAge
-import dev.relay.tv.data.ListEntry
 import dev.relay.tv.data.MatchedList
 import dev.relay.tv.data.SourceList
 import dev.relay.tv.data.SyncCodec
@@ -27,9 +26,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 
 /**
- * Lists for Movies and Series (Categories ▾ → Lists) and Home: the profile's Trakt watchlist, Trakt's
- * recommendations and the profile's Trakt lists, Trending on Trakt, MDBList lists, and TMDB's trending,
- * top rated and kids picks. Each is matched to what the provider has, for the current profile (its age,
+ * Lists for Movies and Series: MDBList lists, and TMDB's trending, top rated and kids picks. Each is matched to what the provider has, for the current profile (its age,
  * hidden categories and adult rules), off the screen thread. Answers are kept on disk for 12 hours.
  */
 class CuratedListsService(private val app: RelayApp) {
@@ -49,9 +46,8 @@ class CuratedListsService(private val app: RelayApp) {
     fun stamp(): String {
         val pid = app.session.profileId.orEmpty()
         val s = app.store.settings
-        val t = app.trakt
         return listOf(
-            pid, t.version, t.linked(pid), t.configured, s.tmdbKey.isNotBlank(), s.ratingsKey.hashCode(),
+            pid, s.tmdbKey.isNotBlank(), s.ratingsKey.hashCode(),
             // Not langVersion: titles are enriched in the background all the time, and each bump would mean
             // matching every list against the whole library again.
             app.catalog.libraryVersion, app.session.restrict(s), app.catalog.kidsGate() ?: -2,
@@ -114,25 +110,12 @@ class CuratedListsService(private val app: RelayApp) {
     }
 
     private suspend fun gather(pid: String): List<SourceList> = coroutineScope {
-        val t = app.trakt
         val s = app.store.settings
         val parts = ArrayList<Deferred<List<SourceList>>>()
-        if (t.linked(pid)) {
-            parts += async { one(CuratedLists.TRAKT_WATCHLIST, "Your Trakt watchlist", CuratedLists.fromTrakt(t.watchlist(pid))) }
-            parts += async {
-                one(CuratedLists.TRAKT_RECS, "Recommended by Trakt", CuratedLists.fromTrakt(t.recommendations(pid, false) + t.recommendations(pid, true)))
-            }
-            parts += async { t.lists(pid).map { (l, items) -> SourceList("trakt:list:${l.id}", "Trakt list: ${l.name}", CuratedLists.fromTrakt(items)) } }
-        }
-        if (t.configured) {
-            parts += async { one(CuratedLists.TRAKT_TRENDING, "Trending on Trakt", CuratedLists.fromTrakt(t.trending(false) + t.trending(true))) }
-        }
         if (s.ratingsKey.isNotBlank()) parts += async { mdbLists(s.ratingsKey) }
         if (s.tmdbKey.isNotBlank()) parts += async { tmdbLists(s.tmdbKey) }
         parts.awaitAll().flatten().filter { it.entries.isNotEmpty() }
     }
-
-    private fun one(key: String, name: String, entries: List<ListEntry>) = listOf(SourceList(key, name, entries))
 
     private val listsSer = ListSerializer(SourceList.serializer())
 

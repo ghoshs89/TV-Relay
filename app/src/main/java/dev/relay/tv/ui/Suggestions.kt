@@ -16,7 +16,6 @@ import dev.relay.tv.data.SearchText
 import dev.relay.tv.data.TitleRef
 import dev.relay.tv.data.TitleVersions
 import dev.relay.tv.data.Tmdb
-import dev.relay.tv.data.Trakt
 import dev.relay.tv.data.UpNext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,9 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Watch next for the profile on screen: Up next, Recommended for you and "Because you watched" rows,
  * plus Kids age-band rows and clickable cast filmographies. Worked out off the screen thread from the
- * library, the profile's history and (with a key) TMDB, and kept until any of those change. With Trakt,
- * what the profile watched anywhere counts as seen, its recent Trakt watches are seeds, and Trakt's own
- * recommendations join "Recommended for you"; with MDBList, well reviewed titles move up a little.
+ * library, the profile's history and (with a key) TMDB, and kept until any of those change. With an
+ * MDBList key, well reviewed titles move up a little.
  */
 class Suggestions(private val app: RelayApp) {
 
@@ -106,42 +104,9 @@ class Suggestions(private val app: RelayApp) {
         hidden: Set<String>,
         kidsOnly: Boolean,
         kidsMaxAge: Int,
-        extraSeen: Set<String> = emptySet(),
     ): Recommendations.Filter {
         val history = app.store.history(pid)
-        return Recommendations.Filter(Recommendations.seen(history, ::ref) + extraSeen, app.store.dismissed(pid), allowed(restrict, hidden, kidsOnly, kidsMaxAge))
-    }
-
-    /** What Trakt adds for a profile: title groups watched anywhere, recent watches and Trakt's picks, as library titles. */
-    private class TraktSide(val seen: Set<String>, val recent: List<TitleRef>, val recs: List<TitleRef>)
-
-    private suspend fun traktSide(pid: String, langs: LangRank): TraktSide? = coroutineScope {
-        val t = app.trakt
-        val watchedA = async { t.watched(pid) }
-        val recentA = async { t.recentlyWatched(pid) }
-        val recsA = async { interleave(t.recommendations(pid, false), t.recommendations(pid, true)) }
-        val watched = watchedA.await()
-        val recent = recentA.await()
-        val recs = recsA.await()
-        if (watched.isEmpty() && recent.isEmpty() && recs.isEmpty()) return@coroutineScope null
-        val entries = CuratedLists.fromTrakt(watched + recent + recs)
-        val match = matcher(entries.map(CuratedLists::toRec))
-        fun copies(i: Trakt.Item): List<TitleRef> =
-            match(CuratedLists.toRec(CuratedLists.fromTrakt(listOf(i)).first())).filter { it.tv == i.tv }
-        fun refs(items: List<Trakt.Item>): List<TitleRef> =
-            items.mapNotNull { i -> copies(i).takeIf { it.isNotEmpty() }?.let { TitleVersions.collapse(it, langs).first() } }
-        val seen = HashSet<String>()
-        for (i in watched) copies(i).forEach { seen += TitleVersions.groupKey(it) }
-        TraktSide(seen, refs(recent), refs(recs))
-    }
-
-    private fun <T> interleave(a: List<T>, b: List<T>): List<T> {
-        val out = ArrayList<T>(a.size + b.size)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            a.getOrNull(i)?.let(out::add)
-            b.getOrNull(i)?.let(out::add)
-        }
-        return out
+        return Recommendations.Filter(Recommendations.seen(history, ::ref), app.store.dismissed(pid), allowed(restrict, hidden, kidsOnly, kidsMaxAge))
     }
 
     /**
@@ -191,12 +156,8 @@ class Suggestions(private val app: RelayApp) {
             allowed = allowSeriesId,
         )
 
-        // Trakt (grown-up profiles only): watched anywhere counts as seen; recent watches fill up the seeds.
-        val side = if (!kidsOnly && app.trakt.linked(pid)) traktSide(pid, langs) else null
-        val seeds = Recommendations.withOutsideSeeds(
-            Recommendations.seeds(history, favs, ::ref, allowed = allowedTitle), side?.recent.orEmpty(), allowed = allowedTitle,
-        )
-        val filter = filterFor(pid, restrict, s.hiddenCats, kidsOnly, kidsMaxAge, side?.seen.orEmpty())
+        val seeds = Recommendations.seeds(history, favs, ::ref, allowed = allowedTitle)
+        val filter = filterFor(pid, restrict, s.hiddenCats, kidsOnly, kidsMaxAge)
         val key = s.tmdbKey
         val kidsPool = if (kidsOnly) kidsCandidates(allowedTitle) else emptyList()
         val baseRows = if (key.isNotBlank() && seeds.isNotEmpty()) {
@@ -217,11 +178,10 @@ class Suggestions(private val app: RelayApp) {
         } else {
             local(seeds, filter, langs, kidsPool)
         }
-        val traktPicks = side?.let { Recommendations.ranked(it.recs, "Recommended by Trakt", filter) }.orEmpty()
         val boost: (TitleRef) -> Double = if (s.ratingsKey.isBlank()) { _ -> 0.0 } else { t ->
             app.ratings.cache.get((if (t.tv) "s:" else "m:") + t.id)?.let { Recommendations.ratingBoost(it.critics, it.imdb) } ?: 0.0
         }
-        val rows = Recommendations.blend(baseRows, traktPicks, boost)
+        val rows = Recommendations.boosted(baseRows, boost)
         val kidsByAge = if (kidsOnly) buildKidsByAge(kidsPool, langs, kidsMaxAge) else emptyMap()
         return State(stamp, upNext, rows, kidsByAge)
     }
@@ -521,8 +481,7 @@ class Suggestions(private val app: RelayApp) {
                 s.tmdbKey.hashCode(), app.session.restrict(s),
                 profile?.kids ?: false, app.catalog.kidsGate() ?: -2,
                 s.hiddenCats.hashCode(), app.session.langOrder(s).joinToString(","),
-                // Trakt: its sign-in and what it said (read again every half hour); MDBList scores.
-                app.trakt.version, app.trakt.linked(pid), if (app.trakt.linked(pid)) System.currentTimeMillis() / 1_800_000L else 0L,
+                // MDBList scores nudge the order.
                 s.ratingsKey.isNotBlank(),
             ).joinToString("|")
         }

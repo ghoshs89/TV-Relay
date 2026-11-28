@@ -22,14 +22,7 @@ data class KeysForm(
     val ratings: String = "",
     val removeTmdb: Boolean = false,
     val removeRatings: Boolean = false,
-    /** The Trakt app's Client ID and Client Secret; they are only saved together. */
-    val traktId: String = "",
-    val traktSecret: String = "",
-    val removeTrakt: Boolean = false,
 )
-
-/** What to do with the Trakt app: null [id] leaves it as it is; empty strings remove it. */
-data class TraktAppOutcome(val message: String, val id: String?, val secret: String?)
 
 /** [lines] are shown on the phone and the TV; [changed] is true when a key was saved or removed. */
 data class KeysResult(val lines: List<String>, val changed: Boolean)
@@ -104,26 +97,6 @@ object KeyText {
 
     fun removedMessage(service: String) = "$service key removed"
 
-    /** Older Trakt apps: 64 hex characters. Apps made on developer.trakt.tv: letters, digits, "-" and "_" (such as "ML2-…"). */
-    private val TRAKT = Regex("^[0-9a-fA-F]{64}$")
-    private val TRAKT_NEW = Regex("^[A-Za-z0-9_-]{24,128}$")
-
-    /**
-     * A Trakt Client ID or Secret (64 hex characters) out of what was pasted: also "Client ID: …",
-     * quotes, or a key wrapped over two lines.
-     */
-    fun traktKey(raw: String): String {
-        val text = raw.filterNot { it in QUOTES }
-        val tokens = text.split(Regex("[\\s:=]+")).filter { it.isNotEmpty() }
-        tokens.firstOrNull { TRAKT.matches(it) }?.let { return it }
-        val whole = tokens.joinToString("")
-        if (TRAKT.matches(whole)) return whole
-        // A newer ID: the one long piece ("Client ID: ML2-…"), or one broken over two lines.
-        tokens.filter { TRAKT_NEW.matches(it) }.maxByOrNull { it.length }?.let { if (tokens.size == 1 || it.length >= 32) return it }
-        if (TRAKT_NEW.matches(whole)) return whole
-        return clean(raw)
-    }
-
     /** A Remove box wins over anything typed; an empty field leaves the saved key alone. */
     fun action(raw: String, remove: Boolean): KeyAction {
         if (remove) return KeyAction.Remove
@@ -153,25 +126,6 @@ object KeysIntake {
         }
         apply(tmdb?.newValue, ratings?.newValue)
         return KeysResult(lines, changed = true)
-    }
-
-    /**
-     * The Trakt app from the phone. Trakt can only check the Client ID before someone signs in (it hands
-     * out a sign-in code for a real one); the secret, when the app has one, is checked at the first sign-in.
-     * Apps made on developer.trakt.tv sign in with PKCE and have no secret, so it may be left empty.
-     */
-    suspend fun processTrakt(form: KeysForm, check: suspend (String) -> KeyCheck): TraktAppOutcome? {
-        if (form.removeTrakt) return TraktAppOutcome("Trakt app removed", "", "")
-        val id = KeyText.traktKey(form.traktId)
-        val secret = KeyText.traktKey(form.traktSecret)
-        if (id.isEmpty() && secret.isEmpty()) return null
-        if (id.isEmpty()) return TraktAppOutcome("Trakt needs the Client ID (the Client Secret is optional)", null, null)
-        if (id == secret) return TraktAppOutcome("The Trakt Client ID and Client Secret are the same; copy each from its own box", null, null)
-        return when (check(id)) {
-            KeyCheck.Ok -> TraktAppOutcome("Trakt app saved", id, secret)
-            KeyCheck.Rejected -> TraktAppOutcome("Trakt did not accept the Client ID (check that you copied all of it)", null, null)
-            KeyCheck.Unreachable -> TraktAppOutcome("Could not reach Trakt, try again", null, null)
-        }
     }
 
     private suspend fun one(service: String, action: KeyAction, check: suspend (String) -> KeyCheck): KeyOutcome? =

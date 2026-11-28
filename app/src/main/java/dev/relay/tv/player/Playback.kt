@@ -103,7 +103,6 @@ object Playback {
                 key = "ep:${e.id}", kind = "episode", title = s.name,
                 subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
                 streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
-                season = e.season, episode = e.number,
             )
         }
         return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
