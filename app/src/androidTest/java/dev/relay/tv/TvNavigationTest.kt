@@ -15,7 +15,6 @@ import dev.relay.tv.ui.FocusProbe
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -57,7 +56,8 @@ class TvNavigationTest {
 
     private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, listPrefix: String, name: String) {
         scenario.onActivity { app.ui.tab = tab }
-        assertNotNull("$name: the screen must open; showing: ${onScreen()}", device.wait(Until.findObject(By.text(ready)), 20_000))
+        val opened = device.wait(Until.findObject(By.text(ready)), 20_000)
+        if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
         Thread.sleep(1_500)
         // Into the sidebar, then Right.
         repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
@@ -66,7 +66,9 @@ class TvNavigationTest {
         device.pressDPadRight()
         Thread.sleep(1_000)
         val entered = FocusProbe.lastKey
-        assertTrue("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})", entered != null && entered != FocusProbe.NO_KEY)
+        if (entered == null || entered == FocusProbe.NO_KEY) {
+            throw AssertionError("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})")
+        }
         // Up to the top chips, then Down until the list.
         repeat(6) { device.pressDPadUp(); Thread.sleep(150) }
         var reached = false
@@ -77,9 +79,9 @@ class TvNavigationTest {
                 reached = FocusProbe.lastKey?.startsWith(listPrefix) == true
             }
         }
-        assertTrue("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})", reached)
+        if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
     }
 
     private fun onScreen(): List<String> =
-        device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(40)
+        device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
 }

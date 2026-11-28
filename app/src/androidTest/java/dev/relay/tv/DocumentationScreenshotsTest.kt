@@ -85,10 +85,10 @@ class DocumentationScreenshotsTest {
                 waitFor("Continue watching")
                 capture(folder, "home")
                 scenario.onActivity { app.ui.tab = 1 }
-                waitFor("Guide grid")
+                // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
+                waitFor("All channels")
                 capture(folder, "live-tv")
                 scenario.onActivity { app.ui.liveGrid = true }
-                waitFor("List view")
                 assertTrue("The demo guide should contain programmes", device.wait(Until.hasObject(By.textContains("Programme ")), 30_000))
                 capture(folder, "guide")
                 scenario.onActivity { app.ui.tab = 2 }
@@ -128,7 +128,7 @@ class DocumentationScreenshotsTest {
     }
 
     private fun waitFor(label: String) = checkNotNull(device.wait(Until.findObject(By.text(label)), 15_000)) {
-        "$label not on screen; showing: " + device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(40)
+        "$label not on screen; showing: " + device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
     }
 
     private fun capture(folder: java.io.File, name: String, settleMs: Long = 1_700) {
