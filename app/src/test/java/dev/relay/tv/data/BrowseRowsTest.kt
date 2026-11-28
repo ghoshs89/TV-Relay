@@ -71,4 +71,29 @@ class BrowseRowsTest {
         val many = BrowseRows.build("r", "t", "f", true, (1..40).map { "l$it" to "L$it" }, true, emptyList(), emptyList(), emptyList())
         assertEquals(BrowseRows.MAX, many.size)
     }
+
+    @Test
+    fun kidsRowsFollowTheChildsAgeGroupsOwnFirst() {
+        val rows = BrowseRows.buildKids("__recent", "__again", hasAgain = true, childAge = 8, lists = emptyList())
+        assertEquals(listOf("again", "age:kids", "age:little", "learn", "music", "recent"), rows.map { it.id })
+        val kids = rows.first { it.id == "age:kids" }
+        assertEquals(6, kids.ageFrom)
+        assertEquals(10, kids.ageTo)
+        val little = BrowseRows.buildKids("r", "a", hasAgain = false, childAge = 3, lists = emptyList())
+        assertEquals(listOf("age:little", "learn", "music", "recent"), little.map { it.id })
+        val tween = BrowseRows.buildKids("r", "a", false, 13, emptyList())
+        assertEquals(listOf("age:tweens", "age:kids", "age:little"), tween.filter { it.id.startsWith("age:") }.map { it.id })
+    }
+
+    @Test
+    fun anAgeGroupRowKeepsOnlyItsAges() {
+        // minAge: id 2 → 0, everything else → 12.
+        val q = TitleQuery(TitleSelection.Recent, emptySet(), emptySet(), emptyList(), kidsAge = 12, ageFrom = 6)
+        val head = buildTitleHead(src, q).map { it.id }
+        assertTrue(2 !in head)
+        assertTrue(head.isNotEmpty())
+        assertEquals(head, buildTitleList(src, q).map { it.id }.take(head.size))
+        val little = TitleQuery(TitleSelection.Recent, emptySet(), emptySet(), emptyList(), kidsAge = 5, ageFrom = 0)
+        assertEquals(listOf(2), buildTitleHead(src, little).map { it.id })
+    }
 }

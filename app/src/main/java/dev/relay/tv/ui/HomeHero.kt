@@ -130,7 +130,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean) {
         AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.heightIn(max = 90.dp).widthIn(max = 360.dp))
     } else {
         Text(
-            parts.title, color = Palette.text, fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.ExtraBold,
+            parts.title.clip(160), color = Palette.text, fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.ExtraBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
         )
     }
@@ -151,10 +151,10 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean) {
         r?.lang?.let { Langs.label(it) },
         parts.tag,
     ).joinToString("  ·  ")
-    if (f.subtitle != null) Text(f.subtitle, color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (f.subtitle != null) Text(f.subtitle.clip(200), color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (meta.isNotEmpty()) Text(meta, color = Palette.dim, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
     f.reason?.let { Text(it, color = Palette.accent, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }
+    val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }?.clip(600)
     if (plot != null && !compact) {
         Spacer(Modifier.height(6.dp))
         Text(plot, color = Palette.text.copy(alpha = 0.85f), fontSize = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
@@ -172,7 +172,7 @@ private fun LiveText(ch: Channel) {
     epgLoaded
     val nn = app.catalog.nowNext(ch.id)
     val fmt = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
-    Text(name, color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(name.clip(160), color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(6.dp))
     val now = nn?.first
     val next = nn?.second

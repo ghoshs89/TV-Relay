@@ -214,6 +214,7 @@ object ContentKinds {
                 ACTION -> "action" in g || "adventure" in g || g == "war" || g == "western"
                 COMEDY -> g == "comedy"
                 DRAMA -> g == "drama" || g == "romance"
+                MUSIC -> g == "music" || "musical" in g
                 else -> false
             }
             if (hit) return true

@@ -80,6 +80,9 @@ class UiState {
     var movieSeeAll by mutableStateOf(false)
     var seriesSeeAll by mutableStateOf(false)
     var movieSeeAllTitle by mutableStateOf("")
+    /** Kids profiles: the age group a "See all" was opened from (from, to), or null. */
+    var movieAgeBand by mutableStateOf<Pair<Int, Int>?>(null)
+    var seriesAgeBand by mutableStateOf<Pair<Int, Int>?>(null)
     var seriesSeeAllTitle by mutableStateOf("")
     val movieRows = LazyListState()
     val seriesRows = LazyListState()
@@ -101,6 +104,8 @@ class UiState {
         const val RECENT = "__recent"
         const val TOP = "__top"
         const val HISTORY = "__history"
+        /** Kids profiles: titles watched before and favourites ("Watch again"). */
+        const val AGAIN = "__again"
     }
 }
 

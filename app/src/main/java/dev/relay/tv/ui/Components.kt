@@ -401,6 +401,9 @@ fun ListRow(
     }
 }
 
+/** At most [max] characters for text drawn in lists, so an enormous provider string can't stall a frame. */
+fun String.clip(max: Int): String = if (length <= max) this else take(max - 1) + "…"
+
 @Composable
 fun PosterCard(
     title: String,
@@ -426,7 +429,8 @@ fun PosterCard(
 ) {
     // Provider names like "ES - Nocturno (2026) (US)" show as "Nocturno" with an "ES" tag on the art.
     val parts = titleParts ?: remember(title, parseTitle) { if (parseTitle) dev.relay.tv.data.TitleParts.parse(title) else null }
-    val shown = parts?.title ?: title
+    // Capped: a provider can send an enormous name, and measuring it while focus moves froze a TV for seconds.
+    val shown = (parts?.title ?: title).clip(140)
     val tag = parts?.tag
     Column(modifier.width(width)) {
         Focusable(
@@ -486,7 +490,7 @@ fun PosterCard(
         Spacer(Modifier.height(6.dp))
         Text(shown, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = Type.caption, color = Palette.text)
         if (subtitle != null) {
-            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
+            Text(subtitle.clip(140), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
         }
     }
 }

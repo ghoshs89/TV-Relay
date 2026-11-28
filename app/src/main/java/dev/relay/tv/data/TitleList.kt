@@ -32,6 +32,8 @@ data class TitleQuery(
     val dubbedOnly: Boolean = false,
     /** On a kids profile, the child's age: only titles suited to it are kept ([KidsAge.BLOCKED] keeps none). */
     val kidsAge: Int? = null,
+    /** With [kidsAge]: only titles for this age and up (an age-group row such as "For kids", 6 to 10). */
+    val ageFrom: Int? = null,
 )
 
 /** What [buildTitleList] reads from the library. Implemented by [Catalog] for movies and for series; fakes in tests. */
@@ -67,7 +69,7 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
         is TitleSelection.Ids -> s.ids.mapNotNull { src.byId(it) }
     }
     var allowed = if (q.blockedCats.isEmpty()) base else base.filterChecked(check) { src.category(it) !in q.blockedCats }
-    q.kidsAge?.let { age -> allowed = allowed.filterChecked(check) { t -> src.minAge(t)?.let { it <= age } == true } }
+    q.kidsAge?.let { age -> allowed = allowed.filterChecked(check) { t -> src.minAge(t)?.let { it <= age && it >= (q.ageFrom ?: 0) } == true } }
     if (q.langFilter != null) allowed = allowed.filterChecked(check) { src.lang(src.id(it)) == q.langFilter }
     if (q.kindFilter != null) {
         allowed = allowed.filterChecked(check) {
@@ -120,7 +122,7 @@ fun <T> buildTitleHead(src: TitleSource<T>, q: TitleQuery, limit: Int = 30, scan
         val cat = src.category(t)
         if (cat in q.blockedCats) continue
         if (hideCats && cat in q.hiddenCats) continue
-        if (q.kidsAge != null && src.minAge(t)?.let { it <= q.kidsAge } != true) continue
+        if (q.kidsAge != null && src.minAge(t)?.let { it <= q.kidsAge && it >= (q.ageFrom ?: 0) } != true) continue
         if (q.langFilter != null && src.lang(src.id(t)) != q.langFilter) continue
         if (q.kindFilter != null && src.kind(t) != q.kindFilter && !ContentKinds.matchesApiGenres(src.apiGenres(t), q.kindFilter)) continue
         if (q.dubbedOnly && !src.isDubbed(t)) continue

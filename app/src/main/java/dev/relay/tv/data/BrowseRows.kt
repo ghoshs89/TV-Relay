@@ -11,6 +11,9 @@ data class BrowseRow(
     val lang: String? = null,
     val kind: String? = null,
     val dubbed: Boolean = false,
+    /** Kids profiles: an age-group row shows titles from [ageFrom] up to [ageTo] (no older than the child). */
+    val ageFrom: Int? = null,
+    val ageTo: Int? = null,
 )
 
 /**
@@ -42,6 +45,38 @@ object BrowseRows {
         for ((kind, label) in kinds) out += BrowseRow("kind:$kind", label, recent, kind = kind)
         for (l in lists) out += BrowseRow("list:${l.id}", l.name, l.id)
         for (c in pinned) out += BrowseRow("cat:${c.id}", ProviderNames.clean(c.name), c.id)
+        return out.distinctBy { it.id }.take(MAX)
+    }
+
+    /** Age groups for kids profiles, as in the parent's guide: little ones, kids, tweens. */
+    data class AgeGroup(val id: String, val label: String, val from: Int, val to: Int)
+
+    val AGE_GROUPS = listOf(
+        AgeGroup("little", "For little ones", 0, 5),
+        AgeGroup("kids", "For kids", 6, 10),
+        AgeGroup("tweens", "For tweens", 11, KidsAge.MAX_KID_AGE),
+    )
+
+    /**
+     * The rows of a kids profile's Movies or Series page: Watch again, the child's own age group then the
+     * younger ones, Learn & discover, Music, Recently added, and the parent's TMDB/MDBList lists. Titles
+     * still pass the child's age and the parent's approvals.
+     */
+    fun buildKids(
+        recent: String,
+        again: String,
+        hasAgain: Boolean,
+        childAge: Int,
+        lists: List<Category>,
+    ): List<BrowseRow> {
+        val out = ArrayList<BrowseRow>()
+        if (hasAgain) out += BrowseRow("again", "Watch again", again)
+        val groups = AGE_GROUPS.filter { it.from <= childAge }
+        for (g in groups.reversed()) out += BrowseRow("age:${g.id}", g.label, recent, ageFrom = g.from, ageTo = g.to)
+        out += BrowseRow("learn", "Learn & discover", recent, kind = ContentKinds.DOCS)
+        out += BrowseRow("music", "Music", recent, kind = ContentKinds.MUSIC)
+        out += BrowseRow("recent", "Recently added", recent)
+        for (l in lists) out += BrowseRow("list:${l.id}", l.name, l.id)
         return out.distinctBy { it.id }.take(MAX)
     }
 }

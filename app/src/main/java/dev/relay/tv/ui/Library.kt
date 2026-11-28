@@ -52,12 +52,14 @@ import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.aspectRatio
 import dev.relay.tv.data.BrowseRow
 import dev.relay.tv.data.BrowseRows
 import dev.relay.tv.data.Category
 import dev.relay.tv.data.ContentKinds
 import dev.relay.tv.data.CuratedLists
+import dev.relay.tv.data.KidsAge
 import dev.relay.tv.data.Langs
 import dev.relay.tv.data.ProviderNames
 import dev.relay.tv.data.TitleParts
@@ -107,11 +109,20 @@ fun MoviesTab() {
         ui.movieDubbedFilter = dubbed
         ui.movieSeeAllTitle = name
         ui.movieSeeAll = true
+        ui.movieAgeBand = null
+    }
+    // Kids profiles: titles watched before and favourites, newest first ("Watch again").
+    val againIds = if (kidsAge == null) emptyList() else remember(store.history(pid), store.favs(pid)) {
+        val fromHistory = store.history(pid).sortedByDescending { it.updated }.mapNotNull { e ->
+            e.takeIf { it.kind == "movie" }?.streamId?.toIntOrNull()
+        }
+        (fromHistory + store.favs(pid).filter { it.kind == "movie" }.map { it.id }).distinct().take(40)
     }
     if (!ui.movieSeeAll) {
         val hasMyList = store.favs(pid).any { it.kind == "movie" }
-        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedVod, hasMyList) {
-            BrowseRows.build(
+        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedVod, hasMyList, kidsAge, againIds.isNotEmpty()) {
+            if (kidsAge != null) BrowseRows.buildKids(UiState.RECENT, UiState.AGAIN, againIds.isNotEmpty(), kidsAge.coerceAtLeast(0), lists.cats)
+            else BrowseRows.build(
                 UiState.RECENT, UiState.TOP, UiState.FAV, hasMyList,
                 featured.map { it to Langs.label(it) }, hasDubbed = true,
                 availableKinds.map { it to ContentKinds.label(it) },
@@ -121,7 +132,8 @@ fun MoviesTab() {
         val queries = rowSpecs.map { r ->
             titleQuery(
                 r.cat, "movie", "vod", if (r.cat == UiState.FAV) store.favs(pid) else null,
-                restrict, catalog.adultCats, s.hiddenCats, langOrder, r.lang, r.kind, r.dubbed, kidsAge, lists::ids,
+                restrict, catalog.adultCats, s.hiddenCats, langOrder, r.lang, r.kind, r.dubbed,
+                kidsAge?.let { a -> r.ageTo?.let { minOf(it, a) } ?: a }, lists::ids, againIds, r.ageFrom,
             )
         }
         val heads = rememberRowHeads("movie", rowSpecs, queries, titleGeneration(catalog), catalog.movieSource)
@@ -140,8 +152,21 @@ fun MoviesTab() {
             hero = rowHero ?: firstRowHero,
             listState = ui.movieRows,
             onBrowse = { browseOpen = true },
-            onSeeAll = { r -> openList(r.cat, r.label, r.lang, r.kind, r.dubbed) },
+            onSeeAll = { r ->
+                openList(r.cat, r.label, r.lang, r.kind, r.dubbed)
+                ui.movieAgeBand = r.ageFrom?.let { it to (r.ageTo ?: KidsAge.MAX_KID_AGE) }
+            },
             itemId = { it.id },
+            top = if (kidsAge == null) null else {
+                {
+                    // Round icons of what the child watches, so a child who can't read yet can pick by picture.
+                    val picks = remember(heads) {
+                        heads.orEmpty().filter { (r, _) -> r.id == "again" || r.id.startsWith("age:") }
+                            .flatMap { it.second }.distinctBy { it.id }.take(14)
+                    }
+                    CharacterRow(picks, { it.name }, { it.poster }, { "chm:${it.id}" }) { m -> nav.push(Route.MovieDetail(m)) }
+                }
+            },
         ) { m, row ->
             val rt = posterScore("m", m.id)
             val tp = remember(m.name, m.year) { TitleParts.parse(m.name, m.year) }
@@ -170,14 +195,15 @@ fun MoviesTab() {
 
     val mixedView = ui.movieCat == UiState.RECENT || ui.movieCat == UiState.TOP || ui.movieCat == UiState.ALL
     val activeLang = ui.movieLangFilter?.takeIf { mixedView }
-    val activeKind = ui.movieKindFilter?.takeIf { it in availableKinds }
+    // A row's genre (including Music on kids profiles) carries into its "See all".
+    val activeKind = ui.movieKindFilter
     val list = rememberTitleList(
         "Movies",
         titleQuery(
             ui.movieCat, "movie", "vod",
             if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter, kidsAge,
-            lists::ids,
+            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
+            kidsAge?.let { a -> ui.movieAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.movieAgeBand?.first,
         ),
         titleGeneration(catalog), ui.movieLists, catalog.movieSource,
     )
@@ -281,11 +307,20 @@ fun SeriesTab() {
         ui.seriesDubbedFilter = dubbed
         ui.seriesSeeAllTitle = name
         ui.seriesSeeAll = true
+        ui.seriesAgeBand = null
+    }
+    // Kids profiles: titles watched before and favourites, newest first ("Watch again").
+    val againIds = if (kidsAge == null) emptyList() else remember(store.history(pid), store.favs(pid)) {
+        val fromHistory = store.history(pid).sortedByDescending { it.updated }.mapNotNull { e ->
+            e.takeIf { it.kind == "episode" }?.seriesId
+        }
+        (fromHistory + store.favs(pid).filter { it.kind == "series" }.map { it.id }).distinct().take(40)
     }
     if (!ui.seriesSeeAll) {
         val hasMyList = store.favs(pid).any { it.kind == "series" }
-        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedSeries, hasMyList) {
-            BrowseRows.build(
+        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedSeries, hasMyList, kidsAge, againIds.isNotEmpty()) {
+            if (kidsAge != null) BrowseRows.buildKids(UiState.RECENT, UiState.AGAIN, againIds.isNotEmpty(), kidsAge.coerceAtLeast(0), lists.cats)
+            else BrowseRows.build(
                 UiState.RECENT, UiState.TOP, UiState.FAV, hasMyList,
                 featured.map { it to Langs.label(it) }, hasDubbed = true,
                 availableKinds.map { it to ContentKinds.label(it) },
@@ -295,7 +330,8 @@ fun SeriesTab() {
         val queries = rowSpecs.map { r ->
             titleQuery(
                 r.cat, "series", "series", if (r.cat == UiState.FAV) store.favs(pid) else null,
-                restrict, catalog.adultCats, s.hiddenCats, langOrder, r.lang, r.kind, r.dubbed, kidsAge, lists::ids,
+                restrict, catalog.adultCats, s.hiddenCats, langOrder, r.lang, r.kind, r.dubbed,
+                kidsAge?.let { a -> r.ageTo?.let { minOf(it, a) } ?: a }, lists::ids, againIds, r.ageFrom,
             )
         }
         val heads = rememberRowHeads("series", rowSpecs, queries, titleGeneration(catalog), catalog.seriesSource)
@@ -314,8 +350,21 @@ fun SeriesTab() {
             hero = rowHero ?: firstRowHero,
             listState = ui.seriesRows,
             onBrowse = { browseOpen = true },
-            onSeeAll = { r -> openList(r.cat, r.label, r.lang, r.kind, r.dubbed) },
+            onSeeAll = { r ->
+                openList(r.cat, r.label, r.lang, r.kind, r.dubbed)
+                ui.seriesAgeBand = r.ageFrom?.let { it to (r.ageTo ?: KidsAge.MAX_KID_AGE) }
+            },
             itemId = { it.id },
+            top = if (kidsAge == null) null else {
+                {
+                    // Round icons of what the child watches, so a child who can't read yet can pick by picture.
+                    val picks = remember(heads) {
+                        heads.orEmpty().filter { (r, _) -> r.id == "again" || r.id.startsWith("age:") }
+                            .flatMap { it.second }.distinctBy { it.id }.take(14)
+                    }
+                    CharacterRow(picks, { it.name }, { it.cover }, { "chs:${it.id}" }) { sr -> nav.push(Route.SeriesDetail(sr)) }
+                }
+            },
         ) { sr, row ->
             val rt = posterScore("s", sr.id)
             val tp = remember(sr.name, sr.year) { TitleParts.parse(sr.name, sr.year) }
@@ -344,14 +393,15 @@ fun SeriesTab() {
 
     val mixedView = ui.seriesCat == UiState.RECENT || ui.seriesCat == UiState.TOP || ui.seriesCat == UiState.ALL
     val activeLang = ui.seriesLangFilter?.takeIf { mixedView }
-    val activeKind = ui.seriesKindFilter?.takeIf { it in availableKinds }
+    // A row's genre (including Music on kids profiles) carries into its "See all".
+    val activeKind = ui.seriesKindFilter
     val list = rememberTitleList(
         "Series",
         titleQuery(
             ui.seriesCat, "series", "series",
             if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter, kidsAge,
-            lists::ids,
+            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
+            kidsAge?.let { a -> ui.seriesAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.seriesAgeBand?.first,
         ),
         titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
     )
@@ -441,11 +491,15 @@ private fun titleQuery(
     dubbedOnly: Boolean = false,
     kidsAge: Int? = null,
     listIds: (String) -> List<Int>? = { null },
+    /** Kids profiles: "Watch again" titles, and an age group's lower end (its upper end is in [kidsAge]). */
+    againIds: List<Int> = emptyList(),
+    ageFrom: Int? = null,
 ): TitleQuery {
     val selection = when {
         cat == UiState.RECENT -> TitleSelection.Recent
         cat == UiState.TOP -> TitleSelection.Top
         cat == UiState.FAV -> TitleSelection.Favourites(favs.orEmpty().filter { it.kind == favKind }.map { it.id })
+        cat == UiState.AGAIN -> TitleSelection.Favourites(againIds)
         cat == UiState.ALL -> TitleSelection.All
         cat.startsWith(LANG) -> TitleSelection.Language(cat.removePrefix(LANG))
         cat.startsWith(CuratedLists.PREFIX) -> TitleSelection.Ids(cat, listIds(cat).orEmpty())
@@ -463,6 +517,7 @@ private fun titleQuery(
         kindFilter = kindFilter,
         dubbedOnly = dubbedOnly,
         kidsAge = kidsAge,
+        ageFrom = if (kidsAge != null) ageFrom else null,
     )
 }
 
@@ -817,6 +872,8 @@ private fun <T> BrowseRowsPage(
     onBrowse: () -> Unit,
     onSeeAll: (BrowseRow) -> Unit,
     itemId: (T) -> Int,
+    /** Kids profiles: round character icons above the rows. */
+    top: (@Composable () -> Unit)? = null,
     card: @Composable (T, BrowseRow) -> Unit,
 ) {
     val tv = rememberIsTv()
@@ -829,6 +886,7 @@ private fun <T> BrowseRowsPage(
                 state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
             ) {
+                if (top != null) item(key = "characters") { top() }
                 item(key = "browse") {
                     Row(Modifier.padding(start = 48.dp, bottom = 14.dp)) {
                         Chip("Browse all categories ▾", false, "sp:browse") { onBrowse() }
@@ -859,6 +917,46 @@ private fun SeeAllCard(row: BrowseRow, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text("See all ›", color = if (f) Palette.accent else Palette.text, fontSize = Type.bodyLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Round character icons (Watch again and the child's age rows) at the top of a kids profile's page. */
+@Composable
+private fun <T> CharacterRow(
+    items: List<T>,
+    name: (T) -> String,
+    image: (T) -> String?,
+    key: (T) -> String,
+    onClick: (T) -> Unit,
+) {
+    if (items.isEmpty()) return
+    LazyRow(
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        items(items, key = key) { t ->
+            Column(Modifier.width(108.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Focusable(
+                    { onClick(t) }, Modifier.size(96.dp), key = key(t),
+                    shape = androidx.compose.foundation.shape.CircleShape, scaleOnFocus = 1.08f,
+                ) { _ ->
+                    Box(Modifier.fillMaxSize().background(Palette.surface2), contentAlignment = Alignment.Center) {
+                        Text(initials(name(t)), color = Palette.dim, fontSize = Type.title, fontWeight = FontWeight.Bold)
+                        image(t)?.takeIf { it.isNotBlank() }?.let {
+                            coil.compose.AsyncImage(
+                                it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    TitleParts.parse(name(t)).title.clip(28), Modifier.padding(top = 6.dp),
+                    color = Palette.text, fontSize = Type.label, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
