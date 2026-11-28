@@ -93,7 +93,7 @@ fun TraktDialog(onDismiss: () -> Unit) {
                 ListRow("Send what I watch to Trakt", { app.store.settings = s.copy(traktScrobble = !s.traktScrobble) }, key = "trakt:scrobble", trailing = if (s.traktScrobble) "On" else "Off")
                 ListRow("My list also changes the Trakt watchlist", { app.store.settings = s.copy(traktWatchlist = !s.traktWatchlist) }, key = "trakt:wl", trailing = if (s.traktWatchlist) "On" else "Off")
                 if (app.sync.enabled) {
-                    ListRow("Sync now", { t.refresh(); app.sync.runNow() }, key = "trakt:sync", trailing = "Gets sign-ins from your other screens")
+                    ListRow("Sync now", { t.refresh(); app.lists.reload(); app.sync.runNow() }, key = "trakt:sync", trailing = "Gets sign-ins from your other screens")
                 }
                 ListRow("Change the Trakt app", { typing = 1 }, key = "trakt:change", trailing = "Signs every profile out")
             }

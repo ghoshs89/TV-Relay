@@ -183,6 +183,12 @@ class Trakt(http: OkHttpClient, private val base: String = API) {
         return if (code == 200) parseItems(j, tv) else null
     }
 
+    /** What the profile watched most recently (films, and the shows of episodes), newest first. */
+    suspend fun history(clientId: String, token: String, limit: Int = 40): List<Item>? {
+        val (code, j) = call(req("/sync/history?limit=$limit&extended=full", clientId, token).get().build())
+        return if (code == 200) parseHistory(j) else null
+    }
+
     /** Trending on Trakt; needs only the app ID. */
     suspend fun trending(clientId: String, tv: Boolean): List<Item>? {
         val (code, j) = call(req("/${if (tv) "shows" else "movies"}/trending?extended=full&limit=40", clientId).get().build())
@@ -248,6 +254,15 @@ class Trakt(http: OkHttpClient, private val base: String = API) {
                 else -> null
             }
         }
+
+        /** History entries: a film, or an episode with its show; each film or show once, newest first. */
+        fun parseHistory(j: JsonElement?): List<Item> = j.arr().orEmpty().mapNotNull { e ->
+            when (e.at("type").str()) {
+                "movie" -> parseMedia(e.at("movie"), false)
+                "episode" -> parseMedia(e.at("show"), true)
+                else -> null
+            }
+        }.distinctBy { Triple(it.tv, it.tmdbId ?: it.traktId, it.title) }
 
         fun parseLists(j: JsonElement?): List<UserList> = j.arr().orEmpty().mapNotNull { e ->
             val id = e.at("ids").at("trakt").str() ?: e.at("ids").at("slug").str() ?: return@mapNotNull null

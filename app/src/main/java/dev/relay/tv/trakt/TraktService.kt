@@ -94,6 +94,8 @@ class TraktService(private val app: RelayApp) {
 
     private fun clearCaches(pid: String) {
         memory.keys.filter { it.startsWith("$pid|") }.forEach { memory.remove(it) }
+        // Another Trakt account may sign in on this profile: nothing read for the last one is kept.
+        app.appScope.launch(Dispatchers.IO) { disk.clear() }
     }
 
     /**
@@ -228,17 +230,21 @@ class TraktService(private val app: RelayApp) {
     }
 
     /** TMDB ids ("m:123", "s:456") of what the profile watched on Trakt, kept 30 minutes. */
-    suspend fun watched(pid: String): Set<String> = cached("$pid|watched", 30 * 60_000L) {
+    /** Everything the profile has watched on Trakt (films, and series with an episode watched), at most 1,500. */
+    suspend fun watched(pid: String): List<Trakt.Item> = cached("$pid|watched", 30 * 60_000L) {
         val t = token(pid) ?: return@cached null
-        val m = client.watched(s.traktClientId, t, false) ?: return@cached null
-        val sh = client.watched(s.traktClientId, t, true) ?: return@cached null
-        (m.mapNotNull { it.tmdbId?.let { id -> "m:$id" } } + sh.mapNotNull { it.tmdbId?.let { id -> "s:$id" } }).toSet()
-    } ?: emptySet()
+        itemsOnDisk("watched:$pid") {
+            val m = client.watched(s.traktClientId, t, false) ?: return@itemsOnDisk null
+            val sh = client.watched(s.traktClientId, t, true) ?: return@itemsOnDisk null
+            (m.take(1_000) + sh.take(500))
+        }
+    } ?: emptyList()
 
     /** The most recently watched films and shows on Trakt, as items, for seeding recommendations. */
+    /** What the profile watched most recently on Trakt, on any screen or app, newest first. */
     suspend fun recentlyWatched(pid: String): List<Trakt.Item> = cached("$pid|recent", 30 * 60_000L) {
         val t = token(pid) ?: return@cached null
-        ((client.watched(s.traktClientId, t, false) ?: emptyList()).take(10) + (client.watched(s.traktClientId, t, true) ?: emptyList()).take(10))
+        client.history(s.traktClientId, t)
     } ?: emptyList()
 
     suspend fun watchlist(pid: String): List<Trakt.Item> = cached("$pid|watchlist", 30 * 60_000L) {

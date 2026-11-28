@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Category
 import dev.relay.tv.data.ContentKinds
+import dev.relay.tv.data.CuratedLists
 import dev.relay.tv.data.Langs
 import dev.relay.tv.data.ProviderNames
 import dev.relay.tv.data.TitleParts
@@ -66,8 +68,9 @@ fun MoviesTab() {
     val rank = app.session.langRank(s)
     val featured = app.session.langFeatured(s)
     val langOrder = app.session.langOrder(s)
-    val cats = remember(catalog.vodCats, restrict, kidsAge, version, catalog.langVersion) {
-        arrangeCats(catalog.vodCats, "vod", s.pinnedVod, s.hiddenCats, restrict, featured, kidsAge) { rank.rank(catalog.vodCatLang(it)) }
+    val lists = rememberLists(tv = false)
+    val cats = remember(catalog.vodCats, restrict, kidsAge, version, catalog.langVersion, lists) {
+        arrangeCats(catalog.vodCats, "vod", s.pinnedVod, s.hiddenCats, restrict, featured, kidsAge, lists.cats) { rank.rank(catalog.vodCatLang(it)) }
     }
     val availableKinds = remember(catalog.vodCats, catalog.moviesByAdded, restrict, s.hiddenCats, catalog.libraryVersion, catalog.langVersion) {
         val visible = catalog.vodCats.filter { !(restrict && it.adult) && "vod:${it.id}" !in s.hiddenCats }
@@ -87,6 +90,7 @@ fun MoviesTab() {
             ui.movieCat, "movie", "vod",
             if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter, kidsAge,
+            lists::ids,
         ),
         titleGeneration(catalog), ui.movieLists, catalog.movieSource,
     )
@@ -114,7 +118,7 @@ fun MoviesTab() {
         cats = cats,
         selected = ui.movieCat,
         onSelect = { ui.movieCat = it },
-        counts = { id -> catalog.moviesByCat[id]?.size },
+        counts = { id -> lists.ids(id)?.size ?: catalog.moviesByCat[id]?.size },
         gridState = ui.movieGrid,
         items = list.items,
         itemKey = { it.id },
@@ -123,6 +127,7 @@ fun MoviesTab() {
             catalog.loading && catalog.movies.isEmpty() -> "Loading movies…"
             activeLang != null || activeKind != null || ui.movieDubbedFilter -> "No movies match these filters."
             ui.movieCat == UiState.FAV -> "Movies you add to My list show up here."
+            ui.movieCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
             else -> "Nothing here."
         },
         pinnedIds = remember(s.pinnedVod) { s.pinnedVod.toSet() },
@@ -166,8 +171,9 @@ fun SeriesTab() {
     val rank = app.session.langRank(s)
     val featured = app.session.langFeatured(s)
     val langOrder = app.session.langOrder(s)
-    val cats = remember(catalog.seriesCats, restrict, kidsAge, version, catalog.langVersion) {
-        arrangeCats(catalog.seriesCats, "series", s.pinnedSeries, s.hiddenCats, restrict, featured, kidsAge) { rank.rank(catalog.seriesCatLang(it)) }
+    val lists = rememberLists(tv = true)
+    val cats = remember(catalog.seriesCats, restrict, kidsAge, version, catalog.langVersion, lists) {
+        arrangeCats(catalog.seriesCats, "series", s.pinnedSeries, s.hiddenCats, restrict, featured, kidsAge, lists.cats) { rank.rank(catalog.seriesCatLang(it)) }
     }
     val availableKinds = remember(catalog.seriesCats, catalog.seriesByAdded, restrict, s.hiddenCats, catalog.libraryVersion, catalog.langVersion) {
         val visible = catalog.seriesCats.filter { !(restrict && it.adult) && "series:${it.id}" !in s.hiddenCats }
@@ -187,6 +193,7 @@ fun SeriesTab() {
             ui.seriesCat, "series", "series",
             if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter, kidsAge,
+            lists::ids,
         ),
         titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
     )
@@ -213,7 +220,7 @@ fun SeriesTab() {
         cats = cats,
         selected = ui.seriesCat,
         onSelect = { ui.seriesCat = it },
-        counts = { id -> catalog.seriesByCat[id]?.size },
+        counts = { id -> lists.ids(id)?.size ?: catalog.seriesByCat[id]?.size },
         gridState = ui.seriesGrid,
         items = list.items,
         itemKey = { it.id },
@@ -222,6 +229,7 @@ fun SeriesTab() {
             catalog.loading && catalog.series.isEmpty() -> "Loading series…"
             activeLang != null || activeKind != null || ui.seriesDubbedFilter -> "No series match these filters."
             ui.seriesCat == UiState.FAV -> "Series you add to My list show up here."
+            ui.seriesCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
             else -> "Nothing here."
         },
         pinnedIds = remember(s.pinnedSeries) { s.pinnedSeries.toSet() },
@@ -272,6 +280,7 @@ private fun titleQuery(
     kindFilter: String? = null,
     dubbedOnly: Boolean = false,
     kidsAge: Int? = null,
+    listIds: (String) -> List<Int>? = { null },
 ): TitleQuery {
     val selection = when {
         cat == UiState.RECENT -> TitleSelection.Recent
@@ -279,14 +288,16 @@ private fun titleQuery(
         cat == UiState.FAV -> TitleSelection.Favourites(favs.orEmpty().filter { it.kind == favKind }.map { it.id })
         cat == UiState.ALL -> TitleSelection.All
         cat.startsWith(LANG) -> TitleSelection.Language(cat.removePrefix(LANG))
+        cat.startsWith(CuratedLists.PREFIX) -> TitleSelection.Ids(cat, listIds(cat).orEmpty())
         else -> TitleSelection.Category(cat)
     }
     val prefix = "$hiddenKind:"
     val mixed = selection == TitleSelection.Recent || selection == TitleSelection.Top || selection == TitleSelection.All
+    val hides = mixed || selection is TitleSelection.Ids
     return TitleQuery(
         selection = selection,
         blockedCats = if (restrict) adultCats else emptySet(),
-        hiddenCats = if (mixed) hiddenCats.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() else emptySet(),
+        hiddenCats = if (hides) hiddenCats.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() else emptySet(),
         langOrder = if (mixed) langOrder else emptyList(),
         langFilter = langFilter,
         kindFilter = kindFilter,
@@ -307,6 +318,7 @@ private fun arrangeCats(
     restrict: Boolean,
     featured: List<String>,
     kidsAge: Int? = null,
+    lists: List<Category> = emptyList(),
     rank: (String) -> Int,
 ): List<Category> {
     val visible = cats.filter { !(restrict && it.adult) && "$type:${it.id}" !in hidden && kidsCategoryOk(it.name, kidsAge) }
@@ -314,7 +326,7 @@ private fun arrangeCats(
     val top = pinned.mapNotNull { byId[it] }
     val topIds = top.map { it.id }.toSet()
     val rest = visible.filter { it.id !in topIds }.sortedBy { rank(it.id) }
-    return specials() + featured.map { Category("$LANG$it", Langs.label(it)) } +
+    return specials() + featured.map { Category("$LANG$it", Langs.label(it)) } + lists +
         top.map { it.copy(name = ProviderNames.clean(it.name)) } + rest
 }
 
@@ -327,6 +339,32 @@ private fun kidsCategoryOk(name: String, kidsAge: Int?): Boolean {
     if (age < 0) return false
     val c = dev.relay.tv.data.KidsAge.categoryCues(name)
     return !c.blocked && (age >= 13 || c.forChildren)
+}
+
+/** The lists for one kind (films or series): their picker entries, and their titles by category id. */
+@androidx.compose.runtime.Immutable
+private class ListCats(val cats: List<Category>, private val byId: Map<String, List<Int>>) {
+    fun ids(catId: String): List<Int>? = byId[catId]
+}
+
+/**
+ * Lists from Trakt, MDBList and TMDB that hold films ([tv] false) or series the profile may see, worked out
+ * in the background (see [dev.relay.tv.lists.CuratedListsService]).
+ */
+@Composable
+private fun rememberLists(tv: Boolean): ListCats {
+    val app = RelayApp.instance
+    val service = app.lists
+    val stamp = service.stamp()
+    LaunchedEffect(stamp) { service.refresh(stamp) }
+    val state = service.state
+    return remember(state, tv) {
+        val pairs = state.lists.mapNotNull { l ->
+            val ids = if (tv) l.seriesIds else l.movieIds
+            if (ids.isEmpty()) null else Category(CuratedLists.PREFIX + l.key, l.name) to ids
+        }
+        ListCats(pairs.map { it.first }, pairs.associate { it.first.id to it.second })
+    }
 }
 
 private fun specials() = listOf(
@@ -481,6 +519,7 @@ private fun <T> Browser(
                             c.id == UiState.FAV -> Icons.Filled.Star
                             c.id in pinnedIds -> Icons.Filled.Place
                             c.id.startsWith(LANG) -> RelayIcons.Language
+                            c.id.startsWith(CuratedLists.PREFIX) -> Icons.AutoMirrored.Filled.List
                             c.id == selected -> Icons.Filled.ArrowDropDown
                             else -> null
                         },

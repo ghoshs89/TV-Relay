@@ -15,11 +15,13 @@ object HomeLayout {
     const val RECOMMENDED = "recommended"
     const val BECAUSE_1 = "because1"
     const val BECAUSE_2 = "because2"
+    /** The profile's Trakt watchlist, as far as the provider has it; shown only when signed in to Trakt. */
+    const val TRAKT_WATCHLIST = "traktWatchlist"
 
     /** The Watch next rows, added after Continue watching. */
     val WATCH_NEXT = listOf(UP_NEXT, RECOMMENDED, BECAUSE_1, BECAUSE_2)
 
-    private val TAIL = listOf(MY_LIST, NEW_MOVIES, NEW_SERIES, TOP_MOVIES, TOP_SERIES)
+    private val TAIL = listOf(MY_LIST, TRAKT_WATCHLIST, NEW_MOVIES, NEW_SERIES, TOP_MOVIES, TOP_SERIES)
 
     /** Continue watching and your channels, then "New in" rows for featured languages, then the rest. */
     fun defaults(featured: List<String>): List<String> =
@@ -48,6 +50,16 @@ object HomeLayout {
         return saved.take(at) + missing + saved.drop(at)
     }
 
+    /**
+     * A layout chosen before the Trakt watchlist row existed, with it added once: after My list (or at the
+     * end). A layout that already has it is left alone.
+     */
+    fun withTraktWatchlist(saved: List<String>): List<String> {
+        if (TRAKT_WATCHLIST in saved) return saved
+        val at = saved.indexOf(MY_LIST).let { if (it < 0) saved.size else it + 1 }
+        return saved.take(at) + TRAKT_WATCHLIST + saved.drop(at)
+    }
+
     const val KIDS_AGE_PREFIX = "kidsAge:"
     val KIDS_BANDS = listOf("${KIDS_AGE_PREFIX}0-6", "${KIDS_AGE_PREFIX}7-9", "${KIDS_AGE_PREFIX}10-12")
 
@@ -56,6 +68,7 @@ object HomeLayout {
         RECOMMENDED -> "Recommended for you"
         BECAUSE_1 -> "Because you watched (1)"
         BECAUSE_2 -> "Because you watched (2)"
+        TRAKT_WATCHLIST -> "From your Trakt watchlist"
         CONTINUE -> "Continue watching"
         FAV_CHANNELS -> "Favourite channels"
         RECENT_CHANNELS -> "Recently watched channels"

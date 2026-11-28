@@ -211,6 +211,38 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
             }
         }
 
+    /**
+     * The viewer's MDBList lists ([external]: lists imported from elsewhere). Each request counts against
+     * the daily budget; null when the budget is used or the request failed.
+     */
+    suspend fun userLists(apiKey: String, external: Boolean): List<CuratedLists.MdbListInfo>? = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || !cache.spend()) return@withContext null
+        try {
+            val (code, root) = get("$base/${if (external) "external/" else ""}lists/user?apikey=$apiKey")
+            if (code == 429) cache.pauseToday()
+            if (code !in 200..299) null else CuratedLists.parseMdbLists(root, external)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Up to [limit] titles of one MDBList list; counts against the daily budget. */
+    suspend fun listItems(apiKey: String, list: CuratedLists.MdbListInfo, limit: Int = 200): List<ListEntry>? = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || !cache.spend()) return@withContext null
+        try {
+            val path = if (list.external) "external/lists" else "lists"
+            val (code, root) = get("$base/$path/${list.id}/items?limit=$limit&apikey=$apiKey")
+            if (code == 429) cache.pauseToday()
+            if (code !in 200..299) null else CuratedLists.parseMdbItems(root)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Checks a key with one known title; tells a refused key from a service that could not be reached. */
     suspend fun check(apiKey: String): KeyCheck = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext KeyCheck.Rejected

@@ -8,6 +8,8 @@ sealed interface TitleSelection {
     data class Favourites(val ids: List<Int>) : TitleSelection
     data class Language(val key: String) : TitleSelection
     data class Category(val id: String) : TitleSelection
+    /** A list from Trakt, MDBList or TMDB ([CuratedLists]): the provider's titles on it, in the list's order. */
+    data class Ids(val listKey: String, val ids: List<Int>) : TitleSelection
 }
 
 /**
@@ -62,6 +64,7 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
         is TitleSelection.Favourites -> s.ids.mapNotNull { src.byId(it) }
         is TitleSelection.Language -> src.byAdded.filterChecked(check) { src.lang(src.id(it)) == s.key }
         is TitleSelection.Category -> src.inCategory(s.id)
+        is TitleSelection.Ids -> s.ids.mapNotNull { src.byId(it) }
     }
     var allowed = if (q.blockedCats.isEmpty()) base else base.filterChecked(check) { src.category(it) !in q.blockedCats }
     q.kidsAge?.let { age -> allowed = allowed.filterChecked(check) { t -> src.minAge(t)?.let { it <= age } == true } }
@@ -72,6 +75,8 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
         }
     }
     if (q.dubbedOnly) allowed = allowed.filterChecked(check) { src.isDubbed(it) }
+    // Lists keep their own order but leave out categories hidden in settings, like the mixed lists.
+    if (q.selection is TitleSelection.Ids && q.hiddenCats.isNotEmpty()) allowed = allowed.filterChecked(check) { src.category(it) !in q.hiddenCats }
     val mixed = q.selection == TitleSelection.Recent || q.selection == TitleSelection.Top || q.selection == TitleSelection.All
     val ranked = if (!mixed) {
         allowed

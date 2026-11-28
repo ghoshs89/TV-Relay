@@ -52,6 +52,7 @@ class RelayApp : Application(), ImageLoaderFactory {
 
     /** Watch next: Up next and recommendations for the profile on screen. */
     val suggestions by lazy { dev.relay.tv.ui.Suggestions(this) }
+    val lists by lazy { dev.relay.tv.lists.CuratedListsService(this) }
 
     /** Outlives any screen; used for work that must not be cancelled by navigation. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -76,6 +77,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         store = Store(this)
         registerActivityLifecycleCallbacks(dev.relay.tv.data.FlushOnStop(store))
         store.addWatchNextRows()
+        store.addTraktRows()
         // My list changes are mirrored to the profile's Trakt watchlist (when signed in and switched on).
         store.onFavToggled = { pid, item, added -> trakt.mirrorMyList(pid, item.kind, item.id, added) }
         AppLog.secrets = {

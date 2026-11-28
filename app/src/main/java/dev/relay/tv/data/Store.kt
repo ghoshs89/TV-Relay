@@ -172,6 +172,15 @@ class Store(ctx: Context) {
         prefs.edit().putBoolean(WATCH_NEXT_ROWS, true).apply()
     }
 
+    /** Once per screen: profiles with their own Home layout get the Trakt watchlist row ([HomeLayout.withTraktWatchlist]). */
+    fun addTraktRows() {
+        if (prefs.getBoolean(TRAKT_ROWS, false)) return
+        val ps = profiles
+        val next = ps.map { p -> p.homeRows?.let { p.copy(homeRows = HomeLayout.withTraktWatchlist(it)) } ?: p }
+        if (next != ps) profiles = next
+        prefs.edit().putBoolean(TRAKT_ROWS, true).apply()
+    }
+
     // ---------- Trakt sign-ins (one per profile; synced, never backed up) ----------
 
     fun traktLink(pid: String): TraktLink? = read<TraktLink?>("trakt_$pid", null)
@@ -378,6 +387,7 @@ class Store(ctx: Context) {
     companion object {
         const val PARENT_PIN = "parent_pin"
         private const val WATCH_NEXT_ROWS = "home_rows_watch_next"
+        private const val TRAKT_ROWS = "home_rows_trakt"
         private val CORRUPT = Any()
 
         /** Writes wait this long so quick repeats of one key are saved once. */

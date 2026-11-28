@@ -205,6 +205,26 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     }
 
     /**
+     * One page of a TMDB list ([path] such as "trending/movie/week", "tv/top_rated" or "discover/movie"),
+     * for Movies and Series lists. Not cached here (the lists keep their own copy); null on any failure.
+     */
+    suspend fun browse(key: String, path: String, tv: Boolean, params: Map<String, String> = emptyMap(), page: Int = 1): List<Rec>? =
+        withContext(Dispatchers.IO) {
+            if (key.isBlank()) return@withContext null
+            try {
+                val url = "https://api.themoviedb.org/3/$path".toHttpUrl().newBuilder()
+                    .apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }
+                    .addQueryParameter("page", page.toString())
+                    .build()
+                parseRecs(get(url, key), tv)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    /**
      * Bio and combined filmography (movies + series, acting roles first) for a cast member, cached for 7 days.
      * Uses [personId] directly when available, or resolves via TMDB person search by [name].
      */
