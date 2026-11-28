@@ -92,6 +92,46 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
     return uniqueById(ranked, src)
 }
 
+/**
+ * The first [limit] titles of a list, for a browse row: the same rules as [buildTitleList], but it stops as
+ * soon as it has enough (looking at no more than [scanCap] titles), so a row over a library of 166,000
+ * films costs little. Mixed lists put your languages first among the titles it found.
+ */
+fun <T> buildTitleHead(src: TitleSource<T>, q: TitleQuery, limit: Int = 30, scanCap: Int = 20_000, check: () -> Unit = {}): List<T> {
+    val mixed = q.selection == TitleSelection.Recent || q.selection == TitleSelection.Top || q.selection == TitleSelection.All
+    val base: Sequence<T> = when (val s = q.selection) {
+        TitleSelection.Recent -> src.byAdded.asSequence()
+        TitleSelection.Top -> src.byRating.asSequence()
+        TitleSelection.All -> src.byName.asSequence()
+        is TitleSelection.Favourites -> s.ids.asSequence().mapNotNull { src.byId(it) }
+        is TitleSelection.Language -> src.byAdded.asSequence().filter { src.lang(src.id(it)) == s.key }
+        is TitleSelection.Category -> src.inCategory(s.id).asSequence()
+        is TitleSelection.Ids -> s.ids.asSequence().mapNotNull { src.byId(it) }
+    }
+    val hideCats = (mixed || q.selection is TitleSelection.Ids) && q.hiddenCats.isNotEmpty()
+    // Mixed lists gather a few more than needed, so your languages can come first among them.
+    val want = if (mixed && q.langFilter == null && q.langOrder.isNotEmpty()) limit * 3 else limit
+    val seen = HashSet<Int>()
+    val found = ArrayList<T>(want)
+    var scanned = 0
+    for (t in base) {
+        if (++scanned > scanCap || found.size >= want) break
+        if (scanned % 512 == 0) check()
+        val cat = src.category(t)
+        if (cat in q.blockedCats) continue
+        if (hideCats && cat in q.hiddenCats) continue
+        if (q.kidsAge != null && src.minAge(t)?.let { it <= q.kidsAge } != true) continue
+        if (q.langFilter != null && src.lang(src.id(t)) != q.langFilter) continue
+        if (q.kindFilter != null && src.kind(t) != q.kindFilter && !ContentKinds.matchesApiGenres(src.apiGenres(t), q.kindFilter)) continue
+        if (q.dubbedOnly && !src.isDubbed(t)) continue
+        if (!seen.add(src.id(t))) continue
+        found += t
+    }
+    if (want == limit) return found
+    val rank = LangRank(q.langOrder)
+    return rankSorted(found, q.langOrder.size + 1) { rank.rank(src.lang(src.id(it))) }.take(limit)
+}
+
 private fun <T> uniqueById(list: List<T>, src: TitleSource<T>): List<T> {
     val seen = HashSet<Int>(list.size * 2)
     var clean = true

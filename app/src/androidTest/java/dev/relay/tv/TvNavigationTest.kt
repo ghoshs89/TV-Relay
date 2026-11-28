@@ -10,7 +10,10 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.relay.tv.data.Account
+import dev.relay.tv.data.PlayItem
+import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
+import dev.relay.tv.player.PlayerActivity
 import dev.relay.tv.ui.FocusProbe
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
@@ -31,7 +34,7 @@ class TvNavigationTest {
     private val app get() = RelayApp.instance
     private val profile = Profile("tv-nav", "Demo")
 
-    @Test fun sidebarAndChipsLeadIntoEveryBrowseScreen() {
+    private fun signIn() {
         val mode = app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
         assumeTrue("TV emulator only", mode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION)
         val signIn = Account("Demo library", listOf("http://10.0.2.2:8099"), "bench", "bench")
@@ -47,6 +50,10 @@ class TvNavigationTest {
             app.ui = UiState()
         }
         runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+    }
+
+    @Test fun sidebarAndChipsLeadIntoEveryBrowseScreen() {
+        signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             // Home first, so the tab switch below isn't undone by start-up.
             if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
@@ -94,6 +101,12 @@ class TvNavigationTest {
             }
         }
         if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
+        if (listPrefix == "ch:") {
+            // The star at the end of a channel row: Right from the row, and Left back.
+            device.pressDPadRight(); Thread.sleep(400); step(name, "Right to the star")
+            if (FocusProbe.lastKey?.startsWith("chfav:") != true) throw AssertionError("$name: Right from a row must reach its star (focus: ${FocusProbe.lastKey})")
+            device.pressDPadLeft(); Thread.sleep(400)
+        }
         // And Up from the list goes back to the chips, not into the sidebar.
         device.pressDPadUp()
         Thread.sleep(400)
@@ -101,6 +114,62 @@ class TvNavigationTest {
         val back = FocusProbe.lastKey
         if (back == null || back == FocusProbe.NO_KEY || back.startsWith(listPrefix) && name != "Live TV") {
             throw AssertionError("$name: Up from the list must go back towards the chips (focus: $back)")
+        }
+        if (listPrefix != "ch:") {
+            device.pressDPadDown()
+            Thread.sleep(400)
+            seeAll(name, listPrefix)
+        }
+    }
+
+    /** Along the first row to its "See all", which opens the grid; Back returns to the rows. */
+    private fun seeAll(name: String, listPrefix: String) {
+        var at = false
+        repeat(40) {
+            if (!at) {
+                device.pressDPadRight()
+                Thread.sleep(200)
+                at = FocusProbe.lastKey?.startsWith("seeall:") == true
+            }
+        }
+        step(name, "Right along the row")
+        if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
+        device.pressDPadCenter()
+        if (device.wait(Until.findObject(By.textContains("Back")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
+        Thread.sleep(800)
+        device.pressBack()
+        if (device.wait(Until.findObject(By.textContains("Browse all categories")), 10_000) == null) {
+            throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
+        }
+    }
+
+    @Test fun liveControlsReachChannelsAndFavourite() {
+        signIn()
+        val ch = app.catalog.channels.first()
+        instrumentation.runOnMainSync {
+            app.store.setFavs(profile.id, emptyList())
+            app.pendingPlay = PlayRequest(
+                profile.id, listOf(PlayItem("live:${ch.id}", "live", ch.name, streamId = ch.id.toString(), ext = "ts")), 0, live = true,
+            )
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use {
+            Thread.sleep(6_000)
+            device.pressDPadRight() // the controls
+            Thread.sleep(1_000)
+            device.pressDPadUp()
+            Thread.sleep(600)
+            val focused = device.findObject(By.focused(true))?.let { o -> runCatching { o.text }.getOrNull() }
+            android.util.Log.i("RelayTest", "Player: after Up, focus '$focused'")
+            if (focused?.contains("Channels") != true) throw AssertionError("Player: Up from the controls must reach Channels (focus: '$focused')")
+            device.pressDPadLeft()
+            Thread.sleep(400)
+            val fav = device.findObject(By.focused(true))?.let { o -> runCatching { o.text }.getOrNull() }
+            if (fav?.contains("Favourite") != true) throw AssertionError("Player: Left from Channels must reach Favourite (focus: '$fav')")
+            device.pressDPadCenter()
+            Thread.sleep(800)
+            var isFav = false
+            instrumentation.runOnMainSync { isFav = app.store.isFav(profile.id, "live", ch.id) }
+            if (!isFav) throw AssertionError("Player: Favourite must add the channel")
         }
     }
 

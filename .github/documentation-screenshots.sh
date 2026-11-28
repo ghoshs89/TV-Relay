@@ -46,7 +46,7 @@ nav_ok=1
 if [ "$layout" = tv ]; then
   adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest \
     dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/navigation.log"
-  grep -qF 'OK (1 test)' "$fixture/navigation.log" || nav_ok=0
+  grep -qE '^OK \([0-9]+ tests?\)' "$fixture/navigation.log" || nav_ok=0
 fi
 
 if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then

@@ -1,0 +1,74 @@
+package dev.relay.tv.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrowseRowsTest {
+    private fun m(id: Int, cat: String, added: Long, lang: String = "en", kind: String? = null) = Triple(Movie(id, "T$id", null, cat, 7.0, "mp4", added, null, null), lang, kind)
+
+    private val data = listOf(
+        m(1, "c1", 100, "hi"), m(2, "c1", 90), m(3, "adult", 80), m(4, "hid", 70), m(5, "c2", 60, "hi", "action"),
+        m(6, "c2", 50, kind = "action"), m(7, "c1", 40, "bn"), m(8, "c1", 30), m(1, "c1", 20, "hi"),
+    )
+    private val movies = data.map { it.first }
+    private val src = object : TitleSource<Movie> {
+        override val byAdded = movies.sortedByDescending { it.added }
+        override val byRating = movies
+        override val byName = movies.sortedBy { it.name }
+        override fun inCategory(cat: String) = movies.filter { it.categoryId == cat }
+        override fun byId(id: Int) = movies.firstOrNull { it.id == id }
+        override fun lang(id: Int) = data.first { it.first.id == id }.second
+        override fun kind(t: Movie) = data.first { it.first === t }.third
+        override fun minAge(t: Movie) = if (t.id == 2) 0 else 12
+        override fun id(t: Movie) = t.id
+        override fun category(t: Movie) = t.categoryId
+    }
+
+    private fun q(sel: TitleSelection, lang: String? = null, kind: String? = null, kids: Int? = null, order: List<String> = emptyList()) =
+        TitleQuery(sel, blockedCats = setOf("adult"), hiddenCats = setOf("hid"), langOrder = order, langFilter = lang, kindFilter = kind, kidsAge = kids)
+
+    @Test
+    fun aRowHeadFollowsTheListsRulesAndStopsEarly() {
+        // Same titles, same order as the full list for a plain row.
+        val full = buildTitleList(src, q(TitleSelection.Recent)).map { it.id }
+        assertEquals(full.take(3), buildTitleHead(src, q(TitleSelection.Recent), limit = 3).map { it.id })
+        // Adult and hidden categories are left out; each title once.
+        val head = buildTitleHead(src, q(TitleSelection.Recent), limit = 30).map { it.id }
+        assertTrue(3 !in head && 4 !in head)
+        assertEquals(head.distinct(), head)
+        // Language, genre and kids age.
+        assertEquals(listOf(1, 5), buildTitleHead(src, q(TitleSelection.Recent, lang = "hi")).map { it.id })
+        assertEquals(listOf(5, 6), buildTitleHead(src, q(TitleSelection.Recent, kind = "action")).map { it.id })
+        assertEquals(listOf(2), buildTitleHead(src, q(TitleSelection.Recent, kids = 8)).map { it.id })
+        // It looks at no more than it is allowed to.
+        assertEquals(listOf(1), buildTitleHead(src, q(TitleSelection.Recent, lang = "hi"), scanCap = 4).map { it.id })
+    }
+
+    @Test
+    fun yourLanguagesComeFirstInAMixedRow() {
+        val head = buildTitleHead(src, q(TitleSelection.Recent, order = listOf("bn", "en")), limit = 2).map { it.id }
+        assertEquals(listOf(7, 2), head)
+    }
+
+    @Test
+    fun rowsComeInAFixedOrderWithoutRepeats() {
+        val rows = BrowseRows.build(
+            recent = "__recent", top = "__top", fav = "__fav", hasMyList = true,
+            languages = listOf("hi" to "Hindi"), hasDubbed = true,
+            kinds = listOf("action" to "Action", "comedy" to "Comedy"),
+            lists = listOf(Category("__list:tmdb:top", "Top rated (TMDB)")),
+            pinned = listOf(Category("12", "EN - Marvel"), Category("12", "dup")),
+        )
+        assertEquals(
+            listOf("fav", "recent", "top", "lang:hi", "dubbed", "kind:action", "kind:comedy", "list:__list:tmdb:top", "cat:12"),
+            rows.map { it.id },
+        )
+        val hindi = rows.first { it.id == "lang:hi" }
+        assertEquals(BrowseRow("lang:hi", "New in Hindi", "__recent", lang = "hi"), hindi)
+        assertEquals("__fav", rows.first().cat)
+        assertTrue(BrowseRows.build("r", "t", "f", false, emptyList(), false, emptyList(), emptyList(), emptyList()).none { it.id == "fav" })
+        val many = BrowseRows.build("r", "t", "f", true, (1..40).map { "l$it" to "L$it" }, true, emptyList(), emptyList(), emptyList())
+        assertEquals(BrowseRows.MAX, many.size)
+    }
+}

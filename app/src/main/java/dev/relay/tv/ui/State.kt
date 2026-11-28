@@ -75,6 +75,16 @@ class UiState {
     val movieLists = dev.relay.tv.data.TitleListCache<dev.relay.tv.data.Movie>()
     val seriesLists = dev.relay.tv.data.TitleListCache<dev.relay.tv.data.Series>()
     val movieCatList = LazyListState()
+
+    // Movies and Series pages: rows first; "See all" (or Browse ▾) opens one list as a grid.
+    var movieSeeAll by mutableStateOf(false)
+    var seriesSeeAll by mutableStateOf(false)
+    var movieSeeAllTitle by mutableStateOf("")
+    var seriesSeeAllTitle by mutableStateOf("")
+    val movieRows = LazyListState()
+    val seriesRows = LazyListState()
+    /** The rows last worked out for each page, with what they were worked out from. Main thread only. */
+    val browseHeads = HashMap<String, Pair<Any, List<Pair<dev.relay.tv.data.BrowseRow, List<Any?>>>>>()
     val movieGrid = LazyGridState()
     val seriesCatList = LazyListState()
     val seriesGrid = LazyGridState()
