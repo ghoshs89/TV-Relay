@@ -49,7 +49,7 @@ class TvNavigationTest {
         runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             // Home first, so the tab switch below isn't undone by start-up.
-            if (device.wait(Until.findObject(By.text("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             check(scenario, tab = 1, ready = "All channels", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
             check(scenario, tab = 2, ready = "Top rated", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")

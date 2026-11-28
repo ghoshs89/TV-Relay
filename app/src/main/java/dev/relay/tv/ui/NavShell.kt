@@ -149,10 +149,14 @@ fun TvSidebar(
                 open = it.hasFocus
                 onFocusChanged(it.hasFocus)
             }
-            // Only Left enters the sidebar from the content. Otherwise Down from a chip row above a tall
-            // hero strip (Movies, Series) lands on a sidebar icon that is nearer than the first poster,
-            // and the grid can't be reached. Back and the start-up focus request items directly.
-            .focusProperties { enter = { direction -> if (direction == FocusDirection.Left) FocusRequester.Default else FocusRequester.Cancel } }
+            // Of the D-pad keys only Left enters the sidebar from the content. Otherwise Down from a chip row
+            // above a tall hero strip (Movies, Series) lands on a sidebar icon that is nearer than the first
+            // poster, and the grid can't be reached. Focus asked for in code (start-up, Back) comes as Enter.
+            .focusProperties {
+                enter = { direction ->
+                    if (direction == FocusDirection.Left || direction == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel
+                }
+            }
             .focusGroup()
             .onPreviewKeyEvent { e ->
                 // Right leaves the sidebar for the item that had focus in the content, or its first item
