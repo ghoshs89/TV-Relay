@@ -254,6 +254,7 @@ fun LiveTab() {
     val isProviderCat = providerCats.any { it.id == ui.liveCat }
     val isPinned = ui.liveCat in pinned
     var catPickerOpen by remember { mutableStateOf(false) }
+    var filtersOpen by remember { mutableStateOf(false) }
 
     val selectedCatLabel = remember(cat, shortName, groups) {
         when {
@@ -272,7 +273,7 @@ fun LiveTab() {
         val side = if (narrow) 16.dp else 32.dp
         val panelWidth = (maxWidth * 0.34f).coerceIn(240.dp, 360.dp)
         Column(Modifier.fillMaxSize().padding(start = side, end = side, bottom = 12.dp)) {
-            // Row 1: Unified top browse bar (Guide grid toggle, presets, Categories ▾ modal, Sort, Find, Pin).
+            // One slim row: Guide grid, Favourites, All channels, Categories ▾, Find and Filters ▾.
             LazyRow(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -285,11 +286,6 @@ fun LiveTab() {
                         ui.liveCat = UiState.FAV; ui.liveFind = ""; scope.launch { ui.liveChList.scrollToItem(0) }
                     }
                 }
-                item(key = "tb:hist") {
-                    Chip("Recently watched", cat == UiState.HISTORY, "tb:hist") {
-                        ui.liveCat = UiState.HISTORY; ui.liveFind = ""; scope.launch { ui.liveChList.scrollToItem(0) }
-                    }
-                }
                 item(key = "tb:all") {
                     Chip("All channels", cat == UiState.ALL, "tb:all") {
                         ui.liveCat = UiState.ALL; ui.liveFind = ""; scope.launch { ui.liveChList.scrollToItem(0) }
@@ -298,39 +294,16 @@ fun LiveTab() {
                 item(key = "tb:cats") {
                     Chip(if (inSubCat) "$selectedCatLabel ▾" else "Categories ▾", inSubCat, "tb:cats") { catPickerOpen = true }
                 }
-                item(key = "tb:sort") {
-                    Chip("Sort: ${LiveBrowse.SORTS[sort.coerceIn(0, 3)]}", false, "tb:sort") {
-                        store.setLiveSort(ui.liveCat, (sort + 1) % LiveBrowse.SORTS.size)
-                        scope.launch { ui.liveChList.scrollToItem(0) }
-                    }
-                }
                 item(key = "tb:find") {
                     Chip(if (ui.liveFind.isBlank()) "Find" else "Find: ${ui.liveFind}", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
                 }
                 if (ui.liveFind.isNotBlank()) item(key = "tb:clear") { Chip("Clear find", false, "tb:clear") { ui.liveFind = "" } }
-                if (isProviderCat) {
-                    item(key = "tb:pin") {
-                        Chip(if (isPinned) "Unpin category" else "Pin category", isPinned, "tb:pin") {
-                            store.pinnedCats = if (isPinned) pinned - ui.liveCat else pinned + ui.liveCat
-                        }
-                    }
+                // Everything else (recently watched, sort, pin, channel types, catch-up, HD, guide) in one dialog.
+                item(key = "tb:filters") {
+                    val active = (if (activeKind != null) 1 else 0) + ui.liveFilters.size + (if (sort != 0) 1 else 0) +
+                        (if (cat == UiState.HISTORY) 1 else 0)
+                    Chip(if (active > 0) "Filters ($active) ▾" else "Filters ▾", active > 0, "tb:filters") { filtersOpen = true }
                 }
-            }
-
-            // Row 2: Quick content-type & stream filters.
-            LazyRow(
-                contentPadding = PaddingValues(top = 2.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(availableKinds, key = { "tb:kind:$it" }) { kind ->
-                    Chip(ContentKinds.label(kind), activeKind == kind, "tb:kind:$kind") {
-                        ui.liveKind = if (activeKind == kind) null else kind
-                        scope.launch { ui.liveChList.scrollToItem(0) }
-                    }
-                }
-                item(key = "tb:${LiveBrowse.F_CATCHUP}") { FilterChip("Catch-up", LiveBrowse.F_CATCHUP) }
-                item(key = "tb:${LiveBrowse.F_HD}") { FilterChip("HD / 4K", LiveBrowse.F_HD) }
-                item(key = "tb:${LiveBrowse.F_GUIDE}") { FilterChip("Has guide", LiveBrowse.F_GUIDE) }
             }
 
             // A–Z quick jump strip when sorted by name in list mode.
@@ -405,6 +378,69 @@ fun LiveTab() {
         }
     }
 
+    if (filtersOpen) {
+        val first = remember { FocusRequester() }
+        InitialFocus(first)
+        TvDialog({ filtersOpen = false }, width = 600.dp, scrollContent = false) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Filters", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                PillButton("Done", { filtersOpen = false }, focusRequester = first, key = "lf:done", compact = true)
+            }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item(key = "lf:hist") {
+                    ListRow(
+                        "Recently watched channels", {
+                            ui.liveCat = if (cat == UiState.HISTORY) UiState.ALL else UiState.HISTORY
+                            ui.liveFind = ""; scope.launch { ui.liveChList.scrollToItem(0) }
+                        },
+                        key = "lf:hist", selected = cat == UiState.HISTORY, trailing = if (cat == UiState.HISTORY) "On" else "Off",
+                    )
+                }
+                item(key = "lf:sort") {
+                    ListRow(
+                        "Sort", {
+                            store.setLiveSort(ui.liveCat, (sort + 1) % LiveBrowse.SORTS.size)
+                            scope.launch { ui.liveChList.scrollToItem(0) }
+                        },
+                        key = "lf:sort", trailing = LiveBrowse.SORTS[sort.coerceIn(0, LiveBrowse.SORTS.size - 1)],
+                    )
+                }
+                if (isProviderCat) item(key = "lf:pin") {
+                    ListRow(
+                        if (isPinned) "Unpin this category" else "Pin this category to the top", {
+                            store.pinnedCats = if (isPinned) pinned - ui.liveCat else pinned + ui.liveCat
+                        },
+                        key = "lf:pin", selected = isPinned,
+                    )
+                }
+                item(key = "lf:types") { Text("Channel type", color = Palette.dim, fontSize = Type.small) }
+                items(availableKinds, key = { "lf:kind:$it" }) { kind ->
+                    ListRow(
+                        ContentKinds.label(kind), {
+                            ui.liveKind = if (activeKind == kind) null else kind
+                            scope.launch { ui.liveChList.scrollToItem(0) }
+                        },
+                        key = "lf:kind:$kind", selected = activeKind == kind, trailing = if (activeKind == kind) "✓" else null,
+                    )
+                }
+                item(key = "lf:stream") { Text("Streams", color = Palette.dim, fontSize = Type.small) }
+                items(listOf(LiveBrowse.F_CATCHUP to "Catch-up", LiveBrowse.F_HD to "HD / 4K", LiveBrowse.F_GUIDE to "Has guide"), key = { "lf:${it.first}" }) { (f, label) ->
+                    val on = f in ui.liveFilters
+                    ListRow(label, { ui.liveFilters = if (on) ui.liveFilters - f else ui.liveFilters + f }, key = "lf:${f}", selected = on, trailing = if (on) "✓" else null)
+                }
+                item(key = "lf:clear") {
+                    ListRow(
+                        "Clear all filters", {
+                            ui.liveKind = null; ui.liveFilters = emptySet()
+                            if (sort != 0) store.setLiveSort(ui.liveCat, 0)
+                            if (cat == UiState.HISTORY) ui.liveCat = UiState.ALL
+                        },
+                        key = "lf:clear",
+                    )
+                }
+            }
+        }
+    }
     if (catPickerOpen) {
         val first = remember { FocusRequester() }
         InitialFocus(first)
@@ -472,13 +508,6 @@ private fun liveSelection(store: Store, pid: String, cat: String, groups: List<C
     cat.startsWith(ChannelEdits.GROUP) ->
         LiveSelection.Group(groups.firstOrNull { "${ChannelEdits.GROUP}${it.id}" == cat }?.channelIds.orEmpty())
     else -> LiveSelection.Category(cat)
-}
-
-@Composable
-private fun FilterChip(label: String, filter: String) {
-    val ui = RelayApp.instance.ui
-    val on = filter in ui.liveFilters
-    Chip(label, on, "tb:$filter") { ui.liveFilters = if (on) ui.liveFilters - filter else ui.liveFilters + filter }
 }
 
 @Composable
