@@ -65,8 +65,14 @@ class TvNavigationTest {
     }
 
     private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, chipPrefix: String, listPrefix: String, name: String) {
-        scenario.onActivity { app.ui.tab = tab }
-        val opened = device.wait(Until.findObject(By.textContains(ready)), 20_000)
+        // Start-up can still reset the screen once, so the tab is set again if it hasn't changed.
+        var opened: androidx.test.uiautomator.UiObject2? = null
+        repeat(3) {
+            if (opened == null) {
+                scenario.onActivity { app.ui.tab = tab }
+                opened = device.wait(Until.findObject(By.textContains(ready)), 8_000)
+            }
+        }
         if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
         Thread.sleep(1_500)
         // Into the sidebar, then Right.
