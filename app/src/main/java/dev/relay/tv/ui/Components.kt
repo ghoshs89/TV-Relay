@@ -149,6 +149,12 @@ val minTouch: Dp get() = dev.relay.tv.data.DeviceTier.current.minTouchDp.dp
 val LocalFocusEnabled = compositionLocalOf { true }
 val LocalFocusMemory = staticCompositionLocalOf { FocusMemory() }
 
+/** The key of the last item that took focus (for the TV navigation test; [NO_KEY] for items without one, such as the sidebar). */
+object FocusProbe {
+    const val NO_KEY = "(no key)"
+    @Volatile var lastKey: String? = null
+}
+
 /**
  * The single focus primitive for the whole app: scales and outlines on focus, remembers
  * itself by [key] so focus can return here after a detail page is closed.
@@ -187,6 +193,7 @@ fun Focusable(
 
     LaunchedEffect(focused) {
         if (focused) {
+            FocusProbe.lastKey = key ?: FocusProbe.NO_KEY
             if (key != null) memory.lastKey = key
             latestOnFocused()
         }

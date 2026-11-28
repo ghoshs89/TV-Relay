@@ -38,3 +38,10 @@ adb shell run-as dev.relay.tv ls "files/gallery-$layout" | tr -d '\r' | while IF
   fi
 done
 grep -F 'OK (1 test)' "$fixture/instrumentation.log"
+
+# On the TV layout, also check that the remote can move through Live TV, Movies and Series.
+if [ "$layout" = tv ]; then
+  adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest \
+    dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/navigation.log"
+  grep -F 'OK (1 test)' "$fixture/navigation.log"
+fi

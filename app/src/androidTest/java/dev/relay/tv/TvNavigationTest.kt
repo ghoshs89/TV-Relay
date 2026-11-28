@@ -1,0 +1,82 @@
+package dev.relay.tv
+
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import dev.relay.tv.data.Account
+import dev.relay.tv.data.Profile
+import dev.relay.tv.ui.FocusProbe
+import dev.relay.tv.ui.UiState
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * On an Android TV emulator with the demo provider: in Live TV, Movies and Series, Right from the sidebar
+ * moves into the screen, and Down from the top chips reaches the list. Runs in the screenshots job's TV leg.
+ */
+@RunWith(AndroidJUnit4::class)
+class TvNavigationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val app get() = RelayApp.instance
+    private val profile = Profile("tv-nav", "Demo")
+
+    @Test fun sidebarAndChipsLeadIntoEveryBrowseScreen() {
+        val mode = app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        assumeTrue("TV emulator only", mode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION)
+        val signIn = Account("Demo library", listOf("http://10.0.2.2:8099"), "bench", "bench")
+        instrumentation.runOnMainSync {
+            app.store.account = signIn
+            app.api.account = signIn
+            app.store.settings = app.store.settings.copy(setupDone = true, startScreen = "home", startOnLastChannel = false)
+            app.store.profiles = listOf(profile)
+            app.store.lastProfileId = profile.id
+            app.store.parentPin = null
+            app.session.profile = profile
+            app.session.autoStartDone = true
+            app.ui = UiState()
+        }
+        runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            check(scenario, tab = 1, ready = "Guide grid", listPrefix = "ch:", name = "Live TV")
+            check(scenario, tab = 2, ready = "Recently added", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Recently added", listPrefix = "sr:", name = "Series")
+        }
+    }
+
+    private fun check(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, listPrefix: String, name: String) {
+        scenario.onActivity { app.ui.tab = tab }
+        assertNotNull("$name: the screen must open", device.wait(Until.findObject(By.text(ready)), 20_000))
+        Thread.sleep(1_500)
+        // Into the sidebar, then Right.
+        repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+        Thread.sleep(500)
+        assertTrue("$name: Left must reach the sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+        device.pressDPadRight()
+        Thread.sleep(1_000)
+        val entered = FocusProbe.lastKey
+        assertTrue("$name: Right from the sidebar must move into the screen (focus: $entered)", entered != null && entered != FocusProbe.NO_KEY)
+        // Up to the top chips, then Down until the list.
+        repeat(6) { device.pressDPadUp(); Thread.sleep(150) }
+        var reached = false
+        repeat(8) {
+            if (!reached) {
+                device.pressDPadDown()
+                Thread.sleep(400)
+                reached = FocusProbe.lastKey?.startsWith(listPrefix) == true
+            }
+        }
+        assertTrue("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey})", reached)
+    }
+}
