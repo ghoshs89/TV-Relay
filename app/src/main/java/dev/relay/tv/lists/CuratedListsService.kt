@@ -52,7 +52,9 @@ class CuratedListsService(private val app: RelayApp) {
         val t = app.trakt
         return listOf(
             pid, t.version, t.linked(pid), t.configured, s.tmdbKey.isNotBlank(), s.ratingsKey.hashCode(),
-            app.catalog.libraryVersion, app.catalog.langVersion, app.session.restrict(s), app.catalog.kidsGate() ?: -2,
+            // Not langVersion: titles are enriched in the background all the time, and each bump would mean
+            // matching every list against the whole library again.
+            app.catalog.libraryVersion, app.session.restrict(s), app.catalog.kidsGate() ?: -2,
             s.hiddenCats.hashCode(), app.session.langOrder(s).joinToString(","),
         ).joinToString("|")
     }
@@ -101,27 +103,14 @@ class CuratedListsService(private val app: RelayApp) {
             r.allowsTitle(t.tv, t.id) && (if (t.tv) "series:${t.categoryId}" else "vod:${t.categoryId}") !in hidden
         }
         val match = app.suggestions.matcher(CuratedLists.allRecs(sources))
-        var learned = false
+        // Lists only read the library: writing what they say about a title (language, certificate) would move
+        // dubbed copies between languages and rebuild every list on screen.
         val lists = CuratedLists.match(
             sources, match,
             pick = { hits -> hits.filter(allowed).takeIf { it.isNotEmpty() }?.let { TitleVersions.collapse(it, langs).first() } },
-            onMatch = { e, t -> if (learn(e, t)) learned = true },
         )
-        if (learned) withContext(Dispatchers.Main) { c.commitMetaUpdates() }
         AppLog.d("Lists", "${lists.size} of ${sources.size} lists have titles your provider has")
         return State(stamp, lists)
-    }
-
-    /**
-     * Trakt's certification, genres and language for a title that has none learned yet; TMDB's, when it
-     * comes, takes over. True when something was recorded.
-     */
-    private fun learn(e: ListEntry, t: TitleRef): Boolean {
-        if (e.certification == null && e.genres.isEmpty() && e.language == null) return false
-        val key = (if (t.tv) "s:" else "m:") + t.id
-        if (app.catalog.learnedMetaOf(key) != null) return false
-        app.catalog.learnTitleMeta(key, e.language, cert = e.certification, genres = e.genres, deferNotify = true)
-        return true
     }
 
     private suspend fun gather(pid: String): List<SourceList> = coroutineScope {

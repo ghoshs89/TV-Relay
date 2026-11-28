@@ -200,7 +200,9 @@ fun Focusable(
         scale.animateTo(if (focused) scaleOnFocus else 1f)
     }
 
-    if (key != null) {
+    // Only items that can take focus are offered to Right from the sidebar and to focus restoring:
+    // a card dimmed while its list is replaced must not swallow the move.
+    if (key != null && enabled) {
         DisposableEffect(memory, key, requester) {
             memory.register(key, requester)
             onDispose { memory.unregister(key, requester) }

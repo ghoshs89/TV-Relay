@@ -19,13 +19,31 @@ import kotlinx.coroutines.withContext
 class TitleListState<T>(val items: List<T>?, val stale: Boolean)
 
 /** Remembers the last list shown outside composition state, so it can stay up while the next one is built. */
-private class LastShown<T> { var items: List<T>? = null }
+private class LastShown<T> {
+    var items: List<T>? = null
+    var query: TitleQuery? = null
+}
+
+/**
+ * What a grid shows while lists are built (pure, so it can be tested). The exact list when it is ready.
+ * Otherwise the last list: usable when it was for the same [TitleQuery] (only the library or the language
+ * guesses moved, which happens often while titles are enriched in the background), and dimmed
+ * ([TitleListState.stale], not focusable) only when the viewer chose another category or filter.
+ */
+object TitleListPick {
+    fun <T> of(query: TitleQuery, exact: List<T>?, last: List<T>?, lastQuery: TitleQuery?): TitleListState<T> = when {
+        exact != null -> TitleListState(exact, stale = false)
+        last == null -> TitleListState(null, stale = false)
+        else -> TitleListState(last, stale = lastQuery != query)
+    }
+}
 
 /**
  * The list for a Movies or Series category. It is built off the screen thread, and the last few
  * are kept in [cache], so coming back to a category shows it at once. While a new category's first
  * build runs, the previous list stays on screen and is marked [TitleListState.stale] so the grid can
- * dim it. Null items only before anything has been shown.
+ * dim it; a rebuild of the same category keeps the current list usable. Null items only before
+ * anything has been shown.
  */
 @Composable
 fun <T> rememberTitleList(
@@ -49,9 +67,10 @@ fun <T> rememberTitleList(
         }
     }
     val exact = cache.get(generation, query) ?: built?.takeIf { it.first == query }?.second
+    val state = TitleListPick.of(query, exact, last.items, last.query)
     if (exact != null) {
         last.items = exact
-        return TitleListState(exact, stale = false)
+        last.query = query
     }
-    return TitleListState(last.items, stale = last.items != null)
+    return state
 }
