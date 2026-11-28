@@ -68,6 +68,7 @@ class TvNavigationTest {
         assertTrue("$name: Left must reach the sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
         device.pressDPadRight()
         Thread.sleep(1_000)
+        step(name, "Right")
         val entered = FocusProbe.lastKey
         if (entered == null || entered == FocusProbe.NO_KEY) {
             throw AssertionError("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})")
@@ -78,6 +79,7 @@ class TvNavigationTest {
             if (!atChips) {
                 device.pressDPadUp()
                 Thread.sleep(300)
+                step(name, "Up")
                 atChips = FocusProbe.lastKey?.startsWith(chipPrefix) == true
             }
         }
@@ -87,11 +89,14 @@ class TvNavigationTest {
             if (!reached) {
                 device.pressDPadDown()
                 Thread.sleep(400)
+                step(name, "Down")
                 reached = FocusProbe.lastKey?.startsWith(listPrefix) == true
             }
         }
         if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
     }
+
+    private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${FocusProbe.lastKey}")
 
     /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */
     private fun dumpTree() {
