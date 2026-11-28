@@ -42,7 +42,8 @@ class TraktService(private val app: RelayApp) {
         private set
 
     private val s get() = app.store.settings
-    val configured: Boolean get() = s.traktClientId.isNotBlank() && s.traktClientSecret.isNotBlank()
+    /** The Trakt app is set up. Its Client Secret is optional: newer Trakt apps have none. */
+    val configured: Boolean get() = s.traktClientId.isNotBlank()
 
     private fun kids(pid: String) = app.store.profiles.firstOrNull { it.id == pid }?.kids == true
 

@@ -111,7 +111,8 @@ class Trakt(http: OkHttpClient, private val base: String = API) {
         val body = buildJsonObject {
             put("code", deviceCode)
             put("client_id", clientId)
-            put("client_secret", secret)
+            // Apps made on developer.trakt.tv sign in with PKCE and have no secret: send one only when there is one.
+            if (secret.isNotBlank()) put("client_secret", secret)
         }
         val (code, j) = call(post("/oauth/device/token", clientId, body))
         return parsePoll(code, j)
@@ -121,7 +122,8 @@ class Trakt(http: OkHttpClient, private val base: String = API) {
         val body = buildJsonObject {
             put("refresh_token", refreshToken)
             put("client_id", clientId)
-            put("client_secret", secret)
+            // Apps made on developer.trakt.tv sign in with PKCE and have no secret: send one only when there is one.
+            if (secret.isNotBlank()) put("client_secret", secret)
             put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob")
             put("grant_type", "refresh_token")
         }
@@ -142,7 +144,8 @@ class Trakt(http: OkHttpClient, private val base: String = API) {
         call(post("/oauth/revoke", clientId, buildJsonObject {
             put("token", token)
             put("client_id", clientId)
-            put("client_secret", secret)
+            // Apps made on developer.trakt.tv sign in with PKCE and have no secret: send one only when there is one.
+            if (secret.isNotBlank()) put("client_secret", secret)
         }))
     }
 

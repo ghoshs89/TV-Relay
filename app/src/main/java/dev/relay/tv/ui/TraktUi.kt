@@ -66,8 +66,8 @@ fun TraktDialog(onDismiss: () -> Unit) {
             if (!t.configured) {
                 Text(
                     "Trakt keeps what you watch, your watchlist and your lists, and apps such as Watcht show the same. " +
-                        "Make a free Trakt app once: on trakt.tv, Settings → Your API Apps → New Application, any name, " +
-                        "redirect URI urn:ietf:wg:oauth:2.0:oob. Then give Relay its Client ID and Client Secret. " +
+                        "Make a free Trakt app once: on developer.trakt.tv, My Apps → Create an app, any name, Development, " +
+                        "redirect URI urn:ietf:wg:oauth:2.0:oob. Then give Relay its Client ID, and its Client Secret if Trakt shows one. " +
                         "They are shared with your other screens and never go into backups.",
                     fontSize = Type.small, color = Palette.dim,
                 )
@@ -105,20 +105,20 @@ fun TraktDialog(onDismiss: () -> Unit) {
             onDismiss = { phone = false },
             onSignedIn = {},
             title = "Send the Trakt app from your phone",
-            subtitle = "Your phone must be on the same Wi-Fi. Open the page, paste the Client ID and Client Secret under Trakt, and press Save keys.",
+            subtitle = "Your phone must be on the same Wi-Fi. Open the page, paste the Client ID (and the Client Secret, if Trakt shows one) under Trakt, and press Save Trakt app.",
             onKeys = { phone = false },
             scope = CompanionScope.KEYS,
         )
     }
     if (typing == 1) {
-        TextEditDialog("Trakt Client ID", "", { typing = 0 }, { v -> typedId = KeyText.traktKey(v); typing = 2 }, hint = "From trakt.tv → Your API Apps")
+        TextEditDialog("Trakt Client ID", "", { typing = 0 }, { v -> typedId = KeyText.traktKey(v); typing = 2 }, hint = "From developer.trakt.tv → My Apps")
     }
     if (typing == 2) {
         TextEditDialog("Trakt Client Secret", "", { typing = 0 }, { v ->
             val secret = KeyText.traktKey(v)
-            if (typedId.isNotBlank() && secret.isNotBlank() && typedId != secret) t.setApp(typedId, secret)
+            if (typedId.isNotBlank() && typedId != secret) t.setApp(typedId, secret)
             typing = 0
-        }, password = true)
+        }, hint = "Leave empty if Trakt says the secret is not issued", password = true)
     }
     connecting?.let { pid -> TraktSignInDialog(pid) { connecting = null } }
     disconnecting?.let { pid ->
@@ -175,7 +175,8 @@ fun TraktSignInDialog(pid: String, onDone: () -> Unit) {
                 Trakt.Poll.Denied -> { note = "Trakt says the sign-in was declined."; return@LaunchedEffect }
                 Trakt.Poll.Expired, Trakt.Poll.Invalid -> { note = "The code ran out. Close this and try again."; return@LaunchedEffect }
                 is Trakt.Poll.Failed -> if (r.code == 401 || r.code == 403) {
-                    note = "Trakt refused the app's Client Secret. Change the Trakt app and try again."
+                    note = if (s.traktClientSecret.isBlank()) "Trakt wants the app's Client Secret for this sign-in. Add it under Change the Trakt app and try again."
+                    else "Trakt refused the app's Client Secret. Change the Trakt app and try again."
                     return@LaunchedEffect
                 }
             }

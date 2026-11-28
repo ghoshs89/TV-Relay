@@ -395,14 +395,14 @@ class CompanionServer(
 
     private fun traktSection(traktSet: Boolean) = """
         <section><h2>Trakt</h2>
-        <p class="hint">Optional. Trakt keeps what you watch and your watchlist, and apps such as Watcht show the same. Make a free app on trakt.tv (Settings, Your API Apps, New Application; any name; redirect URI <code>urn:ietf:wg:oauth:2.0:oob</code>), then paste its Client ID and Client Secret here. Each profile signs in on the TV afterwards. They are shared with your other screens, never shown here and never put in backups.</p>
+        <p class="hint">Optional. Trakt keeps what you watch and your watchlist, and apps such as Watcht show the same. Make a free app on developer.trakt.tv (My Apps, Create an app; any name; Development; redirect URI <code>urn:ietf:wg:oauth:2.0:oob</code>), then paste its Client ID here, and its Client Secret only if Trakt shows one (newer apps say "Not issued"). Each profile signs in on the TV afterwards. They are shared with your other screens, never shown here and never put in backups.</p>
         <form method="post" action="/$token/keys">
           <label>Client ID <b class="state">${if (traktSet) "Set" else "Not set"}</b>
             <input name="trakt_id" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the Client ID"></label>
-          <label>Client Secret
-            <input name="trakt_secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the Client Secret"></label>
+          <label>Client Secret (optional)
+            <input name="trakt_secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Only if Trakt shows one"></label>
           <label class="check"><input type="checkbox" name="rm_trakt" value="1"> Remove the Trakt app (signs every profile out)</label>
-          <a href="https://trakt.tv/oauth/applications/new" target="_blank" rel="noopener">Make the app on Trakt</a><br>
+          <a href="https://developer.trakt.tv/apps/new" target="_blank" rel="noopener">Make the app on Trakt</a><br>
           <button type="submit">Save Trakt app</button>
         </form></section>
     """

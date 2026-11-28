@@ -182,21 +182,46 @@ class TraktTest {
         assertEquals(id, KeyText.traktKey("Client ID: $id"))
         assertEquals(id, KeyText.traktKey("\"$id\""))
         assertEquals(id, KeyText.traktKey(id.take(40) + "\n" + id.drop(40)))
+        // Newer IDs from developer.trakt.tv (made up here).
+        val fresh = "AB1-q9Zr_Tx4LmN0pQ7sVwY2cE5hJ8kD3fG6aB"
+        assertEquals(fresh, KeyText.traktKey(fresh))
+        assertEquals(fresh, KeyText.traktKey("Client ID: $fresh"))
+        assertEquals(fresh, KeyText.traktKey(" \"$fresh\" "))
+        assertEquals(fresh, KeyText.traktKey(fresh.take(20) + "\n" + fresh.drop(20)))
     }
 
     @Test
-    fun thePhoneNeedsBothHalvesOfTheTraktApp() = runBlocking {
+    fun anAppWithoutASecretSignsInAndRenewsWithoutOne() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(400))
+        trakt.pollToken("id", "", "dc")
+        val poll = Jsons.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertFalse("client_secret" in poll)
+        assertEquals("dc", poll["code"]!!.jsonPrimitive.content)
+        server.enqueue(MockResponse().setResponseCode(401))
+        trakt.renew("id", "", "r1")
+        assertFalse("client_secret" in Jsons.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject)
+        server.enqueue(MockResponse().setResponseCode(400))
+        trakt.pollToken("id", "s3cret", "dc")
+        assertEquals("s3cret", Jsons.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["client_secret"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun thePhoneNeedsTheIdAndTakesTheSecretWhenThereIsOne() = runBlocking {
         val id = "1".repeat(64)
         val secret = "2".repeat(64)
         var asked = 0
         val ok = KeysIntake.processTrakt(KeysForm(traktId = id, traktSecret = secret)) { asked++; KeyCheck.Ok }!!
         assertEquals(id, ok.id)
         assertEquals(secret, ok.secret)
-        val half = KeysIntake.processTrakt(KeysForm(traktId = id)) { asked++; KeyCheck.Ok }!!
-        assertNull(half.id)
+        // Apps made on developer.trakt.tv have no secret: the ID alone is enough.
+        val noSecret = KeysIntake.processTrakt(KeysForm(traktId = id)) { asked++; KeyCheck.Ok }!!
+        assertEquals(id, noSecret.id)
+        assertEquals("", noSecret.secret)
+        val noId = KeysIntake.processTrakt(KeysForm(traktSecret = secret)) { asked++; KeyCheck.Ok }!!
+        assertNull(noId.id)
         val same = KeysIntake.processTrakt(KeysForm(traktId = id, traktSecret = id)) { asked++; KeyCheck.Ok }!!
         assertNull(same.id)
-        assertEquals(1, asked)
+        assertEquals(2, asked)
         assertNull(KeysIntake.processTrakt(KeysForm(tmdb = "x")) { KeyCheck.Ok })
         val removed = KeysIntake.processTrakt(KeysForm(traktId = id, removeTrakt = true)) { KeyCheck.Ok }!!
         assertEquals("", removed.id)

@@ -104,7 +104,9 @@ object KeyText {
 
     fun removedMessage(service: String) = "$service key removed"
 
+    /** Older Trakt apps: 64 hex characters. Apps made on developer.trakt.tv: letters, digits, "-" and "_" (such as "ML2-…"). */
     private val TRAKT = Regex("^[0-9a-fA-F]{64}$")
+    private val TRAKT_NEW = Regex("^[A-Za-z0-9_-]{24,128}$")
 
     /**
      * A Trakt Client ID or Secret (64 hex characters) out of what was pasted: also "Client ID: …",
@@ -116,6 +118,9 @@ object KeyText {
         tokens.firstOrNull { TRAKT.matches(it) }?.let { return it }
         val whole = tokens.joinToString("")
         if (TRAKT.matches(whole)) return whole
+        // A newer ID: the one long piece ("Client ID: ML2-…"), or one broken over two lines.
+        tokens.filter { TRAKT_NEW.matches(it) }.maxByOrNull { it.length }?.let { if (tokens.size == 1 || it.length >= 32) return it }
+        if (TRAKT_NEW.matches(whole)) return whole
         return clean(raw)
     }
 
@@ -152,14 +157,15 @@ object KeysIntake {
 
     /**
      * The Trakt app from the phone. Trakt can only check the Client ID before someone signs in (it hands
-     * out a sign-in code for a real one); the secret is checked at the first sign-in.
+     * out a sign-in code for a real one); the secret, when the app has one, is checked at the first sign-in.
+     * Apps made on developer.trakt.tv sign in with PKCE and have no secret, so it may be left empty.
      */
     suspend fun processTrakt(form: KeysForm, check: suspend (String) -> KeyCheck): TraktAppOutcome? {
         if (form.removeTrakt) return TraktAppOutcome("Trakt app removed", "", "")
         val id = KeyText.traktKey(form.traktId)
         val secret = KeyText.traktKey(form.traktSecret)
         if (id.isEmpty() && secret.isEmpty()) return null
-        if (id.isEmpty() || secret.isEmpty()) return TraktAppOutcome("Trakt needs both the Client ID and the Client Secret", null, null)
+        if (id.isEmpty()) return TraktAppOutcome("Trakt needs the Client ID (the Client Secret is optional)", null, null)
         if (id == secret) return TraktAppOutcome("The Trakt Client ID and Client Secret are the same; copy each from its own box", null, null)
         return when (check(id)) {
             KeyCheck.Ok -> TraktAppOutcome("Trakt app saved", id, secret)
