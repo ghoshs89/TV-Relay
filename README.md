@@ -52,14 +52,14 @@ Relay signs in to an Xtream Codes account and plays what that account provides. 
 
 <table>
   <tr><td><b>Watch</b></td><td>Live TV with pause and rewind (and timeline <b>Guide grid</b> inside Live TV), catch-up, movies and series with resume, the current title while paused, next episode with a countdown card, and picture-in-picture on phones</td></tr>
-  <tr><td><b>Watch next</b></td><td>Up next (the episode after the one you finished), Recommended for you and "Because you watched …" rows built from each profile's own viewing, More like this on every film and series page; with a TMDB key they use TMDB's recommendations, always limited to what your provider has. With <b>Trakt</b>, what you watched anywhere counts as seen and Trakt's own recommendations join in; with an MDBList key, well reviewed titles move up a little. On kids profiles, suggestions and Kids Home rows follow the child's age</td></tr>
+  <tr><td><b>Watch next</b></td><td>Up next (the episode after the one you finished), Recommended for you and "Because you watched …" rows built from each profile's own viewing, More like this on every film and series page; with a TMDB key they use TMDB's recommendations, always limited to what your provider has. With an MDBList key, well reviewed titles move up a little. On kids profiles, suggestions and Kids Home rows follow the child's age</td></tr>
   <tr><td><b>Your languages</b></td><td>English, Hindi and Bengali first by default, then South Indian and Bangladesh; Hindi-dubbed Hollywood films classify under English with a <b>Dubbed</b> filter chip and badge; every other language stays accessible lower down</td></tr>
-  <tr><td><b>Find</b></td><td>Unified top browse bar across Live TV, Movies and Series with a compact Hero strip, <b>Categories ▾</b> modal picker (with lists from Trakt, MDBList and TMDB), normalized country folders, timeline guide in Live TV, content-type and genre chips, and clickable <b>Cast</b> cards opening actor filmographies in your library</td></tr>
+  <tr><td><b>Find</b></td><td>Movies and Series in rows like a streaming service (the focused title large at the top; Recently added, Top rated, your languages, genres, MDBList and TMDB lists and pinned categories, each with <b>See all</b>) and <b>Browse all categories</b>; Live TV with a top browse bar, <b>Categories ▾</b>, normalized country folders, timeline guide and content-type chips; a ☆ on every channel to make it a favourite in one press, and clickable <b>Cast</b> cards opening actor filmographies in your library</td></tr>
   <tr><td><b>Family</b></td><td>Profiles, kids profiles by year of birth (the age goes up every 1 January): each age from 0 to 17 sees only the films, series and channels suited to it, everywhere in Relay, and a kids profile without a year of birth stays locked until a parent sets one. Daily viewing time and bedtime for kids, and a parent PIN for anything that changes access</td></tr>
   <tr><td><b>Reliability</b></td><td>One entry per channel with automatic fallback to its other versions, backup servers (the ones meant for use with or without a VPN tried first to match), stalled streams reconnect on their own, failures explained in plain words, a library refresh that can't wipe your saved lists, and a ready-to-use copy of the library so channels appear within seconds after a restart</td></tr>
-  <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it, a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start</td></tr>
+  <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it, a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start (including which decoders play it: hardware or software, FFmpeg, or passthrough to the receiver)</td></tr>
   <tr><td><b>Several screens</b></td><td>Optional sync keeps profiles, favourites, watch history, kids' viewing time and shared settings the same on every TV and phone you own, through a private GitHub repository of your own, encrypted before it leaves the screen. <b>Play on TV</b> hands what the phone is playing (a channel, a film, an episode, catch-up or Start over) to a TV at home</td></tr>
-  <tr><td><b>Extras</b></td><td><b>Trakt</b> (and apps that keep their data there, such as Watcht): one sign-in per profile shared by every screen, what you watch sent to Trakt, My list mirrored to the Trakt watchlist, and your Trakt lists in Movies and Series. Rotten Tomatoes scores (IMDb when there's none), TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), API keys sent from your phone, programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
+  <tr><td><b>Extras</b></td><td>Rotten Tomatoes scores (IMDb when there's none), TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), API keys sent from your phone, programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
 </table>
 
 ## Install
@@ -118,6 +118,10 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 
 **Home** opens on a large picture of whatever has focus: the backdrop, the title's logo (with a TMDB key) or name, year, genres, rating and a short summary, or for a channel what's on now and next. It waits until you stop on a card, so scrolling quickly costs nothing. Below it are the rows: Continue watching, **Up next**, **Recommended for you**, up to two **Because you watched …** rows, your channels, then the language, newest and top-rated rows. Choose which rows show, and their order, in Settings → Library & guide → Home screen.
 
+**Movies and Series** open on the focused title large at the top, then rows: My list, Recently added, Top rated, *New in* each Home language, Dubbed, one row per genre, your MDBList and TMDB lists, and pinned categories. **Up** and **Down** move between rows, **Left** and **Right** along one; the last card of a row, **See all ›**, opens the whole list as a grid (**Back** returns to the rows). **Browse all categories** lists every category.
+
+**Live TV**: press **Right** on a channel to reach its ☆, and OK to make it a favourite (or take it off); holding OK on the channel does the same. In the player, while the controls show, **Up** reaches **Favourite**, **Channels** (the channel list, where each row has a ☆ too) and, on phones, **Play on TV**.
+
 **My list** collects the films and series you added with **My list** on their page and your favourite channels, with chips to show one kind. Hold OK on an item to remove it.
 
 ## Remote controls
@@ -170,7 +174,7 @@ Open **Settings** and choose a category. Back closes the open dialog or returns 
 | Category | What you can change |
 |---|---|
 | **Playback & subtitles** | Audio and subtitle languages, subtitle size and colour, autoplay, skip intervals, sleep timer, pause and rewind for live TV, and **Start on last channel**. **Advanced playback** contains stream format, user agent, **Match TV refresh rate to video** (off, seamless, or switch the TV's mode), **Audio output** (automatic, FFmpeg, or stereo), **Night mode**, **Volume boost**, **Dolby Vision** (play as HDR10 on TVs that can't show it), **Hardware tunneling**, stream information, and lip-sync. |
-| **Library & guide** | Preferred languages, Home rows, pinned and hidden categories, channel groups, guide source and offset, programme reminders, **Trakt**, and optional artwork and ratings keys. |
+| **Library & guide** | Preferred languages, Home rows, pinned and hidden categories, channel groups, guide source and offset, programme reminders, and optional artwork and ratings keys. |
 | **Profiles & parental controls** | Switch or manage profiles, set PINs, a kids profile's **year of birth**, hide adult categories, and set viewing limits and bedtime. An active kids profile reopens when Relay restarts. Use **Switch profile** and enter the parent PIN to leave it. |
 | **Account & sync** | Provider status, servers, refresh the playlist, sign-in, and household sync and screen management. |
 | **Appearance** | Theme, keyboard, and which screen opens at startup. |
@@ -200,7 +204,7 @@ A kids profile has a **year of birth**, asked for when the profile is made and c
 
 The same check decides everywhere: Home, Movies, Series, Live TV, Search, My list, detail and cast pages, playback (including channel versions, number keys, reminders, Continue watching and **Play on TV** from a phone).
 
-- **Films and series** pass when their certificate's age is at or below the child's (`G`, `U`, `TV-Y` from 0; `TV-Y7` from 7; `PG`, `TV-PG` from 9 with a children's or family genre, otherwise 13; `12`, `12A` from 12; `PG-13` from 13; `TV-14` from 14; `15` and `16` at those ages; `R`, `TV-MA`, `18` never). The certificate comes from TMDB, Trakt or MDBList, whichever Relay learned first.
+- **Films and series** pass when their certificate's age is at or below the child's (`G`, `U`, `TV-Y` from 0; `TV-Y7` from 7; `PG`, `TV-PG` from 9 with a children's or family genre, otherwise 13; `12`, `12A` from 12; `PG-13` from 13; `TV-14` from 14; `15` and `16` at those ages; `R`, `TV-MA`, `18` never). The certificate comes from TMDB or MDBList, whichever Relay learned first.
 - **Titles without a certificate** pass only when their category, genre or name marks them as children's material: pre-school from 0, kids from 6, family and animation from 9. Anime without a certificate outside a kids category doesn't pass.
 - **Horror, adult, crime and gore** words or genres never pass, at any age.
 - **Live TV** by channel type: kids channels at every age; documentary, sports and music from 9; news and entertainment from 13; everything else from 16. Adult and blocked words never pass.
@@ -234,7 +238,7 @@ A restore validates the whole file before replacing your data. A damaged backup,
 
 Treat backup files as personal: they include your viewing history, and an external guide address can contain your provider login if the provider builds it that way.
 
-The phone companion (Settings → Backup & phone) is a page a phone on the same Wi-Fi opens by scanning a QR code. It can sign the TV in, **send API keys** and the **Trakt app** (they are checked before they are saved, and a saved key is never shown on the page), turn on **sync** or replace its token, download a backup and restore one, and **edit your library** with the phone's keyboard: hide, show or pin categories and whole countries, reorder or remove favourite channels, and rename channels. It exists only while that screen is open, and its address includes a random code.
+The phone companion (Settings → Backup & phone) is a page a phone on the same Wi-Fi opens by scanning a QR code. It can sign the TV in, **send API keys** (they are checked before they are saved, and a saved key is never shown on the page), turn on **sync** or replace its token, download a backup and restore one, and **edit your library** with the phone's keyboard: hide, show or pin categories and whole countries, reorder or remove favourite channels, and rename channels. It exists only while that screen is open, and its address includes a random code.
 
 Other screens open the same page for one job only, and it refuses anything else:
 
@@ -242,7 +246,7 @@ Other screens open the same page for one job only, and it refuses anything else:
 |---|---|
 | Settings → Backup & phone → **Phone companion** (parent PIN when one is set) | Everything above |
 | The sign-in screen | Sign-in (plus the pairing link for *I already use Relay on another screen*) |
-| **Send from my phone** on a key row or in Trakt (parent PIN when one is set) | API keys and the Trakt app only |
+| **Send from my phone** on a key row (parent PIN when one is set) | API keys only |
 | **Turn on sync** (parent PIN when one is set) | Sync set-up only |
 | **Join sync from another screen** (parent PIN in Settings when one is set) | Pairing on the home network and the pairing link only |
 
@@ -255,7 +259,7 @@ Both the phone companion page and the Play on TV receiver answer only requests a
 
 - **Search** shows an *On TV* row: programmes on now (OK to watch) and later (OK sets a reminder). By default it covers channels whose guide Relay has already loaded. **Search the whole TV guide** downloads your provider's full guide for your languages and favourite channels (up to 1,500) every 12 hours. An external XMLTV guide, if set, is searched instead.
 - **Start over** in the channel panel plays the current programme from its beginning on channels with catch-up.
-- **How Watch next chooses:** it starts from the films you finished, the series you finished an episode of, and your My list, most recent first. With a TMDB key it asks TMDB for recommendations for the last five of them (kept for a week) and keeps only titles your provider has, matched by TMDB number or by title and year. Without a key it ranks your library by the same type (Sports, Kids, Documentary and so on), category, language and years, then rating and how recently it was added. With Trakt signed in for the profile, everything it watched on Trakt (in any app) counts as watched, its most recent Trakt watches fill up the five starting titles, and Trakt's own recommendations ("Recommended by Trakt") are blended in: a title both suggest moves up. With an MDBList key, saved scores nudge the order: up for Rotten Tomatoes 80% or more (or IMDb 7.5 or more), down below 40%. It never offers anything this profile has watched or started (in any copy), anything a kids profile's age or hidden category rules out, or anything marked Not interested. Each profile has its own; "Not interested" and Up next choices sync between screens. Nothing about it leaves the screen except the TMDB question, which carries only TMDB's number for the title, and Trakt's own reads for a signed-in profile.
+- **How Watch next chooses:** it starts from the films you finished, the series you finished an episode of, and your My list, most recent first. With a TMDB key it asks TMDB for recommendations for the last five of them (kept for a week) and keeps only titles your provider has, matched by TMDB number or by title and year. Without a key it ranks your library by the same type (Sports, Kids, Documentary and so on), category, language and years, then rating and how recently it was added. With an MDBList key, saved scores nudge the order: up for Rotten Tomatoes 80% or more (or IMDb 7.5 or more), down below 40%. It never offers anything this profile has watched or started (in any copy), anything a kids profile's age or hidden category rules out, or anything marked Not interested. Each profile has its own; "Not interested" and Up next choices sync between screens. Nothing about it leaves the screen except the TMDB question, which carries only TMDB's number for the title.
 - **Continue watching on the home screen** (Google TV and Android TV): movies and episodes you're partway through appear on the TV's own home screen. Choosing one opens Relay and resumes it on the same profile. Kids profiles and adult categories never appear there.
 
 </details>
@@ -314,7 +318,6 @@ If your Wi-Fi stops the screens from finding each other (some routers block this
 | Your provider login | The later change wins. Changing servers on one screen reloads the library on the others |
 | TMDB and MDBList keys, audio and subtitle languages, language order and Home languages, hidden and pinned categories, show each channel once, guide address and offset, search the whole guide, scores on posters, hide adult titles, Continue watching on the TV home screen, play next episode, jump sizes, "Are you still watching?" and whether setup is done | The later change wins, one setting at a time. Changing the audio language on one screen and the hidden categories on another keeps both |
 | Channel groups, renames, chosen channel versions, sort choices, audio and subtitle choice per series, reminders | The later change wins, per item |
-| The Trakt app (its ID and secret), whether to send what you watch and mirror My list, and **each profile's Trakt sign-in** | Settings: the later change wins. A sign-in: the newest one wins (see Trakt under Optional extras) |
 
 | Stays on each screen | Why |
 |---|---|
@@ -372,34 +375,12 @@ You can give the APK to a friend or relative. Nothing of yours is in it: no logi
 ## Optional extras
 
 <details>
-<summary><b>Trakt (and Watcht)</b></summary>
-
-Trakt keeps what you watch, your watchlist and your lists; apps that keep their data in Trakt, such as Watcht, show the same. Settings → Library & guide → **Trakt** (parent PIN when one is set).
-
-1. **Set up the Trakt app once.** On developer.trakt.tv: My Apps → Create an app, any name, type Development (you and up to 16 people you add can sign in). Use redirect URI `urn:ietf:wg:oauth:2.0:oob` if it is accepted, otherwise any `https://` address; Relay's code sign-in doesn't use it. Give Relay its Client ID, and its Client Secret only if Trakt shows one (apps made there now say *Not issued*), with **Send from my phone** (the phone page checks the ID with Trakt before saving) or **Type it here**. They are shared with your other screens by sync, are hidden in logs, and never go into backups. Changing or removing the app signs every profile out.
-2. **Sign each grown-up profile in once.** Choose the profile: a QR code for trakt.tv/activate and an 8-character code appear, with a countdown; approve on your phone and Relay notices by itself. Kids profiles never use Trakt.
-3. **One sign-in covers the household.** With sync on, the sign-in travels in the encrypted sync file, so your other screens have it after their next sync (**Sync now** in the Trakt dialog asks at once). Trakt sign-ins have to be renewed, and a renewal can be used only once, so one screen (the one that signed in) renews it and the others use what it shares. If that screen hasn't synced for a day, another takes over. If two renewals ever clash, the screen takes the newer sign-in from sync instead of asking you again; only when Trakt refuses everything does the dialog say *Needs signing in again*.
-
-What Relay does with it, for a signed-in profile:
-
-- **Sends what you watch** (films and episodes: start, pause, stop), so Trakt marks a title watched when you finish it. **Send what I watch to Trakt** turns it off.
-- **My list changes the Trakt watchlist**: adding or removing a title on any detail page, Home or My list adds or removes it on Trakt. A switch turns it off.
-- **Watch next** counts what you watched on Trakt as seen and blends in Trakt's recommendations (see *How Watch next chooses*).
-- **Lists**: your watchlist, Trakt's recommendations, up to six of your own lists, and Trending on Trakt appear in Movies and Series → Categories ▾, and Home gets **From your Trakt watchlist**.
-
-Without sync, a sign-in stays on the screen it was made on. Trakt's answers are kept for half an hour (history) to six hours (lists) and are read again after **Sync now**.
-
-</details>
-
-<details>
 <summary><b>Lists in Movies and Series</b></summary>
 
-**Categories ▾** in Movies and Series lists, after your language entries, the lists Relay could fill from what your provider has:
+Movies and Series show these as rows, and under **Browse all categories**, when Relay could fill them from what your provider has:
 
 | From | Lists | Needs |
 |---|---|---|
-| Trakt | Your Trakt watchlist, Recommended by Trakt, your own lists (up to six) | A signed-in profile |
-| Trakt | Trending on Trakt | The Trakt app set up |
 | MDBList | Your lists and lists you imported (up to five) | An MDBList key; each refresh uses about seven of the 900 daily requests |
 | TMDB | Trending this week, Top rated, Kids and family | A TMDB key |
 
@@ -646,8 +627,8 @@ flowchart TB
 | `telemetry/` | Sends opt-in daily usage rollups and user-triggered, scrubbed crash and diagnostic log uploads to the optional Cloudflare Worker (`tools/telemetry-worker/`). |
 | `update/` | Compares the installed build number with the latest GitHub Release (or pre-release, when opted in), verifies the downloaded package and signing key, and installs the APK. |
 | `tv/` | Puts movies and episodes in progress on the Google TV home screen; choosing one opens Relay at `relay://resume`. |
-| `trakt/`, `data/Trakt*` | Trakt sign-in with a code, the shared sign-in record and its single renewer, scrobbling, watchlist mirroring and cached reads. |
-| `lists/`, `data/CuratedLists` | Lists from Trakt, MDBList and TMDB matched to the library for Movies, Series and Home. |
+| `lists/`, `data/CuratedLists` | Lists from MDBList and TMDB matched to the library for Movies and Series. |
+| `data/BrowseRows`, `ui/Library` | The Movies and Series rows and their See all grids; rows are built off the screen thread with `buildTitleHead`, which stops early. |
 | `data/KidsAge`, `data/Access` | Kids ages from the year of birth, and the one check (`Restrictions`) every list and every way into playback goes through. |
 
 ### Finding a server and playing a stream
