@@ -646,14 +646,16 @@ private fun <T> Browser(
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
     // not in the sidebar, where it would fall when the rows went away.
     if (header != null) {
-        // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one.
+        // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one, and
+        // asks again until a poster really has focus: when the rows go away Android may hand focus to the
+        // sidebar a moment later.
         LaunchedEffect(header, items != null, stale) {
+            kotlinx.coroutines.delay(150)
             repeat(80) {
+                if (focusedCard[0] >= 0) return@LaunchedEffect
                 val card = cardRequesters[0]
-                val ok = if (card != null && !stale) runCatching { card.requestFocus() }.isSuccess
-                else if (items != null && items.isEmpty()) runCatching { chipsEntry.requestFocus() }.isSuccess
-                else false
-                if (ok) return@LaunchedEffect
+                if (card != null && !stale) runCatching { card.requestFocus() }
+                else if (items != null && items.isEmpty()) { runCatching { chipsEntry.requestFocus() }; return@LaunchedEffect }
                 kotlinx.coroutines.delay(100)
             }
         }
@@ -763,7 +765,11 @@ private fun <T> Browser(
                                 cardRequesters[index] = requester
                                 onDispose { if (cardRequesters[index] === requester) cardRequesters.remove(index) }
                             }
-                            Box(Modifier.focusRequester(requester).onFocusChanged { if (it.hasFocus) focusedCard[0] = index }) { card(item) }
+                            Box(
+                                Modifier.focusRequester(requester).onFocusChanged {
+                                    if (it.hasFocus) focusedCard[0] = index else if (focusedCard[0] == index) focusedCard[0] = -1
+                                },
+                            ) { card(item) }
                         }
                     }
                 }
