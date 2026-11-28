@@ -120,7 +120,7 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 
 **Movies and Series** open on the focused title large at the top, then rows: My list, Recently added, Top rated, *New in* each Home language, Dubbed, one row per genre, your MDBList and TMDB lists, and pinned categories. **Up** and **Down** move between rows, **Left** and **Right** along one; the last card of a row, **See all ›**, opens the whole list as a grid (**Back** returns to the rows). **Browse all categories** lists every category.
 
-**Live TV**: press **Right** on a channel to reach its ☆, and OK to make it a favourite (or take it off); holding OK on the channel does the same. In the player, while the controls show, **Up** reaches **Favourite**, **Channels** (the channel list, where each row has a ☆ too) and, on phones, **Play on TV**.
+**Live TV** keeps one row on top: **Guide grid**, **Favourites**, **All channels**, **Categories ▾**, **Find** and **Filters ▾** (recently watched, sort, pin, channel type, catch-up, HD and has-guide; the button shows how many are on). Press **Right** on a channel to reach its ☆, and OK to make it a favourite (or take it off); holding OK on the channel does the same. In the player, while the controls show, **Up** reaches **Favourite**, **Channels** (the channel list, where each row has a ☆ too) and, on phones, **Play on TV**.
 
 **My list** collects the films and series you added with **My list** on their page and your favourite channels, with chips to show one kind. Hold OK on an item to remove it.
 
@@ -204,12 +204,13 @@ A kids profile has a **year of birth**, asked for when the profile is made and c
 
 The same check decides everywhere: Home, Movies, Series, Live TV, Search, My list, detail and cast pages, playback (including channel versions, number keys, reminders, Continue watching and **Play on TV** from a phone).
 
-- **Films and series** pass when their certificate's age is at or below the child's (`G`, `U`, `TV-Y` from 0; `TV-Y7` from 7; `PG`, `TV-PG` from 9 with a children's or family genre, otherwise 13; `12`, `12A` from 12; `PG-13` from 13; `TV-14` from 14; `15` and `16` at those ages; `R`, `TV-MA`, `18` never). The certificate comes from TMDB or MDBList, whichever Relay learned first.
-- **Titles without a certificate** pass only when their category, genre or name marks them as children's material: pre-school from 0, kids from 6, family and animation from 9. Anime without a certificate outside a kids category doesn't pass.
+- **Films and series** pass when their certificate's age is at or below the child's (`G`, `U`, `TV-Y` from 0; `TV-Y7` from 7; `PG` from 9 with a children's or family genre, otherwise 13; `TV-PG` from 11; `12`, `12A` from 12; `PG-13` from 13; `TV-14` from 14; `15` and `16` at those ages; `R`, `TV-MA`, `18` never). The certificate comes from TMDB or MDBList, whichever Relay learned first.
+- **Titles without a certificate stay hidden until a parent approves them** (fail-closed): Settings → Profiles & parental controls → **Approve titles for …** (parent PIN). Approve a whole children's category at once, or single titles with **Find a title** (each shows the age its name and category suggest). A title approved on its own shows even if its name has a blocked word; titles in an approved category don't.
 - **Horror, adult, crime and gore** words or genres never pass, at any age.
-- **Live TV** by channel type: kids channels at every age; documentary, sports and music from 9; news and entertainment from 13; everything else from 16. Adult and blocked words never pass.
+- **Live TV shows only the channels a parent allowed** (fail-closed): Settings → Profiles & parental controls → **Live TV channels for …**. Relay recognises well-known children's channels by name (Baby TV, Nick Jr, Disney Junior, CBeebies for little ones; Cartoon Network, Nickelodeon, Disney Channel, PBS Kids, Pogo for kids; Nicktoons, Disney XD for tweens) and **Allow suggested up to age N** adds them at once; **Find a channel** adds any other. A programme's rating changes by the hour and providers rarely send one, so no channel is let through by its name or category.
 - Movies and Series show only children's categories under 13, and any category without a blocked word from 13 (each title is still checked).
 - Kids Home rows start with the child's own age group, then the younger ones.
+- **Movies and Series on a kids profile** show round character icons (what the child watches) above rows: **Watch again**, the child's own age group then the younger ones (*For little ones* 0–5, *For kids* 6–10, *For tweens* 11 and up), **Learn & discover**, **Music**, Recently added and your lists. The layout follows a kids-player plan worked out with Gemini: the same sections for every child, the age filtering behind the scenes.
 
 Screens still on 1.0.144 don't know the year of birth and keep their old kids rules. If such a screen edits that profile the year can be lost, and the newer screens then show the lock again rather than letting anything through.
 
