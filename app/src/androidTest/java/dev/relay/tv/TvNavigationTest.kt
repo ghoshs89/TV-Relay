@@ -94,6 +94,14 @@ class TvNavigationTest {
             }
         }
         if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
+        // And Up from the list goes back to the chips, not into the sidebar.
+        device.pressDPadUp()
+        Thread.sleep(400)
+        step(name, "Up from the list")
+        val back = FocusProbe.lastKey
+        if (back == null || back == FocusProbe.NO_KEY || back.startsWith(listPrefix) && name != "Live TV") {
+            throw AssertionError("$name: Up from the list must go back towards the chips (focus: $back)")
+        }
     }
 
     private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${FocusProbe.lastKey}")

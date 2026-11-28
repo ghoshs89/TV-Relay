@@ -38,6 +38,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
@@ -404,6 +413,27 @@ private fun <T> Browser(
 ) {
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(false) }
+    // On a TV the compact hero leaves a tall gap between the chip rows and the grid, and Android's focus
+    // search then prefers a sidebar icon to the first poster. Down from the chips and Up from the grid's
+    // first row are therefore steered here (found on the TV emulator, TvNavigationTest).
+    val chipsEntry = remember { FocusRequester() }
+    val cardRequesters = remember { HashMap<Int, FocusRequester>() }
+    val focusedCard = remember { IntArray(1) { -1 } }
+    val downToGrid: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
+        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || stale) false
+        else {
+            val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+            val target = first?.let { cardRequesters[it] }
+            target != null && runCatching { target.requestFocus() }.isSuccess
+        }
+    }
+    val upToChips: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
+        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionUp) false
+        else {
+            val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedCard[0] }
+            info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.isSuccess
+        }
+    }
     val selectedObj = remember(cats, selected) { cats.firstOrNull { it.id == selected } }
     val inPickerCat = selected !in PRESET_IDS
     val pickerChipLabel = if (inPickerCat && selectedObj != null) {
@@ -439,6 +469,7 @@ private fun <T> Browser(
 
             // Row 2: Quick filter chips (Languages, Dubbed, Genres).
             LazyRow(
+                modifier = Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid),
                 contentPadding = PaddingValues(start = side, end = side, top = 2.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -478,14 +509,22 @@ private fun <T> Browser(
                 val enabled = LocalFocusEnabled.current
                 CompositionLocalProvider(LocalFocusEnabled provides (enabled && !stale)) {
                     LazyVerticalGrid(
+                        modifier = Modifier.onPreviewKeyEvent(upToChips)
+                            .weight(1f).fillMaxWidth().alpha(if (stale) 0.35f else 1f).fadeEdges(),
                         columns = GridCells.Adaptive(150.dp),
-                        modifier = Modifier.weight(1f).fillMaxWidth().alpha(if (stale) 0.35f else 1f).fadeEdges(),
                         state = gridState,
                         contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp, start = side, end = side),
                         horizontalArrangement = Arrangement.spacedBy(22.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
-                        items(items, key = itemKey) { card(it) }
+                        itemsIndexed(items, key = { _, item -> itemKey(item) }) { index, item ->
+                            val requester = remember { FocusRequester() }
+                            DisposableEffect(index, requester) {
+                                cardRequesters[index] = requester
+                                onDispose { if (cardRequesters[index] === requester) cardRequesters.remove(index) }
+                            }
+                            Box(Modifier.focusRequester(requester).onFocusChanged { if (it.hasFocus) focusedCard[0] = index }) { card(item) }
+                        }
                     }
                 }
             }
