@@ -123,7 +123,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     var kidsGate: () -> Int? = { null }
 
     /** What TMDB already told us about a title (memory only), for its certificate and genres. */
-    var titleInfo: (tv: Boolean, tmdbId: String?, name: String) -> Tmdb.Info? = { _, _, _ -> null }
+    var titleInfo: (tv: Boolean, tmdbId: String?, name: String, year: String?) -> Tmdb.Info? = { _, _, _, _ -> null }
 
     private val catCues = java.util.concurrent.ConcurrentHashMap<String, KidsAge.CategoryCues>()
 
@@ -159,7 +159,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val catName = if (tv) seriesCatName(cat) else vodCatName(cat)
         val c = cues((if (tv) "s:" else "m:") + cat, catName)
         if (c.blocked) return null
-        val facts = TitleCert.read((if (tv) "s:" else "m:") + id, learnedMeta) { titleInfo(tv, tmdbId, name) }
+        val facts = TitleCert.read((if (tv) "s:" else "m:") + id, learnedMeta) { titleInfo(tv, tmdbId, name, year) }
         if (facts.saved) {
             // Seen only in TMDB's memory cache, which trims itself: now saved with the title (see [TitleCert]).
             pendingMetaDirty = true
@@ -1031,12 +1031,14 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         if (bump) {
             Snapshot.withMutableSnapshot { langVersion++ }
         }
+        // Each save takes its copy inside the lock, so a slower earlier save can't land over a newer one, and
+        // writes a temporary file first, so a power cut mid-write can't leave a cut-off file (and lose it all).
         if (saveLang) {
-            val keep = learned.snapshot(LearnedLangs.MAX_SAVED)
             val write = {
                 synchronized(learnedWrite) {
                     try {
-                        learnedFile.writeText(Jsons.json.encodeToString(LANG_MAP, keep))
+                        val keep = learned.snapshot(LearnedLangs.MAX_SAVED)
+                        writeReplacing(learnedFile, Jsons.json.encodeToString(LANG_MAP, keep))
                     } catch (e: Exception) {
                         AppLog.w("Catalog", "Couldn't save title languages", e)
                     }
@@ -1045,11 +1047,11 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             appScope?.launch(Dispatchers.IO) { write() } ?: write()
         }
         if (saveMeta) {
-            val keep = learnedMeta.snapshot(LearnedMeta.MAX_SAVED)
             val write = {
                 synchronized(metaWrite) {
                     try {
-                        learnedMetaFile.writeText(Jsons.json.encodeToString(META_MAP, keep))
+                        val keep = learnedMeta.snapshot(LearnedMeta.MAX_SAVED)
+                        writeReplacing(learnedMetaFile, Jsons.json.encodeToString(META_MAP, keep))
                     } catch (e: Exception) {
                         AppLog.w("Catalog", "Couldn't save title metadata", e)
                     }
@@ -1057,6 +1059,24 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             }
             appScope?.launch(Dispatchers.IO) { write() } ?: write()
         }
+    }
+
+    private fun writeReplacing(target: File, text: String) {
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            throw java.io.IOException("Couldn't move ${target.name} into place")
+        }
+    }
+
+    /**
+     * Reads the saved title languages and metadata now, off the screen thread, so the first screen that asks
+     * doesn't do it. Called once the app has started.
+     */
+    fun warmLearned() {
+        learned
+        learnedMeta
     }
 
     /** Library size, how long indexing took and memory in use, for the report and the log. */

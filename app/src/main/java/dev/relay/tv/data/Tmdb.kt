@@ -91,11 +91,15 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     private val personNameToId = ConcurrentHashMap<String, String>()
     private val disk = diskDir?.let { TmdbDiskCache(it) }
 
-    private fun cacheKey(tv: Boolean, tmdbId: String?, title: String): String =
-        "${if (tv) "tv" else "movie"}:${validTmdbId(tmdbId) ?: title}"
+    /**
+     * By TMDB number when the provider gave one; otherwise by title **and year**, so two films with the same
+     * name don't share one answer (and one certificate, which decides what a kids profile may see).
+     */
+    private fun cacheKey(tv: Boolean, tmdbId: String?, title: String, year: String?): String =
+        "${if (tv) "tv" else "movie"}:" + (validTmdbId(tmdbId) ?: (title + (cleanYear(year)?.let { "|$it" } ?: "")))
 
     /** What is already in RAM for a title (safe on the main thread); null when not yet loaded. */
-    fun cached(tv: Boolean, tmdbId: String?, title: String): Info? = cache[cacheKey(tv, tmdbId, title)]
+    fun cached(tv: Boolean, tmdbId: String?, title: String, year: String? = null): Info? = cache[cacheKey(tv, tmdbId, title, year)]
 
     /** Cached filmography for a cast member (safe on the main thread). */
     fun cachedPerson(personId: String?, name: String): PersonCredits? {
@@ -104,8 +108,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     }
 
     /** What is already known about a title without asking TMDB (RAM, then 7-day disk cache on IO). */
-    suspend fun cachedOrDisk(tv: Boolean, tmdbId: String?, title: String): Info? {
-        val key = cacheKey(tv, tmdbId, title)
+    suspend fun cachedOrDisk(tv: Boolean, tmdbId: String?, title: String, year: String? = null): Info? {
+        val key = cacheKey(tv, tmdbId, title, year)
         cache[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             disk?.read(key, Info.serializer())?.also {
@@ -119,7 +123,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
             if (key.isBlank()) return@withContext null
             val type = if (tv) "tv" else "movie"
             val cleanId = validTmdbId(tmdbId)
-            val cacheKey = "$type:${cleanId ?: title}"
+            val cacheKey = cacheKey(tv, tmdbId, title, year)
             cache[cacheKey]?.let { return@withContext it }
             disk?.read(cacheKey, Info.serializer())?.let {
                 keep(cacheKey, it)
@@ -132,7 +136,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                     if (year != null && year.length == 4) {
                         b.addQueryParameter(if (tv) "first_air_date_year" else "year", year)
                     }
-                    get(b.build(), key).at("results").arr()?.firstOrNull().at("id").str()
+                    pickSearchHit(get(b.build(), key).at("results").arr().orEmpty(), year, tv)
                 } ?: return@withContext null
 
                 val certSection = if (tv) "content_ratings" else "release_dates"
@@ -353,6 +357,25 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         private val PREFIX = Regex("^\\s*[\\[(|]?\\s*[A-Z]{2,4}\\s*[\\])|]?\\s*[-:|]\\s+")
         private val TAGS = Regex("(?i)\\b(4k|uhd|fhd|hd|sd|hevc|h265|multi|vostfr|sub|dub)\\b")
         private val YEAR = Regex("[(\\[]\\s*(19|20)\\d{2}\\s*[)\\]]")
+
+        /** A four-digit year from a provider field ("2019", "2019-05-02"), or null. */
+        internal fun cleanYear(raw: String?): String? {
+            val y = raw?.trim()?.take(4) ?: return null
+            return y.takeIf { it.length == 4 && it.all(Char::isDigit) && (it.startsWith("19") || it.startsWith("20")) }
+        }
+
+        /**
+         * The search result to use: with a year, the first whose release year is within one of it (TMDB's
+         * year filter is only a hint for series, and dates differ by country); without one, the first result.
+         * Null when no result agrees, so a same-named film never lends its certificate.
+         */
+        internal fun pickSearchHit(results: List<JsonElement>, year: String?, tv: Boolean): String? {
+            val want = cleanYear(year)?.toInt() ?: return results.firstOrNull().at("id").str()
+            return results.firstOrNull { r ->
+                val got = cleanYear((if (tv) r.at("first_air_date") else r.at("release_date")).str())?.toInt()
+                got != null && kotlin.math.abs(got - want) <= 1
+            }.at("id").str()
+        }
 
         /** Positive numeric TMDB id, or null when empty or a provider placeholder like "0". */
         fun validTmdbId(raw: String?): String? =

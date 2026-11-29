@@ -523,15 +523,27 @@ private fun TitleOrLogo(name: String, logo: String?, compact: Boolean) {
     }
 }
 
+/** A cast member's key in the row: TMDB's number when known, otherwise the name. */
+internal fun castKey(p: Tmdb.Person): String = p.id?.let { "id:$it" } ?: "n:" + p.name.trim().lowercase()
+
+/**
+ * The people for the Cast row, each once. TMDB lists an actor once per role, and a provider's cast text can
+ * repeat a name; two cards with the same key in one row crash the page.
+ */
+internal fun castList(people: List<Tmdb.Person>, providerCast: String?): List<Tmdb.Person> {
+    val list = people.ifEmpty {
+        providerCast?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.map { Tmdb.Person(it) }.orEmpty()
+    }
+    return list.distinctBy(::castKey).take(if (people.isEmpty()) 10 else 12)
+}
+
 /** Cast with photos from TMDB; the provider's names alone when that is all there is. */
 @Composable
 private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix: String) {
     val nav = LocalNav.current
-    val list = people.ifEmpty {
-        providerCast?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(10)?.map { Tmdb.Person(it) }.orEmpty()
-    }
-    Rail("Cast", list, key = { it.name }, hint = "OK: movies & shows") { p ->
-        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(112.dp), key = "$keyPrefix:cast:${p.name}", scaleOnFocus = 1.04f) { f ->
+    val list = castList(people, providerCast)
+    Rail("Cast", list, key = { castKey(it) }, hint = "OK: movies & shows") { p ->
+        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(112.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
             Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(84.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initials(p.name), color = Palette.dim, fontSize = 22.sp, fontWeight = FontWeight.Bold)

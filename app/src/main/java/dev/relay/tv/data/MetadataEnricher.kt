@@ -133,7 +133,7 @@ class MetadataEnricher(
 
                     val catName = if (t.tv) catalog.seriesCatName(t.categoryId) else catalog.vodCatName(t.categoryId)
                     // 1. Free 7-day TMDB disk/RAM cache hit first.
-                    val cached = tmdb.cachedOrDisk(t.tv, t.tmdbId, t.name)
+                    val cached = tmdb.cachedOrDisk(t.tv, t.tmdbId, t.name, t.year)
                     if (cached != null) {
                         catalog.learnTitleMeta(
                             key = t.key,

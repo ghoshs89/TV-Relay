@@ -25,6 +25,7 @@ import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -109,6 +110,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         catalog = Catalog(this, api)
         catalog.custom = { store.channelCustom }
         catalog.appScope = appScope
+        // Saved title languages and certificates are read here, not by whichever screen asks first.
+        appScope.launch(Dispatchers.IO) { catalog.warmLearned() }
         catalog.preferredVersions = { store.settings.preferredVersions }
         catalog.guideSearchScope = {
             val s = store.settings
@@ -131,14 +134,15 @@ class RelayApp : Application(), ImageLoaderFactory {
             if (cached?.first === approvals) cached.second
             else approvals.toSet().also { approvalsCache.set(approvals to it) }
         }
-        var channelsFrom: List<String>? = null
-        var channelSet: Set<String> = emptySet()
+        // One holder, so a thread can never pair one child's list with another child's set.
+        val channelsCache = java.util.concurrent.atomic.AtomicReference<Pair<List<String>, Set<String>>?>()
         catalog.kidsChannels = {
-            val l = session.profile?.takeIf { it.kids }?.kidsChannels.orEmpty()
-            if (l !== channelsFrom) { channelsFrom = l; channelSet = l.toHashSet() }
-            channelSet
+            val channels = session.profile?.takeIf { it.kids }?.kidsChannels.orEmpty()
+            val cached = channelsCache.get()
+            if (cached?.first === channels) cached.second
+            else channels.toHashSet().also { channelsCache.set(channels to it) }
         }
-        catalog.titleInfo = { tv, id, name -> if (::tmdb.isInitialized) tmdb.cached(tv, id, name) else null }
+        catalog.titleInfo = { tv, id, name, year -> if (::tmdb.isInitialized) tmdb.cached(tv, id, name, year) else null }
         catalog.guide = XmltvGuide(this, http)
         Palette.neutral = store.settings.neutralTheme
         ReminderCenter.start(appScope)

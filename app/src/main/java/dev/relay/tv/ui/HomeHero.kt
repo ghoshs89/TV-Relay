@@ -74,13 +74,13 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
     val key = app.store.settings.tmdbKey
     var info by remember(settled) {
         mutableStateOf(
-            (settled as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name) },
+            (settled as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name, r.year) },
         )
     }
     LaunchedEffect(settled, key) {
         val t = settled as? HeroFocus.Title ?: return@LaunchedEffect
         val r = t.ref ?: return@LaunchedEffect
-        if (info == null) info = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name)
+        if (info == null) info = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name, r.year)
         if (info == null && key.isNotBlank()) info = app.tmdb.lookup(key, r.tv, r.tmdbId, r.name, r.year)
         // Keep what TMDB said (certificate, genres, language) with the title, as the detail page does, so a
         // kids profile can still open it after TMDB's memory cache has moved on.

@@ -420,7 +420,7 @@ class Suggestions(private val app: RelayApp) {
         val c = app.catalog
         val mHits = ArrayList<TitleRef>()
         for (m in c.movies) {
-            val info = app.tmdb.cached(false, m.tmdbId, m.name) ?: continue
+            val info = app.tmdb.cached(false, m.tmdbId, m.name, m.year) ?: continue
             if (info.people.any { it.name.equals(person.name, true) }) {
                 val r = TitleRef.of(m, c.movieLang(m.id), c.vodCatKindOf(m.categoryId))
                 if (allow(r)) mHits += r
@@ -428,7 +428,7 @@ class Suggestions(private val app: RelayApp) {
         }
         val sHits = ArrayList<TitleRef>()
         for (sr in c.series) {
-            val info = app.tmdb.cached(true, sr.tmdbId, sr.name) ?: continue
+            val info = app.tmdb.cached(true, sr.tmdbId, sr.name, sr.year) ?: continue
             if (info.people.any { it.name.equals(person.name, true) }) {
                 val r = TitleRef.of(sr, c.seriesLang(sr.id), c.seriesCatKindOf(sr.categoryId))
                 if (allow(r)) sHits += r
