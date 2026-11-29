@@ -205,6 +205,9 @@ fun MoviesTab() {
             if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
             kidsAge?.let { a -> ui.movieAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.movieAgeBand?.first,
+        ).copy(
+            kidsProfileId = pid.takeIf { kidsAge != null },
+            kidsApprovals = catalog.kidsApprovals(),
         ),
         titleGeneration(catalog), ui.movieLists, catalog.movieSource,
     )
@@ -403,6 +406,9 @@ fun SeriesTab() {
             if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
             kidsAge?.let { a -> ui.seriesAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.seriesAgeBand?.first,
+        ).copy(
+            kidsProfileId = pid.takeIf { kidsAge != null },
+            kidsApprovals = catalog.kidsApprovals(),
         ),
         titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
     )

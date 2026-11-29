@@ -53,12 +53,24 @@ fun <T> rememberTitleList(
     cache: TitleListCache<T>,
     source: TitleSource<T>,
 ): TitleListState<T> {
-    var built by remember { mutableStateOf<Pair<TitleQuery, List<T>>?>(null) }
-    val last = remember { LastShown<T>() }
+    var built by remember(generation, query.kidsProfileId, query.kidsApprovals) {
+        mutableStateOf<Pair<TitleQuery, List<T>>?>(null)
+    }
+    val last = remember(query.kidsProfileId, query.kidsAge, query.kidsApprovals, generation.takeIf { query.kidsAge != null }) {
+        LastShown<T>()
+    }
+    val currentQuery by androidx.compose.runtime.rememberUpdatedState(query)
+    val currentGeneration by androidx.compose.runtime.rememberUpdatedState(generation)
     LaunchedEffect(query, generation) {
         if (cache.get(generation, query) == null) {
             val t0 = System.currentTimeMillis()
             val items = withContext(Dispatchers.Default) { buildTitleList(source, query) { ensureActive() } }
+            val app = dev.relay.tv.RelayApp.instance
+            if (currentQuery != query || currentGeneration != generation ||
+                (query.kidsProfileId != null && (app.session.profileId != query.kidsProfileId ||
+                    app.catalog.kidsApprovals() != query.kidsApprovals))) {
+                return@LaunchedEffect
+            }
             cache.put(generation, query, items)
             built = query to items
             val ms = System.currentTimeMillis() - t0

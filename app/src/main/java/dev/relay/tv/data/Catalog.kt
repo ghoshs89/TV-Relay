@@ -164,6 +164,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             // Seen only in TMDB's memory cache, which trims itself: now saved with the title (see [TitleCert]).
             pendingMetaDirty = true
             titleFactsChanged()
+            pendingNotifyDirty = true
             if (metaSaveQueued.compareAndSet(false, true)) {
                 appScope?.launch { delay(5_000); metaSaveQueued.set(false); commitMetaUpdates() } ?: metaSaveQueued.set(false)
             }

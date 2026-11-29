@@ -344,7 +344,8 @@ fun HomeTab() {
     // Kids profiles: the child's age from the year of birth (re-read each minute, so it changes on 1 January).
     catalog.minute
     val kidsAge = catalog.kidsGate()
-    val restrictions = remember(restrict, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) { catalog.restrictions(restrict) }
+    val kidsApprovals = catalog.kidsApprovals()
+    val restrictions = remember(pid, restrict, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) { catalog.restrictions(restrict) }
 
     // The store hands back the same list until something is written, so these are worked out
     // again only when the history, favourites or channels really change.
@@ -353,7 +354,7 @@ fun HomeTab() {
         ref != null && restrictions.allowsTitle(ref.tv, ref.id)
     }
     val history = store.history(pid)
-    val continueWatching = remember(history, restrict, isKids, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
+    val continueWatching = remember(history, restrict, isKids, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
         history.filter { e ->
             e.kind != "live" && e.inProgress && when (e.kind) {
                 "movie" -> e.streamId.toIntOrNull()?.let { allowsRef(suggestions.ref(false, it)) } == true
@@ -375,7 +376,7 @@ fun HomeTab() {
             .filter { restrictions.allowsChannel(it.id) }
             .distinctBy { it.id }
     }
-    val myList = remember(favs, restrict, isKids, kidsAge, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
+    val myList = remember(favs, restrict, isKids, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
         favs.filter { f ->
             f.kind != "live" && when (f.kind) {
                 "movie" -> allowsRef(suggestions.ref(false, f.id))
@@ -395,7 +396,7 @@ fun HomeTab() {
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
-    var hero by remember { mutableStateOf<HeroFocus?>(null) }
+    var hero by remember(pid, kidsApprovals) { mutableStateOf<HeroFocus?>(null) }
     val firstHero = remember(continueWatching, upNext, recs, kidsByAge, catalog.libraryVersion) {
         continueWatching.firstOrNull()?.let { heroOf(app, it) }
             ?: upNext.firstOrNull()?.let { heroOfUpNext(app, it) }

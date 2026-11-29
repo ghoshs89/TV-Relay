@@ -32,8 +32,11 @@ data class TitleQuery(
     val dubbedOnly: Boolean = false,
     /** On a kids profile, the child's age: only titles suited to it are kept ([KidsAge.BLOCKED] keeps none). */
     val kidsAge: Int? = null,
-    /** With [kidsAge]: only titles for this age and up (an age-group row such as "For kids", 6 to 10). */
+    /** With [kidsAge]: only titles for this age and up (an age-group row such as "For kids", 0 to 9). */
     val ageFrom: Int? = null,
+    /** Separates grids for children with different permissions, including children of the same age. */
+    val kidsProfileId: String? = null,
+    val kidsApprovals: Set<String> = emptySet(),
 )
 
 /** What [buildTitleList] reads from the library. Implemented by [Catalog] for movies and for series; fakes in tests. */
