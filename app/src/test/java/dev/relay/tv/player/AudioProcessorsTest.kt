@@ -49,6 +49,19 @@ class AudioProcessorsTest {
         assertEquals(0f, m[6], 0f)
         val leftSum = (0 until 6).sumOf { m[it * 2].toDouble() }
         assertTrue(leftSum <= 1.0001)
-        assertEquals(null, StereoDownmix.coefficients(3))
+    }
+
+    @Test
+    fun everyChannelCountFromOneToEightHasAMixThatCannotClip() {
+        // Media3 stops playback when a channel count has no matrix (AC-3 3/2, AAC 5.0, quad, 6.1...).
+        for (n in 1..8) {
+            val m = StereoDownmix.coefficients(n)
+            assertTrue("no mix for $n channels", m != null)
+            assertEquals(n * 2, m!!.size)
+            for (side in 0..1) assertTrue((0 until n).sumOf { m[it * 2 + side].toDouble() } <= 1.0001)
+            // Left and right get the same total, so the picture of the sound stays centred.
+            assertEquals((0 until n).sumOf { m[it * 2].toDouble() }, (0 until n).sumOf { m[it * 2 + 1].toDouble() }, 1e-4)
+        }
+        assertEquals(null, StereoDownmix.coefficients(9))
     }
 }

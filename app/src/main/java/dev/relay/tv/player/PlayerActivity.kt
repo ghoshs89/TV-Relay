@@ -434,6 +434,15 @@ class PlayerActivity : ComponentActivity() {
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
             ) { audioDecoder = decoderName }
+
+            // A decoder let go (for example, a channel whose sound now goes straight to the receiver) stops being named.
+            override fun onVideoDecoderReleased(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String,
+            ) { if (videoDecoder == decoderName) videoDecoder = null }
+
+            override fun onAudioDecoderReleased(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String,
+            ) { if (audioDecoder == decoderName) audioDecoder = null }
         })
         // Refresh rate: "seamless" is Media3's own (Surface.setFrameRate only when the TV can switch without blanking);
         // "off" stops even that; "always" also switches the display mode (FrameRateMatcher, once the video is ready).
@@ -1265,6 +1274,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun updateUpNext() {
         if (!::player.isInitialized || !::upNext.isInitialized || req.live) return
+        // Not over a failure, time's-up or still-watching panel: OK belongs to that panel then.
+        if (failing || (::stillWatching.isInitialized && stillWatching.asking)) return upNext.hide()
         val item = currentItem() ?: return upNext.hide()
         val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return upNext.hide()
         val offer = UpNextRules.offer(item.kind, dur, player.currentPosition, player.hasNextMediaItem(), app.store.settings.autoNext, upNextHiddenFor == item.key)
@@ -1350,17 +1361,18 @@ class PlayerActivity : ComponentActivity() {
             reminder.dismiss()
             return
         }
-        if (::upNext.isInitialized && upNext.shown) {
-            upNextHiddenFor = currentItem()?.key
-            upNext.hide()
-            return
-        }
         if (channelOverlayOpen) {
             closeChannelOverlay()
             return
         }
+        // The controls close before the Up next card, so leaving during the last 30 s takes the usual presses.
         if (view.isControllerFullyVisible) {
             view.hideController()
+            return
+        }
+        if (::upNext.isInitialized && upNext.shown) {
+            upNextHiddenFor = currentItem()?.key
+            upNext.hide()
             return
         }
         val now = SystemClock.uptimeMillis()

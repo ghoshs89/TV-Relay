@@ -80,10 +80,16 @@ class BoostNightProcessor(private val boostDb: Int, private val night: Boolean) 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (boostDb == 0 && !night) return AudioProcessor.AudioFormat.NOT_SET
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
-        channels = inputAudioFormat.channelCount
-        if (channels !in 1..8) return AudioProcessor.AudioFormat.NOT_SET
-        dynamics = Dynamics(inputAudioFormat.sampleRate, boostDb, night)
+        if (inputAudioFormat.channelCount !in 1..8) return AudioProcessor.AudioFormat.NOT_SET
+        // Nothing changes yet: audio in the old format may still be draining through. The new format
+        // takes over at the next flush (see onFlush).
         return inputAudioFormat
+    }
+
+    override fun onFlush() {
+        // Media3 makes the configured format current just before this; a fresh compressor starts with it.
+        channels = inputAudioFormat.channelCount
+        dynamics = Dynamics(inputAudioFormat.sampleRate, boostDb, night)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -113,12 +119,24 @@ class BoostNightProcessor(private val boostDb: Int, private val night: Boolean) 
 object StereoDownmix {
     private const val C = 0.7071f
 
-    /** Coefficients, rows = input channels (Android order: FL FR FC LFE BL BR SL SR), cols = L R. */
+    /**
+     * Coefficients, rows = input channels in Android's order for that count, cols = L R:
+     * 3 = FL FR FC; 4 = FL FR BL BR (quad); 5 = FL FR FC BL BR; 6 = FL FR FC LFE BL BR;
+     * 7 = FL FR FC LFE BL BR BC (6.1); 8 = FL FR FC LFE BL BR SL SR. Every count from 1 to 8 has one:
+     * Media3 stops playback when a stream's channel count has no matrix.
+     */
     fun coefficients(inputChannels: Int): FloatArray? {
         val rows: List<FloatArray> = when (inputChannels) {
             1 -> listOf(floatArrayOf(1f, 1f))
             2 -> listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f))
+            3 -> listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, C))
+            4 -> listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, 0f), floatArrayOf(0f, C))
+            5 -> listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, C), floatArrayOf(C, 0f), floatArrayOf(0f, C))
             6 -> listOf(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, C), floatArrayOf(0f, 0f), floatArrayOf(C, 0f), floatArrayOf(0f, C))
+            7 -> listOf(
+                floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, C), floatArrayOf(0f, 0f),
+                floatArrayOf(C, 0f), floatArrayOf(0f, C), floatArrayOf(0.5f, 0.5f),
+            )
             8 -> listOf(
                 floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(C, C), floatArrayOf(0f, 0f),
                 floatArrayOf(C, 0f), floatArrayOf(0f, C), floatArrayOf(C, 0f), floatArrayOf(0f, C),
@@ -132,6 +150,6 @@ object StereoDownmix {
     }
 
     fun processor(): ChannelMixingAudioProcessor = ChannelMixingAudioProcessor().apply {
-        for (n in listOf(1, 2, 6, 8)) coefficients(n)?.let { putChannelMixingMatrix(ChannelMixingMatrix(n, 2, it)) }
+        for (n in 1..8) coefficients(n)?.let { putChannelMixingMatrix(ChannelMixingMatrix(n, 2, it)) }
     }
 }

@@ -13,13 +13,17 @@ object DecoderChoice {
     const val DV_OFF = "off"
 
     /**
-     * Which decoder types to ask for a Dolby Vision stream: its own; HEVC (the HDR10 base layer) when
-     * there is no Dolby Vision decoder (auto); or HEVC first, for TVs whose Dolby Vision decoder fails (hevc).
+     * Which decoder types to ask for a Dolby Vision stream: its own; or HEVC first, for TVs whose Dolby
+     * Vision decoder fails (hevc).
+     *
+     * On a TV without a Dolby Vision decoder (auto) nothing is substituted here. Media3 itself adds the HEVC
+     * (or AVC) decoder for the profiles whose base layer is plain HDR10 or SDR (8.x, 4, 9), judged from the
+     * stream's codec string. Profile 5 has no such base layer: an HEVC decoder shows it in pink and green, so
+     * it must fail with a clear message instead.
      */
     fun dolbyVisionMimes(mode: String, hasDolbyVisionDecoder: Boolean): List<String> = when (mode) {
         DV_HEVC -> listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_DOLBY_VISION)
-        DV_OFF -> listOf(MimeTypes.VIDEO_DOLBY_VISION)
-        else -> if (hasDolbyVisionDecoder) listOf(MimeTypes.VIDEO_DOLBY_VISION) else listOf(MimeTypes.VIDEO_H265)
+        else -> listOf(MimeTypes.VIDEO_DOLBY_VISION)
     }
 
     /** Hardware decoders before software-only ones, otherwise in the order Android gave. */
@@ -44,6 +48,9 @@ class RelayMediaCodecSelector(private val dvMode: String) : MediaCodecSelector {
         } else {
             base.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
         }
+        // Video only: Media3 orders some audio decoders on purpose (Google's raw decoder before vendors' ones,
+        // which decode inconsistently; a faulty FLAC decoder last), and vendor audio decoders report hardware.
+        if (!MimeTypes.isVideo(mimeType)) return infos
         return DecoderChoice.hardwareFirst(infos) { it.hardwareAccelerated && !it.softwareOnly }
     }
 }

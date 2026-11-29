@@ -14,9 +14,11 @@ class DecoderChoiceTest {
     }
 
     @Test
-    fun dolbyVisionFallsBackToHevc() {
+    fun dolbyVisionFallsBackToHevcOnlyWhenAsked() {
         assertEquals(listOf(MimeTypes.VIDEO_DOLBY_VISION), DecoderChoice.dolbyVisionMimes(DecoderChoice.DV_AUTO, hasDolbyVisionDecoder = true))
-        assertEquals(listOf(MimeTypes.VIDEO_H265), DecoderChoice.dolbyVisionMimes(DecoderChoice.DV_AUTO, hasDolbyVisionDecoder = false))
+        // Without a Dolby Vision decoder nothing is substituted: Media3 falls back only for profiles with an
+        // HDR10/SDR base layer, so Profile 5 fails cleanly instead of showing pink and green.
+        assertEquals(listOf(MimeTypes.VIDEO_DOLBY_VISION), DecoderChoice.dolbyVisionMimes(DecoderChoice.DV_AUTO, hasDolbyVisionDecoder = false))
         assertEquals(MimeTypes.VIDEO_H265, DecoderChoice.dolbyVisionMimes(DecoderChoice.DV_HEVC, hasDolbyVisionDecoder = true).first())
         assertEquals(listOf(MimeTypes.VIDEO_DOLBY_VISION), DecoderChoice.dolbyVisionMimes(DecoderChoice.DV_OFF, hasDolbyVisionDecoder = false))
     }

@@ -119,6 +119,8 @@ class MetadataEnricher(
         startWorkerIfNeeded()
     }
 
+    // Synchronized so two callers can't both see no worker and start two.
+    @Synchronized
     private fun startWorkerIfNeeded() {
         if (worker?.isActive == true) return
         worker = scope.launch(Dispatchers.IO) {
