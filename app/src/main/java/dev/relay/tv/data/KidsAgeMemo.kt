@@ -1,6 +1,6 @@
 package dev.relay.tv.data
 
-import java.util.concurrent.ConcurrentHashMap
+import java.util.HashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -14,15 +14,15 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class KidsAgeMemo {
     /** The inputs besides the title, compared by identity: the sets and maps are replaced, never changed. */
-    class Stamp(val facts: Int, val approvals: Set<String>, val movies: Any, val series: Any) {
+    class Stamp(val facts: Int, val approvals: Set<String>, val movies: Map<Int, Movie>, val series: Map<Int, Series>) {
         fun sameAs(o: Stamp) = facts == o.facts && approvals === o.approvals && movies === o.movies && series === o.series
     }
 
-    private val movies = ConcurrentHashMap<Int, Int>()
-    private val series = ConcurrentHashMap<Int, Int>()
+    private val movies = HashMap<Int, Int>()
+    private val series = HashMap<Int, Int>()
     private val facts = AtomicInteger()
     private val lock = Any()
-    @Volatile private var current: Stamp? = null
+    private var current: Stamp? = null
 
     /** A certificate, genres or approval-relevant fact arrived: answers worked out before may be out of date. */
     fun factsChanged() {
@@ -31,23 +31,22 @@ class KidsAgeMemo {
 
     val factsVersion: Int get() = facts.get()
 
-    fun get(tv: Boolean, id: Int, stamp: Stamp, judge: () -> Int?): Int? {
-        val now = sync(stamp)
+    fun get(tv: Boolean, id: Int, stamp: Stamp, judge: (Stamp) -> Int?): Int? {
         val map = if (tv) series else movies
-        map[id]?.let { return if (it == NONE) null else it }
-        val age = judge()
-        synchronized(lock) { if (current === now) map[id] = age ?: NONE }
-        return age
-    }
-
-    private fun sync(stamp: Stamp): Stamp {
-        current?.let { if (it.sameAs(stamp)) return it }
-        synchronized(lock) {
-            current?.let { if (it.sameAs(stamp)) return it }
-            movies.clear(); series.clear()
-            current = stamp
-            return stamp
+        val generation = synchronized(lock) {
+            val active = current?.takeIf { it.sameAs(stamp) } ?: stamp.also {
+                movies.clear()
+                series.clear()
+                current = it
+            }
+            map[id]?.let { return if (it == NONE) null else it }
+            active
         }
+        val age = judge(stamp)
+        synchronized(lock) {
+            if (current === generation && factsVersion == stamp.facts) map[id] = age ?: NONE
+        }
+        return age
     }
 
     private companion object {
@@ -65,11 +64,14 @@ object TitleCert {
 
     fun read(key: String, learned: LearnedMeta, info: () -> Tmdb.Info?): Facts {
         val meta = learned.get(key)
-        if (meta?.cert != null) return Facts(meta.cert, meta.genres, saved = false)
-        val i = info()
-        val genres = meta?.genres?.takeIf { it.isNotEmpty() } ?: i?.genres.orEmpty()
-        val cert = i?.certification?.takeIf { it.isNotBlank() }
-        val saved = cert != null && learned.put(key, cert = cert, genres = i.genres)
-        return Facts(cert, genres, saved)
+        val cached = info()
+        val cert = KidsAge.preferredCertificate(meta?.cert, cached?.certification)
+        if (cert == meta?.cert) {
+            return Facts(cert, meta?.genres?.ifEmpty { cached?.genres.orEmpty() } ?: cached?.genres.orEmpty(), saved = false)
+        }
+        val saved = learned.put(key, cert = cert, genres = cached?.genres.orEmpty())
+        // A metadata worker may have committed stronger evidence while the cache was read.
+        val result = learned.get(key)
+        return Facts(result?.cert, result?.genres.orEmpty(), saved)
     }
 }

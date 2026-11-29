@@ -75,14 +75,14 @@ class BrowseRowsTest {
     @Test
     fun kidsRowsFollowTheChildsAgeGroupsOwnFirst() {
         val rows = BrowseRows.buildKids("__recent", "__again", hasAgain = true, childAge = 8, lists = emptyList())
-        assertEquals(listOf("again", "age:kids", "age:little", "learn", "music", "recent"), rows.map { it.id })
+        assertEquals(listOf("again", "age:kids", "learn", "music", "recent"), rows.map { it.id })
         val kids = rows.first { it.id == "age:kids" }
-        assertEquals(6, kids.ageFrom)
-        assertEquals(10, kids.ageTo)
+        assertEquals(0, kids.ageFrom)
+        assertEquals(9, kids.ageTo)
         val little = BrowseRows.buildKids("r", "a", hasAgain = false, childAge = 3, lists = emptyList())
-        assertEquals(listOf("age:little", "learn", "music", "recent"), little.map { it.id })
+        assertEquals(listOf("age:kids", "learn", "music", "recent"), little.map { it.id })
         val tween = BrowseRows.buildKids("r", "a", false, 13, emptyList())
-        assertEquals(listOf("age:tweens", "age:kids", "age:little"), tween.filter { it.id.startsWith("age:") }.map { it.id })
+        assertEquals(listOf("age:teens", "age:preteens", "age:kids"), tween.filter { it.id.startsWith("age:") }.map { it.id })
     }
 
     @Test

@@ -35,18 +35,18 @@ class KidsBirthYearTest {
 
     @Test
     fun certificatesSetTheYoungestAge() {
-        assertEquals(0, KidsAge.certAge("G"))
-        assertEquals(0, KidsAge.certAge("U"))
-        assertEquals(7, KidsAge.certAge("TV-Y7"))
-        assertEquals(9, KidsAge.certAge("PG"))
-        assertEquals(12, KidsAge.certAge("12A"))
-        assertEquals(13, KidsAge.certAge("PG-13"))
-        assertEquals(14, KidsAge.certAge("TV-14"))
-        assertEquals(16, KidsAge.certAge("UA16+"))
-        assertEquals(18, KidsAge.certAge("R"))
-        assertEquals(18, KidsAge.certAge("A"))
-        assertNull(KidsAge.certAge("NR"))
-        assertEquals(11, KidsAge.certAge("11+"))
+        assertEquals(KidsAge.Rating.Age(0), KidsAge.ratingOf("G"))
+        assertEquals(KidsAge.Rating.Age(0), KidsAge.ratingOf("U"))
+        assertEquals(KidsAge.Rating.Age(7), KidsAge.ratingOf("TV-Y7"))
+        assertEquals(KidsAge.Rating.Age(9), KidsAge.ratingOf("PG"))
+        assertEquals(KidsAge.Rating.Age(12), KidsAge.ratingOf("12A"))
+        assertEquals(KidsAge.Rating.Age(13), KidsAge.ratingOf("PG-13"))
+        assertEquals(KidsAge.Rating.Age(14), KidsAge.ratingOf("TV-14"))
+        assertEquals(KidsAge.Rating.Age(16), KidsAge.ratingOf("UA16+"))
+        assertEquals(KidsAge.Rating.Age(18), KidsAge.ratingOf("R"))
+        assertEquals(KidsAge.Rating.Age(18), KidsAge.ratingOf("A"))
+        assertEquals(KidsAge.Rating.Unrated, KidsAge.ratingOf("NR"))
+        assertEquals(KidsAge.Rating.Age(11), KidsAge.ratingOf("11+"))
     }
 
     @Test
@@ -80,8 +80,8 @@ class KidsBirthYearTest {
 
     @Test
     fun tvPgIsForElevenAndUp() {
-        assertEquals(11, KidsAge.certAge("TV-PG"))
-        assertEquals(9, KidsAge.certAge("PG"))
+        assertEquals(KidsAge.Rating.Age(11), KidsAge.ratingOf("TV-PG"))
+        assertEquals(KidsAge.Rating.Age(9), KidsAge.ratingOf("PG"))
     }
 
     @Test
@@ -97,9 +97,38 @@ class KidsBirthYearTest {
 
     @Test
     fun ownAgeBandComesFirst() {
-        assertEquals(listOf("7-9", "0-6"), KidsAge.bandsFor(8))
-        assertEquals(listOf("13-17", "10-12", "7-9", "0-6"), KidsAge.bandsFor(15))
-        assertEquals(listOf("0-6"), KidsAge.bandsFor(2))
+        for (age in listOf(0, 5, 6, 9, 10, 12, 13, 17)) {
+            val order = when (age) {
+                in 0..9 -> listOf("kids")
+                in 10..12 -> listOf("preteens", "kids")
+                else -> listOf("teens", "preteens", "kids")
+            }
+            assertEquals(order, KidsAge.groupsFor(age).map { it.id })
+            assertEquals(order.first(), KidsAge.groupOf(age)?.id)
+        }
+    }
+
+    @Test
+    fun preschoolNamesNeverLowerExplicitRatings() {
+        for (name in listOf("Junior Film", "Junior Series")) {
+            for ((rating, floor) in listOf("3+" to 3, "6+" to 6, "G" to 0, "TV-Y" to 0)) {
+                assertEquals(floor, KidsAge.minAge(name, "Disney Junior", rating))
+            }
+        }
+    }
+
+    @Test
+    fun approvalsDistinguishAbsentUnratedAndUnknownRatings() {
+        for (rating in listOf(null, "", "NR", "UNRATED", "Not rated", "N/A", "NONE")) {
+            assertNull(KidsAge.minAge("Film", "Kids", rating))
+            assertEquals(0, KidsAge.minAge("Film", "Kids", rating, approvedTitle = true))
+            assertEquals(0, KidsAge.minAge("Film", "Kids", rating, approvedCategory = true))
+        }
+        assertEquals(KidsAge.Rating.Unknown, KidsAge.ratingOf("ZZ"))
+        assertNull(KidsAge.minAge("Film", "Kids", "ZZ", approvedCategory = true))
+        assertEquals(0, KidsAge.minAge("Film", "Kids", "ZZ", approvedTitle = true))
+        assertNull(KidsAge.minAge("Film", "Kids", "18+", approvedTitle = true))
+        assertNull(KidsAge.minAge("Film", "Kids", "ZZ", adult = true, approvedTitle = true))
     }
 
     private val movies = mapOf(1 to ("m1" to 0), 2 to ("m2" to 13), 3 to ("m3" to null))

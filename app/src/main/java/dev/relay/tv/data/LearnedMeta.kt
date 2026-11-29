@@ -49,7 +49,7 @@ class LearnedMeta {
     ): Boolean {
         val prev = map[key]
         val next = TitleMeta(
-            cert = cert?.takeIf { it.isNotBlank() } ?: prev?.cert,
+            cert = KidsAge.preferredCertificate(prev?.cert, cert),
             genres = genres.ifEmpty { prev?.genres.orEmpty() },
             originalLang = originalLang ?: prev?.originalLang,
             dubbed = dubbed ?: prev?.dubbed ?: false,

@@ -135,7 +135,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
      * profile can filter a library of 166,000 films quickly.
      */
     fun titleMinAge(tv: Boolean, id: Int): Int? =
-        ageMemo.get(tv, id, KidsAgeMemo.Stamp(ageMemo.factsVersion, kidsApprovals(), movieById, seriesById)) { judgeTitleAge(tv, id) }
+        ageMemo.get(tv, id, KidsAgeMemo.Stamp(ageMemo.factsVersion, kidsApprovals(), movieById, seriesById)) { judgeTitleAge(tv, id, it) }
 
     /** [titleMinAge]'s answers, judged once per title until something they depend on changes. */
     private val ageMemo = KidsAgeMemo()
@@ -144,16 +144,16 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     /** A certificate or other title facts arrived: kids answers worked out before may be out of date. */
     fun titleFactsChanged() = ageMemo.factsChanged()
 
-    private fun judgeTitleAge(tv: Boolean, id: Int): Int? {
+    private fun judgeTitleAge(tv: Boolean, id: Int, stamp: KidsAgeMemo.Stamp): Int? {
         val name: String
         val cat: String
         val tmdbId: String?
         val year: String?
         if (tv) {
-            val s = seriesById[id] ?: return null
+            val s = stamp.series[id] ?: return null
             name = s.name; cat = s.categoryId; tmdbId = s.tmdbId; year = s.year
         } else {
-            val m = movieById[id] ?: return null
+            val m = stamp.movies[id] ?: return null
             name = m.name; cat = m.categoryId; tmdbId = m.tmdbId; year = m.year
         }
         val catName = if (tv) seriesCatName(cat) else vodCatName(cat)
@@ -163,20 +163,21 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         if (facts.saved) {
             // Seen only in TMDB's memory cache, which trims itself: now saved with the title (see [TitleCert]).
             pendingMetaDirty = true
+            titleFactsChanged()
             if (metaSaveQueued.compareAndSet(false, true)) {
                 appScope?.launch { delay(5_000); metaSaveQueued.set(false); commitMetaUpdates() } ?: metaSaveQueued.set(false)
             }
         }
         val cert = facts.cert
         val genres = facts.genres
-        if (cert == null) {
+        if (KidsAge.ratingOf(cert) !is KidsAge.Rating.Age) {
             // No certificate: only what a parent approved, one title or its whole category (fail-closed).
-            val approved = kidsApprovals()
+            val approved = stamp.approvals
             if (approved.isEmpty()) return null
             val byCategory = KidsApprovals.categoryKey(tv, cat) in approved
             val byTitle = KidsApprovals.titleKey(TitleVersions.groupKey(tv, name, year, tmdbId)) in approved
             if (!byCategory && !byTitle) return null
-            return KidsAge.minAge(name, catName, null, genres, approvedTitle = byTitle, approvedCategory = byCategory)
+            return KidsAge.minAge(name, catName, cert, genres, approvedTitle = byTitle, approvedCategory = byCategory)
         }
         return KidsAge.minAge(name, catName, certification = cert, genres = genres)
     }

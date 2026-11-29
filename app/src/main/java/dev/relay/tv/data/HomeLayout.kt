@@ -51,7 +51,6 @@ object HomeLayout {
     }
 
     const val KIDS_AGE_PREFIX = "kidsAge:"
-    val KIDS_BANDS = listOf("${KIDS_AGE_PREFIX}0-6", "${KIDS_AGE_PREFIX}7-9", "${KIDS_AGE_PREFIX}10-12")
 
     fun label(id: String): String = when (id) {
         UP_NEXT -> "Up next"
@@ -67,7 +66,7 @@ object HomeLayout {
         TOP_MOVIES -> "Top rated movies"
         TOP_SERIES -> "Top rated series"
         else -> when {
-            id.startsWith(KIDS_AGE_PREFIX) -> KidsAge.bandLabel(id.removePrefix(KIDS_AGE_PREFIX))
+            id.startsWith(KIDS_AGE_PREFIX) -> KidsAge.GROUPS.firstOrNull { KIDS_AGE_PREFIX + it.id == id }?.label ?: id
             id.startsWith(LANG) -> "New in ${Langs.label(id.removePrefix(LANG))}"
             else -> id
         }

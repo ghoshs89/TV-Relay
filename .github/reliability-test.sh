@@ -29,7 +29,7 @@ fi
 bash .github/smoke-test.sh "$apk"
 adb uninstall dev.relay.tv
 
-# Upgrade the published 1.0.126 APK in place. The fixture uses that version's preference keys
+# Upgrade the published 1.0.178 APK in place. The fixture uses that version's preference keys
 # and a synthetic provider. Only the disposable CI emulator has root.
 adb install "$baseline"
 adb shell am start -W -n dev.relay.tv/.MainActivity
@@ -46,7 +46,11 @@ import xml.etree.ElementTree as ET
 data = {
     "account": {"name": "Upgrade test", "hosts": ["http://10.0.2.2:8099"],
                 "username": "bench", "password": "bench"},
-    "profiles": [{"id": "fixture", "name": "Upgrade profile"}],
+    "profiles": [
+        {"id": "fixture", "name": "Upgrade profile"},
+        {"id": "kids", "name": "Kids upgrade profile", "kids": True, "birthYear": 2020,
+         "kidsApproved": ["t:demo"], "kidsChannels": ["v:demo"]},
+    ],
     "settings": {"setupDone": True, "subSize": 3, "autoNext": False},
     "fav_fixture": [{"kind": "movie", "id": 100001, "name": "Upgrade favourite"}],
     "hist_fixture": [{"key": "movie:100001", "kind": "movie", "title": "Upgrade movie",
@@ -76,5 +80,5 @@ before, after = (dict((node.attrib["name"], node.text) for node in ET.parse(p).g
 for key in ("profiles", "fav_fixture", "hist_fixture", "settings"):
     assert json.loads(before[key]) == json.loads(after[key]), f"Upgrade changed {key}"
 assert before["last_profile"] == after["last_profile"]
-print("Signed upgrade preserved the profile, favourite, watch entry, resume position and settings.")
+print("Signed upgrade preserved profiles, parental approvals, favourite, watch entry, resume position and settings.")
 PY

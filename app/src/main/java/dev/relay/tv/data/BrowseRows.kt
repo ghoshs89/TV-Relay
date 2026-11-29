@@ -48,15 +48,6 @@ object BrowseRows {
         return out.distinctBy { it.id }.take(MAX)
     }
 
-    /** Age groups for kids profiles, as in the parent's guide: little ones, kids, tweens. */
-    data class AgeGroup(val id: String, val label: String, val from: Int, val to: Int)
-
-    val AGE_GROUPS = listOf(
-        AgeGroup("little", "For little ones", 0, 5),
-        AgeGroup("kids", "For kids", 6, 10),
-        AgeGroup("tweens", "For tweens", 11, KidsAge.MAX_KID_AGE),
-    )
-
     /**
      * The rows of a kids profile's Movies or Series page: Watch again, the child's own age group then the
      * younger ones, Learn & discover, Music, Recently added, and the parent's TMDB/MDBList lists. Titles
@@ -71,8 +62,7 @@ object BrowseRows {
     ): List<BrowseRow> {
         val out = ArrayList<BrowseRow>()
         if (hasAgain) out += BrowseRow("again", "Watch again", again)
-        val groups = AGE_GROUPS.filter { it.from <= childAge }
-        for (g in groups.reversed()) out += BrowseRow("age:${g.id}", g.label, recent, ageFrom = g.from, ageTo = g.to)
+        for (g in KidsAge.groupsFor(childAge)) out += BrowseRow("age:${g.id}", g.label, recent, ageFrom = g.from, ageTo = g.to)
         out += BrowseRow("learn", "Learn & discover", recent, kind = ContentKinds.DOCS)
         out += BrowseRow("music", "Music", recent, kind = ContentKinds.MUSIC)
         out += BrowseRow("recent", "Recently added", recent)

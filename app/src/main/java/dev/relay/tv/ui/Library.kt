@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.type
@@ -141,7 +142,7 @@ fun MoviesTab() {
         LaunchedEffect(heads) {
             heads?.filter { (r, _) -> r.lang == Langs.HI || r.dubbed || r.kind == ContentKinds.KIDS }?.forEach { app.enricher.enqueueVisibleMovies(it.second) }
         }
-        var rowHero by remember { mutableStateOf<HeroFocus?>(null) }
+        var rowHero by remember(pid, heads) { mutableStateOf<HeroFocus?>(null) }
         val firstRowHero = remember(heads, catalog.langVersion) {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { m -> HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) }
         }
@@ -339,7 +340,7 @@ fun SeriesTab() {
         LaunchedEffect(heads) {
             heads?.filter { (r, _) -> r.lang == Langs.HI || r.dubbed || r.kind == ContentKinds.KIDS }?.forEach { app.enricher.enqueueVisibleSeries(it.second) }
         }
-        var rowHero by remember { mutableStateOf<HeroFocus?>(null) }
+        var rowHero by remember(pid, heads) { mutableStateOf<HeroFocus?>(null) }
         val firstRowHero = remember(heads, catalog.langVersion) {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { sr -> HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) }
         }
@@ -841,12 +842,18 @@ private fun <T> rememberRowHeads(
     generation: Long,
     source: dev.relay.tv.data.TitleSource<T>,
 ): List<Pair<BrowseRow, List<T>>>? {
-    val ui = RelayApp.instance.ui
-    // A kids profile's approvals decide which titles without a certificate pass, so a change rebuilds the rows.
-    val approvals = RelayApp.instance.catalog.kidsApprovals()
-    val inputs: Any = listOf(generation, rows, queries, approvals)
+    val app = RelayApp.instance
+    val ui = app.ui
+    val pid = app.session.profileId
+    // Profile and approvals are part of the key, even when two kids are the same age.
+    val approvals = app.catalog.kidsApprovals()
+    val inputs = listOf(pid, generation, rows, queries, approvals)
+    val build = remember(page, inputs) { ProfileRowBuild(pid) }
+    val currentBuild by androidx.compose.runtime.rememberUpdatedState(build)
     @Suppress("UNCHECKED_CAST")
-    var heads by remember(page) { mutableStateOf(ui.browseHeads[page]?.second as List<Pair<BrowseRow, List<T>>>?) }
+    var heads by remember(page, inputs) {
+        mutableStateOf(ui.browseHeads[page]?.takeIf { it.first == inputs }?.second as List<Pair<BrowseRow, List<T>>>?)
+    }
     LaunchedEffect(page, inputs) {
         @Suppress("UNCHECKED_CAST")
         val kept = ui.browseHeads[page]?.takeIf { it.first == inputs }?.second as List<Pair<BrowseRow, List<T>>>?
@@ -857,6 +864,9 @@ private fun <T> rememberRowHeads(
         val t0 = System.currentTimeMillis()
         val built = withContext(Dispatchers.Default) {
             rows.zip(queries).map { (r, q) -> r to buildTitleHead(source, q) { ensureActive() } }.filter { it.second.isNotEmpty() }
+        }
+        if (!build.canPublish(app.session.profileId, currentBuild) || app.catalog.kidsApprovals() != approvals) {
+            return@LaunchedEffect
         }
         @Suppress("UNCHECKED_CAST")
         ui.browseHeads[page] = inputs to (built as List<Pair<BrowseRow, List<Any?>>>)
@@ -890,7 +900,7 @@ private fun <T> BrowseRowsPage(
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().fadeEdges(),
+                Modifier.weight(1f).fillMaxWidth().fadeEdges().testTag("browse-rows"),
                 state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
             ) {

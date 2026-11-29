@@ -30,13 +30,25 @@ class KidsAgeMemoTest {
             KidsAge.minAge("Film", "Kids", certification = later.cert, genres = later.genres))
     }
 
-    @Test fun savedCertificateWinsAndMemoryIsNotAsked() {
+    @Test fun stricterCachedCertificateWinsAndSurvivesCacheEviction() {
         val learned = LearnedMeta()
         learned.put("m:2", cert = "PG")
-        var asked = false
-        val f = TitleCert.read("m:2", learned) { asked = true; info("R") }
-        assertEquals("PG", f.cert)
-        assertFalse(asked)
+        assertEquals("R", TitleCert.read("m:2", learned) { info("R") }.cert)
+        assertEquals("R", TitleCert.read("m:2", learned) { null }.cert)
+    }
+
+    @Test fun weakerRatingsNeverReplaceStrongerSavedEvidence() {
+        for ((first, second, expected) in listOf(
+            Triple("18+", "PG", "18+"), Triple("PG", "18+", "18+"),
+            Triple("PG", "NR", "PG"), Triple("PG", "ZZ", "PG"),
+            Triple("ZZ", "NR", "ZZ"),
+        )) {
+            val learned = LearnedMeta()
+            learned.put("m:2", cert = first)
+            learned.put("m:2", cert = second)
+            val reloaded = LearnedMeta().apply { load(learned.snapshot()) }
+            assertEquals(expected, TitleCert.read("m:2", reloaded) { info(second) }.cert)
+        }
     }
 
     @Test fun noCertificateAnywhereStaysUnrated() {
@@ -65,7 +77,7 @@ class KidsAgeMemoTest {
         val memo = KidsAgeMemo()
         var answer: Int? = 6
         var judged = 0
-        fun ask(approvals: Set<String>, m: Any = movies) =
+        fun ask(approvals: Set<String>, m: Map<Int, Movie> = movies) =
             memo.get(false, 9, KidsAgeMemo.Stamp(memo.factsVersion, approvals, m, series)) { judged++; answer }
 
         val approved = setOf("t:film")
@@ -98,6 +110,37 @@ class KidsAgeMemoTest {
         val again = memo.get(false, 1, KidsAgeMemo.Stamp(memo.factsVersion, new, movies, series)) { judged++; null }
         assertNull("the old answer must not be reused under the new approvals", again)
         assertEquals(1, judged)
+    }
+
+    @Test fun inFlightJudgmentAndCacheHitsStayWithTheirOwnApprovals() {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val approved = setOf("t:title")
+            val denied = emptySet<String>()
+            for ((first, second) in listOf(approved to denied, denied to approved)) {
+                val memo = KidsAgeMemo()
+                val started = java.util.concurrent.CountDownLatch(1)
+                val resume = java.util.concurrent.CountDownLatch(1)
+                fun stamp(approvals: Set<String>) = KidsAgeMemo.Stamp(memo.factsVersion, approvals, movies, series)
+                fun age(approvals: Set<String>): Int? = if ("t:title" in approvals) 0 else null
+
+                val inFlight = executor.submit<Int?> {
+                    memo.get(false, 1, stamp(first)) { captured ->
+                        started.countDown()
+                        check(resume.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        age(captured.approvals)
+                    }
+                }
+                assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(age(second), memo.get(false, 1, stamp(second)) { age(it.approvals) })
+                assertEquals(age(second), memo.get(false, 1, stamp(second)) { error("expected cache hit") })
+                resume.countDown()
+                assertEquals(age(first), inFlight.get(5, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(age(second), memo.get(false, 1, stamp(second)) { error("old answer overwrote cache") })
+            }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test fun kidsChannelKeysFromTheIndexMatchTheNameRule() {

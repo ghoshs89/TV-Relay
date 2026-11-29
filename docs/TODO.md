@@ -14,6 +14,8 @@ The plans so far are finished. What they did, measured and learned is in [HISTOR
 
 ## To do
 
+On the physical TV, check the signed upgrade from 1.0.178, switch between two kids profiles with different approvals, and play a parent-approved title marked NR. See [the kids age-group plan](PLAN-kids-age-groups.md).
+
 | # | Item | Notes |
 |---|---|---|
 | 14 | Optional protocol bumps after all screens update | Once every screen in the household runs the hardening release or newer: switch `ParentPin.hash` default output from `v1` to `v2$` PBKDF2 (verification already accepts both), and optionally add a commitment message before key exchange in `Pairing` (`/pair/*`). |

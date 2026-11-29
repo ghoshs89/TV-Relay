@@ -215,7 +215,7 @@ jobs:
       - name: Download the signed upgrade baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.0.126 --pattern 'Relay-1.0.126.apk' --dir upgrade-baseline
+        run: gh release download v1.0.178 --pattern 'Relay-1.0.178.apk' --dir upgrade-baseline
 
       - name: Check playback, profiles, guide and signed upgrade on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -225,7 +225,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/reliability-test.sh out/Relay-1.0.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.126.apk
+          script: bash .github/reliability-test.sh out/Relay-1.0.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.178.apk
 
   screenshots:
     if: github.event_name == 'workflow_dispatch' && inputs.screenshots
@@ -277,8 +277,11 @@ jobs:
   # The only job that can write to the repository. Runs on main after both checks passed, takes the
   # APK "build" made, checks it is byte for byte that APK and signed with the Relay key, and publishes it.
   publish:
-    needs: [build, device-check]
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.prerelease)
+    needs: [build, device-check, screenshots]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.device-check.result == 'success' &&
+      (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped') &&
+      (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.prerelease)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

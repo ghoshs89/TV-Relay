@@ -101,7 +101,6 @@ data class Profile(
     val kidsChannels: List<String> = emptyList(),
 ) {
     /** The old age tier (before a year of birth existed). Kept so older data still reads. */
-    fun effectiveKidsAge(): Int = KidsAge.normalizeMaxAge(kidsMaxAge)
 
     /** This kids profile's age now, or null when it has no year of birth (or is not a kids profile). */
     fun kidsAge(year: Int = KidsAge.currentYear()): Int? = if (kids) KidsAge.ageFromBirthYear(birthYear, year) else null

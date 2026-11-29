@@ -124,12 +124,12 @@ class RelayApp : Application(), ImageLoaderFactory {
         // Kids profiles: the age gate follows the profile on screen and its year of birth.
         catalog.kidsGate = { dev.relay.tv.data.KidsAge.gateOf(session.profile) }
         // A kids profile's approvals and allowed channels, as sets made once per change of the list.
-        var approvedFrom: List<String>? = null
-        var approvedSet: Set<String> = emptySet()
+        val approvalsCache = java.util.concurrent.atomic.AtomicReference<Pair<List<String>, Set<String>>?>()
         catalog.kidsApprovals = {
-            val l = session.profile?.takeIf { it.kids }?.kidsApproved.orEmpty()
-            if (l !== approvedFrom) { approvedFrom = l; approvedSet = l.toHashSet() }
-            approvedSet
+            val approvals = session.profile?.takeIf { it.kids }?.kidsApproved.orEmpty()
+            val cached = approvalsCache.get()
+            if (cached?.first === approvals) cached.second
+            else approvals.toSet().also { approvalsCache.set(approvals to it) }
         }
         var channelsFrom: List<String>? = null
         var channelSet: Set<String> = emptySet()

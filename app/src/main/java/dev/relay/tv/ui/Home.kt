@@ -389,7 +389,7 @@ fun HomeTab() {
     store.dismissed(pid.orEmpty())
     val stamp = Suggestions.stamp(app, favs)
     LaunchedEffect(stamp) { suggestions.refresh(stamp) }
-    val watchNext = suggestions.state.takeIf { it.stamp.startsWith(pid.orEmpty() + "|") }
+    val watchNext = suggestions.state.takeIf { if (isKids) it.stamp == stamp else it.stamp.startsWith(pid.orEmpty() + "|") }
     val upNext = watchNext?.upNext.orEmpty()
     val recs = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
     val kidsByAge = watchNext?.kidsByAge.orEmpty()

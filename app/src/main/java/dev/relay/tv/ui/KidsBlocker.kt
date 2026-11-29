@@ -40,8 +40,8 @@ fun YearOfBirthDialog(name: String, current: Int, onDismiss: () -> Unit, onSave:
     TvDialog(onDismiss, width = 560.dp) {
         Text("Year of birth for $name", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
-            "Relay shows only what suits this age: films and series by their certificate, children's titles when there is none, " +
-                "and Live TV by type of channel. The age goes up by one every 1 January.",
+            "Films and series follow their age ratings. Unrated titles need a parent’s approval. Unfamiliar ratings need approval for that specific title. " +
+                "Live TV shows the channels a parent allowed. The age goes up by one every 1 January.",
             fontSize = Type.small, color = Palette.dim,
         )
         Text(KidsAge.birthYearLabel(year, now), fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.accent)

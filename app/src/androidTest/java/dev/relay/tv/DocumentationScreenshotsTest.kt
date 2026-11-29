@@ -9,6 +9,10 @@ import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +20,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.relay.tv.data.Account
+import dev.relay.tv.data.KidsAge
+import dev.relay.tv.data.KidsApprovals
+import dev.relay.tv.data.TitleVersions
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
@@ -27,6 +34,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -34,6 +42,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @OptIn(UnstableApi::class)
 class DocumentationScreenshotsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val app get() = RelayApp.instance
@@ -100,9 +110,11 @@ class DocumentationScreenshotsTest {
                 scenario.onActivity { app.ui.tab = 5 }
                 waitFor("About & diagnostics")
                 capture(folder, "settings")
+                captureKidsGallery(scenario, folder)
             }
         }
         instrumentation.runOnMainSync {
+            app.session.profile = profile
             app.pendingPlay = PlayRequest(
                 profile.id, listOf(PlayItem("movie:100001", "movie", demoTitle, "2026", streamId = "100001", ext = "ts")), 0,
             )
@@ -124,6 +136,56 @@ class DocumentationScreenshotsTest {
             assertTrue("The demo movie must play", paused)
             assertTrue("The paused title should appear", device.wait(Until.hasObject(By.textStartsWith(demoTitle)), 5_000))
             capture(folder, if (layout == "tv") "player-paused" else "phone-paused", settleMs = 400)
+        }
+    }
+
+    private fun captureKidsGallery(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
+        val titles = app.catalog.movies.take(4)
+        val unrated = titles.first()
+        val teen = Profile("gallery-teen", "Teen demo", kids = true, birthYear = KidsAge.currentYear() - 15)
+        val approval = KidsApprovals.titleKey(TitleVersions.groupKey(false, unrated.name, unrated.year, unrated.tmdbId))
+        val child = Profile("gallery-child", "Kids demo", kids = true, birthYear = KidsAge.currentYear() - 4, kidsApproved = listOf(approval))
+        val sibling = child.copy(id = "gallery-sibling", name = "Sibling demo", kidsApproved = emptyList())
+        scenario.onActivity {
+            for ((movie, rating) in titles.zip(listOf("NR", "G", "12+", "PG-13"))) {
+                app.catalog.learnTitleMeta("m:${movie.id}", isoCode = null, cert = rating, deferNotify = true)
+            }
+            app.catalog.commitMetaUpdates()
+            app.store.profiles = listOf(profile, teen, child, sibling)
+            app.session.profile = teen
+            app.ui.tab = 2
+        }
+        waitFor("Browse all categories ▾")
+        for (group in KidsAge.GROUPS.asReversed()) {
+            compose.onNodeWithTag("browse-rows").performScrollToNode(hasText(group.label))
+            waitFor(group.label)
+            capture(folder, "kids-${group.id}", settleMs = 300)
+        }
+        scenario.onActivity { app.session.profile = child }
+        compose.onNodeWithTag("browse-rows").performScrollToNode(hasText("For kids (0–9)"))
+        assertTrue(app.catalog.restrictions(true).allowsTitle(false, unrated.id))
+        scenario.onActivity { app.session.profile = sibling }
+        compose.onNodeWithTag("browse-rows").performScrollToNode(hasText("For kids (0–9)"))
+        assertTrue(!app.catalog.restrictions(true).allowsTitle(false, unrated.id))
+        scenario.onActivity {
+            app.session.profile = child
+            app.pendingPlay = PlayRequest(
+                child.id, listOf(PlayItem(
+                    "movie:${unrated.id}", "movie", unrated.name, unrated.year,
+                    streamId = unrated.id.toString(), ext = "ts",
+                )), 0,
+            )
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { player ->
+            repeat(60) {
+                var playing = false
+                player.onActivity { activity ->
+                    playing = (findPlayer(activity.window.decorView)?.player?.currentPosition ?: 0L) >= 1_000L
+                }
+                if (playing) return
+                Thread.sleep(200)
+            }
+            throw AssertionError("The child should be able to play the individually approved NR title")
         }
     }
 

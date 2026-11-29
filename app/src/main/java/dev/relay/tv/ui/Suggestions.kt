@@ -72,23 +72,10 @@ class Suggestions(private val app: RelayApp) {
         else c.movieById[id]?.let { TitleRef.of(it, c.movieLang(it.id), c.vodCatKindOf(it.categoryId)) }
     }
 
-    /** Kids age band (6, 9, or 12) for a library title, or null if not kids-eligible. */
-    fun kidsBandOf(t: TitleRef): Int? {
-        val c = app.catalog
-        val catName = if (t.tv) c.seriesCatName(t.categoryId) else c.vodCatName(t.categoryId)
-        val meta = if (t.tv) c.seriesMeta(t.id) else c.movieMeta(t.id)
-        val cached = app.tmdb.cached(t.tv, t.tmdbId, t.name)
-        val cert = meta?.cert ?: cached?.certification
-        val genres = meta?.genres?.ifEmpty { cached?.genres.orEmpty() } ?: cached?.genres.orEmpty()
-        return KidsAge.classifyAgeBand(t.name, catName, certification = cert, genres = genres)
-    }
-
     /** What the profile may see: adult category rules, hidden categories, and Kids age rating when on a kids profile. */
     private fun allowed(
         restrict: Boolean,
         hidden: Set<String>,
-        kidsOnly: Boolean = false,
-        kidsMaxAge: Int = KidsAge.DEFAULT_MAX_AGE,
     ): (TitleRef) -> Boolean {
         // The same check as browsing and playback: adult categories and, on a kids profile, the child's age.
         val r = app.catalog.restrictions(restrict)
@@ -102,11 +89,9 @@ class Suggestions(private val app: RelayApp) {
         pid: String,
         restrict: Boolean,
         hidden: Set<String>,
-        kidsOnly: Boolean,
-        kidsMaxAge: Int,
     ): Recommendations.Filter {
         val history = app.store.history(pid)
-        return Recommendations.Filter(Recommendations.seen(history, ::ref), app.store.dismissed(pid), allowed(restrict, hidden, kidsOnly, kidsMaxAge))
+        return Recommendations.Filter(Recommendations.seen(history, ::ref), app.store.dismissed(pid), allowed(restrict, hidden))
     }
 
     /**
@@ -116,12 +101,18 @@ class Suggestions(private val app: RelayApp) {
     fun refresh(stamp: String) {
         if (stamp == state.stamp && job?.isActive != true) return
         if (job?.isActive == true && pendingStamp == stamp) return
+        val pid = app.session.profileId
         job?.cancel()
         pendingStamp = stamp
+        val build = ProfileRowBuild(pid)
+        pendingBuild = build
         job = app.appScope.launch {
             try {
-                val next = withContext(Dispatchers.Default) { compute(stamp) } ?: return@launch
-                state = next
+                val next = withContext(Dispatchers.Default) { compute(stamp, pid) } ?: return@launch
+                if (build.canPublish(app.session.profileId, pendingBuild) &&
+                    stamp == Companion.stamp(app, app.store.favs(pid))) {
+                    state = next
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -131,9 +122,9 @@ class Suggestions(private val app: RelayApp) {
     }
 
     @Volatile private var pendingStamp: String? = null
+    private var pendingBuild: ProfileRowBuild? = null
 
-    private suspend fun compute(stamp: String): State? {
-        val pid = app.session.profileId ?: return null
+    private suspend fun compute(stamp: String, pid: String): State? {
         if (app.catalog.movies.isEmpty() && app.catalog.series.isEmpty()) return State(stamp)
         val kidsAge = app.catalog.kidsGate()
         // A kids profile without a year of birth sees nothing until a parent sets it.
@@ -146,7 +137,7 @@ class Suggestions(private val app: RelayApp) {
         val history = app.store.history(pid)
         val favs = app.store.favs(pid).filter { it.kind != "live" }
         val dismissed = app.store.dismissed(pid)
-        val allowedTitle = allowed(restrict, s.hiddenCats, kidsOnly, kidsMaxAge)
+        val allowedTitle = allowed(restrict, s.hiddenCats)
 
         // Up next: fetch episode lists for recently finished eligible series that are missing or older than 12 hours.
         val allowSeriesId: (Int) -> Boolean = { sid -> ref(true, sid)?.let(allowedTitle) ?: false }
@@ -157,7 +148,7 @@ class Suggestions(private val app: RelayApp) {
         )
 
         val seeds = Recommendations.seeds(history, favs, ::ref, allowed = allowedTitle)
-        val filter = filterFor(pid, restrict, s.hiddenCats, kidsOnly, kidsMaxAge)
+        val filter = filterFor(pid, restrict, s.hiddenCats)
         val key = s.tmdbKey
         val kidsPool = if (kidsOnly) kidsCandidates(allowedTitle) else emptyList()
         val baseRows = if (key.isNotBlank() && seeds.isNotEmpty()) {
@@ -201,7 +192,7 @@ class Suggestions(private val app: RelayApp) {
         for (cat in c.vodCats) {
             if (cat.adult) continue
             val k = ContentKinds.ofTitleCategory(cat.name)
-            if (k == ContentKinds.KIDS || KidsAge.classifyAgeBand("", cat.name) != null) {
+            if (k == ContentKinds.KIDS || KidsAge.categoryCues(cat.name).forChildren) {
                 for (m in c.moviesByCat[cat.id].orEmpty().take(250)) {
                     val ref = TitleRef.of(m, c.movieLang(m.id), c.vodCatKindOf(m.categoryId))
                     if (allow(ref)) out += ref
@@ -211,7 +202,7 @@ class Suggestions(private val app: RelayApp) {
         for (cat in c.seriesCats) {
             if (cat.adult) continue
             val k = ContentKinds.ofTitleCategory(cat.name)
-            if (k == ContentKinds.KIDS || KidsAge.classifyAgeBand("", cat.name) != null) {
+            if (k == ContentKinds.KIDS || KidsAge.categoryCues(cat.name).forChildren) {
                 for (sr in c.seriesByCat[cat.id].orEmpty().take(250)) {
                     val ref = TitleRef.of(sr, c.seriesLang(sr.id), c.seriesCatKindOf(sr.categoryId))
                     if (allow(ref)) out += ref
@@ -237,11 +228,11 @@ class Suggestions(private val app: RelayApp) {
         val collapsed = TitleVersions.collapse(kidsPool, langs)
         val buckets = LinkedHashMap<String, MutableList<TitleRef>>()
         // The child's own age band first, then the younger ones.
-        KidsAge.bandsFor(maxAge).forEach { buckets[it] = ArrayList() }
+        KidsAge.groupsFor(maxAge).forEach { buckets[it.id] = ArrayList() }
         for (t in collapsed) {
             val age = app.catalog.titleMinAge(t.tv, t.id) ?: continue
             if (age > maxAge) continue
-            buckets[KidsAge.bandOf(age)]?.add(t)
+            buckets[KidsAge.groupOf(age)?.id ?: continue]?.add(t)
         }
         val out = LinkedHashMap<String, List<TitleRef>>()
         for ((band, items) in buckets) {
@@ -373,10 +364,9 @@ class Suggestions(private val app: RelayApp) {
         val pid = app.session.profileId ?: return@withContext emptyList()
         val profile = app.session.profile
         val kidsOnly = profile?.kids == true
-        val kidsMaxAge = profile?.effectiveKidsAge() ?: KidsAge.DEFAULT_MAX_AGE
         val s = app.store.settings
         val restrict = app.session.restrict(s)
-        val filter = filterFor(pid, restrict, s.hiddenCats, kidsOnly, kidsMaxAge)
+        val filter = filterFor(pid, restrict, s.hiddenCats)
         val key = s.tmdbKey
         val tmdb = if (key.isBlank()) null else {
             val id = Tmdb.validTmdbId(title.tmdbId)
@@ -390,7 +380,7 @@ class Suggestions(private val app: RelayApp) {
             c.seriesByRating.take(400).mapNotNull { ref(true, it.id) }
         else c.moviesByCat[title.categoryId].orEmpty().take(300).mapNotNull { ref(false, it.id) } +
             c.moviesByRating.take(400).mapNotNull { ref(false, it.id) }
-        val pool = if (kidsOnly) (candidates + kidsCandidates(allowed(restrict, s.hiddenCats, true, kidsMaxAge))).distinctBy { it.key } else candidates
+        val pool = if (kidsOnly) (candidates + kidsCandidates(allowed(restrict, s.hiddenCats))).distinctBy { it.key } else candidates
         Recommendations.moreLikeThis(title, tmdb, match, pool, filter, app.session.langRank(s))
     }
 
@@ -399,10 +389,9 @@ class Suggestions(private val app: RelayApp) {
         val s = app.store.settings
         val profile = app.session.profile
         val kidsOnly = profile?.kids == true
-        val kidsMaxAge = profile?.effectiveKidsAge() ?: KidsAge.DEFAULT_MAX_AGE
         val restrict = app.session.restrict(s)
         val langs = app.session.langRank(s)
-        val allow = allowed(restrict, s.hiddenCats, kidsOnly, kidsMaxAge)
+        val allow = allowed(restrict, s.hiddenCats)
         val hasKey = s.tmdbKey.isNotBlank()
         if (hasKey) {
             val credits = app.tmdb.personCredits(s.tmdbKey, person.id, person.name)
@@ -480,6 +469,7 @@ class Suggestions(private val app: RelayApp) {
                 app.catalog.libraryVersion, app.catalog.langVersion,
                 s.tmdbKey.hashCode(), app.session.restrict(s),
                 profile?.kids ?: false, app.catalog.kidsGate() ?: -2,
+                profile?.kidsApproved.orEmpty().sorted(),
                 s.hiddenCats.hashCode(), app.session.langOrder(s).joinToString(","),
                 // MDBList scores nudge the order.
                 s.ratingsKey.isNotBlank(),
