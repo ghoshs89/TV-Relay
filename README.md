@@ -443,6 +443,8 @@ To get the logs off a **TV**, open the phone companion (Settings → Backup & ph
 
 **Play on TV says no TV was found:** open Relay on the TV (any screen), check the phone and the TV are on the same Wi-Fi (some guest and mesh networks keep devices apart), and that both show sync turned on in Settings → Account & sync.
 
+**Known issues in the current pre-release** (fixed before the stable release, see [docs/PLAN-stable.md](docs/PLAN-stable.md)): **Audio output → Stereo** stops playback on channels with 3, 4, 5 or 7 sound channels (set it back to *Automatic*), and on TVs without Dolby Vision, **Dolby Vision → Automatic** can show pink and green colours on Profile 5 films (set it to *Dolby Vision decoder only*, which refuses those films instead).
+
 **No sound or a black picture after a playback change:** turn **Hardware tunneling** off, set **Audio output** back to *Automatic*, or set **Dolby Vision** to *Play as HDR10* (Settings → Playback & subtitles → Advanced playback). Night mode and volume boost work only when Relay decodes the sound itself, not when it goes straight to a sound bar.
 
 **A channel won't play:** try Settings → Playback & subtitles → Advanced playback → Live stream format (MPEG-TS or HLS). If a provider returns an HLS playlist from an MPEG-TS address, Relay plays it as HLS. Pause and rewind uses the MPEG-TS buffer on compatible channels.
