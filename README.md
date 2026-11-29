@@ -213,6 +213,16 @@ The same check decides everywhere: Home, Movies, Series, Live TV, Search, My lis
 - Home, Movies and Series use **For kids (0–9)**, **For pre-teens (10–12)** and **For teens (13–17)**. The child's own group appears first, followed by younger groups with eligible titles. A four-year-old and a nine-year-old share the same row label. A title rated for age nine appears only for the nine-year-old.
 - **Movies and Series on a kids profile** show round character icons (what the child watches) above rows: **Watch again**, the applicable age groups, **Learn & discover**, **Music**, Recently added and your lists. The layout follows a kids-player plan worked out with Gemini: the same sections for every child, the age filtering behind the scenes.
 
+<table>
+  <tr>
+    <td width="33%"><a href="docs/screenshots/kids-kids.jpg"><img src="docs/screenshots/kids-kids.jpg" alt="For kids, ages 0 to 9, in the Movies tab"></a><br><sub>For kids (0–9)</sub></td>
+    <td width="33%"><a href="docs/screenshots/kids-preteens.jpg"><img src="docs/screenshots/kids-preteens.jpg" alt="For pre-teens, ages 10 to 12, in the Movies tab"></a><br><sub>For pre-teens (10–12)</sub></td>
+    <td width="33%"><a href="docs/screenshots/kids-teens.jpg"><img src="docs/screenshots/kids-teens.jpg" alt="For teens, ages 13 to 17, in the Movies tab"></a><br><sub>For teens (13–17)</sub></td>
+  </tr>
+</table>
+
+<sub>Captured with a teen demo profile and synthetic titles on the Android TV emulator.</sub>
+
 Screens still on 1.0.144 don't know the year of birth and keep their old kids rules. If such a screen edits that profile the year can be lost, and the newer screens then show the lock again rather than letting anything through.
 
 </details>
