@@ -41,14 +41,20 @@ tap() {
   if [ -n "$xy" ]; then adb shell input tap $xy; else echo "   (no '$1' on screen)"; fi
 }
 top_is() { adb shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity" | grep -q "$1"; }
-# Leaves the player (two Back presses close to each other) but only when it is the player on screen, so a
-# run that never got there does not Back out of the app.
+# Leaves the player, but only when it is the player on screen, so a run that never got there does not Back
+# out of the app. Back until the player has closed: the first Back may only hide the controls (they stay up while one of the
+# top buttons, which Up reaches since 1.0.173, has focus), and leaving takes Back twice after that.
 back_out() {
-  if top_is PlayerActivity; then
-    keys 0.6 $BACK $BACK
-  else
+  if ! top_is PlayerActivity; then
     echo "   (the player is not on screen)"
+    return
   fi
+  for _ in 1 2 3 4; do
+    keys 0.6 $BACK
+    sleep 0.8
+    top_is PlayerActivity || return 0
+  done
+  echo "   (the player is still on screen after four Backs)"
 }
 # OK on the focused channel; when that does not open the player the log says so and a tap on a channel name does.
 play_live() {
