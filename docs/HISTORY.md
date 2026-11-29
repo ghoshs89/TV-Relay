@@ -118,6 +118,23 @@ Kids ages, Trakt, lists and Media3 1.8 against 1.0.144 (28 Nov, same emulator im
 
 No held-key stretch is worse. Home fling and typing in Search are slower than 1.0.144 in both runs. The search itself runs off the screen thread (the check changed here is a few lookups per result), so the cost is in drawing; Home and Search also changed in 1.0.151, which was never benchmarked, so the cause is not pinned down (to-do 18).
 
+Release candidate 1.0.184 against 1.0.144 (29 Nov, same emulator image; runs 185, 186 and 187 build the same app code as 1.0.184 with the fixed benchmark script). Run 184's own benchmark measured nothing: since 1.0.173 Up in the live player reaches the top buttons, which keep the controls up, so the script's two Backs never left the player. `back_out` now presses Back until the player has closed.
+
+| What | 1.0.144 (run 145) | 1.0.184 (runs 185 / 186 / 187) |
+|---|---|---|
+| Home browse, 95th percentile frame | 186 ms | 84 / 39 / 27 ms |
+| Holding Down in Live TV, 95th percentile | 53 ms | 24 / 24 / 13 ms |
+| Holding Up in Live TV after leaving the player, 95th percentile | not measured the same way | 195 / 177 / 123 ms |
+| Home fling, 95th percentile | 20 ms | 144 / 22 / 36 ms |
+| Movies fling, 95th percentile | not in run 145 | 27 / 25 / 24 ms |
+| Typing in Search, 95th percentile | 65 ms | 72 / 35 / 54 ms |
+| First picture after tuning | 1,261 ms | 1,261 / 1,262 / 1,262 ms |
+| Janky frames, whole run | 32.6% | 18.9% / 23.7% / 9.6% |
+| Native heap at the end | 53 MB | 61 / 86 / 96 MB |
+| Cold start, channels on screen (saved copy) | 1.4 s | 0.9 / 0.9 / 0.8 s |
+
+Typing in Search is back to about 1.0.144's level (it was 118–120 ms on runs 152/153). Home fling varies a lot between runs (22 to 144 ms), so the middle run (36 ms) is the fair figure: slower than 1.0.144's 20 ms but well under the 103 ms of run 153. Holding Up in Live TV right after leaving the player is slow in all three runs and has no 1.0.144 figure to compare with (that stretch used to start from a different screen). The cold-start gate failed in two runs, though the saved copy itself is faster than 1.0.144 (0.8–0.9 s against 1.4 s): the gate compares against the JSON path, which also got faster. The Movies hold stretches now move one or two frames, because the rows layout doesn't scroll on that key sequence, so they no longer measure Movies; the Movies fling still does.
+
 ## 4. Rules that came out of the work
 
 1. **A push to `main` that changes the app is a release** to every device. Docs and tools alone do not build. Work on a branch; check it with **Run workflow** (publishes nothing, uses up a build number).
