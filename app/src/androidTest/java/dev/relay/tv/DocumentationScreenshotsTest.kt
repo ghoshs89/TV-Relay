@@ -12,7 +12,7 @@ import androidx.media3.ui.PlayerView
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -160,8 +160,10 @@ class DocumentationScreenshotsTest {
             app.ui.tab = 2
         }
         waitFor("For teens (13–17)")
+        device.pressDPadRight() // Move focus out of the expanded sidebar so the row labels stay visible.
+        compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey != dev.relay.tv.ui.FocusProbe.NO_KEY }
         for (group in KidsAge.GROUPS.asReversed()) {
-            compose.onNodeWithTag("browse-rows").performScrollToNode(hasText(group.label))
+            compose.onNodeWithTag("browse-rows").performScrollToKey("row:age:${group.id}")
             waitFor(group.label)
             capture(folder, "kids-${group.id}", settleMs = 300)
         }
