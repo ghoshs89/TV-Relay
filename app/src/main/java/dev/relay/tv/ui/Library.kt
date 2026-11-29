@@ -842,7 +842,9 @@ private fun <T> rememberRowHeads(
     source: dev.relay.tv.data.TitleSource<T>,
 ): List<Pair<BrowseRow, List<T>>>? {
     val ui = RelayApp.instance.ui
-    val inputs: Any = listOf(generation, rows, queries)
+    // A kids profile's approvals decide which titles without a certificate pass, so a change rebuilds the rows.
+    val approvals = RelayApp.instance.catalog.kidsApprovals()
+    val inputs: Any = listOf(generation, rows, queries, approvals)
     @Suppress("UNCHECKED_CAST")
     var heads by remember(page) { mutableStateOf(ui.browseHeads[page]?.second as List<Pair<BrowseRow, List<T>>>?) }
     LaunchedEffect(page, inputs) {

@@ -35,8 +35,11 @@ object KidsChannels {
     }
 
     /** The keys a channel is remembered by: its versions' shared key (when it has versions) and its name. */
-    fun keysOf(channelName: String, versionKey: String?): List<String> =
-        listOfNotNull(versionKey?.let { "v:$it" }, "n:" + ChannelKeys.sortKey(channelName))
+    fun keysOf(channelName: String, versionKey: String?): List<String> = keysFrom(versionKey, ChannelKeys.sortKey(channelName))
+
+    /** [keysOf] with the name's sort key ([ChannelKeys.sortKey]) already worked out. */
+    fun keysFrom(versionKey: String?, sortKey: String): List<String> =
+        listOfNotNull(versionKey?.let { "v:$it" }, "n:$sortKey")
 
     fun ageLabel(age: Int): String = when {
         age < 6 -> "Little ones"

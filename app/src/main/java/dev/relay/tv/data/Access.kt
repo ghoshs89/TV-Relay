@@ -42,6 +42,19 @@ class Restrictions(
         return kidsAge == null || ageOk(titleAge(tv, id))
     }
 
+    /**
+     * Why [allowsTitle] refuses a title, for the log and the message on screen; null when it is allowed.
+     */
+    fun whyNot(tv: Boolean, id: Int): String? {
+        val cat = if (tv) seriesCat(id) else movieCat(id)
+        if (cat == null && restrict) return "not in the library any more"
+        if (!allowsCategory(cat)) return "adult category"
+        val age = kidsAge ?: return null
+        if (age < 0) return "no year of birth set for this profile"
+        val min = titleAge(tv, id) ?: return "no age rating, and not approved by a parent"
+        return if (min > age) "suits $min and up" else null
+    }
+
     /** A channel this profile may see. */
     fun allowsChannel(id: Int): Boolean {
         if (!allowsCategory(channelCat(id))) return false

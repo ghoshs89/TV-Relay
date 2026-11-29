@@ -75,8 +75,14 @@ fun MovieDetailScreen(m: Movie) {
     store.version.intValue
     store.historyVersion.intValue
     val pid = app.session.profileId
-    if (!app.catalog.restrictions(app.session.restrict(store.settings)).allowsTitle(false, m.id)) {
-        LaunchedEffect(Unit) { nav.pop(app.ui.focus) }
+    val access = app.catalog.restrictions(app.session.restrict(store.settings))
+    if (!access.allowsTitle(false, m.id)) {
+        LaunchedEffect(Unit) {
+            val why = access.whyNot(false, m.id) ?: "not allowed"
+            dev.relay.tv.data.AppLog.i("Kids", "Refused m:${m.id} \"${m.name}\": $why")
+            android.widget.Toast.makeText(ctx, "Not available on this profile ($why)", android.widget.Toast.LENGTH_LONG).show()
+            nav.pop(app.ui.focus)
+        }
         return
     }
 
@@ -228,8 +234,14 @@ fun SeriesDetailScreen(s: Series) {
     store.version.intValue
     store.historyVersion.intValue
     val pid = app.session.profileId
-    if (!app.catalog.restrictions(app.session.restrict(store.settings)).allowsTitle(true, s.id)) {
-        LaunchedEffect(Unit) { nav.pop(app.ui.focus) }
+    val access = app.catalog.restrictions(app.session.restrict(store.settings))
+    if (!access.allowsTitle(true, s.id)) {
+        LaunchedEffect(Unit) {
+            val why = access.whyNot(true, s.id) ?: "not allowed"
+            dev.relay.tv.data.AppLog.i("Kids", "Refused s:${s.id} \"${s.name}\": $why")
+            android.widget.Toast.makeText(ctx, "Not available on this profile ($why)", android.widget.Toast.LENGTH_LONG).show()
+            nav.pop(app.ui.focus)
+        }
         return
     }
 

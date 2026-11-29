@@ -38,7 +38,13 @@ object Playback {
         }
         val ok = r.admit(req)
         if (ok == null) {
-            AppLog.i("Access", "Blocked on this profile: ${req.items.getOrNull(req.index)?.kind}")
+            val item = req.items.getOrNull(req.index)
+            val why = when (item?.kind) {
+                "movie" -> item.streamId.toIntOrNull()?.let { r.whyNot(false, it) }
+                "episode" -> item.seriesId?.let { r.whyNot(true, it) }
+                else -> null
+            }
+            AppLog.i("Access", "Blocked on this profile: ${item?.kind} ${item?.title.orEmpty()}${why?.let { " ($it)" }.orEmpty()}")
             Toast.makeText(ctx, "Not available on this profile", Toast.LENGTH_SHORT).show()
             return false
         }

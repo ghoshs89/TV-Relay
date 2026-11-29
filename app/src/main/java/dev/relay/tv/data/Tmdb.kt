@@ -69,7 +69,23 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         val certification: String? = null,
     )
 
-    private val cache = ConcurrentHashMap<String, Info>()
+    /**
+     * Titles looked up this session, least recently used dropped past 500. Certificates read from here are
+     * also saved by the catalog (see [onCertificate]), so a kids profile never loses one when this map trims.
+     */
+    private val cache: MutableMap<String, Info> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Info>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Info>?): Boolean = size > 500
+        },
+    )
+
+    /** Called when a title with an age certificate arrives in memory, so the catalog can re-judge kids titles. */
+    var onCertificate: () -> Unit = {}
+
+    private fun keep(key: String, info: Info) {
+        cache[key] = info
+        if (info.certification != null) onCertificate()
+    }
     private val recCache = ConcurrentHashMap<String, List<Rec>>()
     private val personCache = ConcurrentHashMap<String, PersonCredits>()
     private val personNameToId = ConcurrentHashMap<String, String>()
@@ -93,8 +109,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         cache[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             disk?.read(key, Info.serializer())?.also {
-                cache[key] = it
-                CacheLimits.capSize(cache, max = 500, drop = 100)
+                keep(key, it)
             }
         }
     }
@@ -107,7 +122,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
             val cacheKey = "$type:${cleanId ?: title}"
             cache[cacheKey]?.let { return@withContext it }
             disk?.read(cacheKey, Info.serializer())?.let {
-                cache[cacheKey] = it
+                keep(cacheKey, it)
                 return@withContext it
             }
             try {
@@ -165,9 +180,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                     people = people,
                     certification = parseCertification(d, tv),
                 )
-                cache[cacheKey] = info
+                keep(cacheKey, info)
                 disk?.write(cacheKey, info, Info.serializer())
-                CacheLimits.capSize(cache, max = 500, drop = 100)
                 info
             } catch (e: CancellationException) {
                 throw e

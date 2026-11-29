@@ -144,6 +144,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         ReminderCenter.start(appScope)
         sync = dev.relay.tv.sync.SyncRunner(this)
         tmdb = Tmdb(http, java.io.File(cacheDir, "tmdb"))
+        // A certificate arriving in memory can let a title into a kids profile: drop the remembered answers.
+        tmdb.onCertificate = { catalog.titleFactsChanged() }
         ratings = Ratings(http, java.io.File(filesDir, "ratings.json"))
         enricher = dev.relay.tv.data.MetadataEnricher(catalog, tmdb, ratings, { store.settings }, appScope)
         ratings.onMeta = { key, found -> enricher.onRatingsMeta(key, found) }

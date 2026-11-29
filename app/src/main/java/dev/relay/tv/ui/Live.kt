@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,10 +144,19 @@ fun LiveTab() {
     val kidsAge = catalog.kidsGate()
     // Kids profiles: only categories holding a channel a parent allowed (each channel is checked too).
     val kidsAllowed = app.session.profile?.takeIf { it.kids }?.kidsChannels
-    val allCats = remember(catalog.liveCats, restrict, kidsAge, kidsAllowed, catalog.channels) {
-        val withAllowed = if (kidsAge == null) null else catalog.channels
-            .filter { ch -> catalog.channelMinAge(ch.id) != null }.mapTo(HashSet()) { it.categoryId }
-        catalog.liveCats.filter { c -> !(restrict && c.adult) && (withAllowed == null || c.id in withAllowed) }
+    // Which categories hold an allowed channel means looking at every channel, so it is worked out off the
+    // screen thread (it stalled this page for seconds); until then a kids profile sees no categories (fail-closed).
+    val liveCats = catalog.liveCats
+    val liveChannels = catalog.channels
+    val kidsCats by produceState<Set<String>?>(null, kidsAge, kidsAllowed, liveChannels) {
+        value = if (kidsAge == null) null
+        else withContext(Dispatchers.Default) {
+            liveChannels.filter { ch -> catalog.channelMinAge(ch.id) != null }.mapTo(HashSet()) { it.categoryId }
+        }
+    }
+    val allCats = remember(liveCats, restrict, kidsAge, kidsCats) {
+        val withAllowed = if (kidsAge == null) null else kidsCats.orEmpty()
+        liveCats.filter { c -> !(restrict && c.adult) && (withAllowed == null || c.id in withAllowed) }
     }
     val allGroups = remember(allCats) { LiveBrowse.group(allCats) }
     // Categories hidden one by one or with their whole country (Settings → Manage categories).

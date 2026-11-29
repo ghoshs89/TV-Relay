@@ -82,6 +82,18 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
         val r = t.ref ?: return@LaunchedEffect
         if (info == null) info = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name)
         if (info == null && key.isNotBlank()) info = app.tmdb.lookup(key, r.tv, r.tmdbId, r.name, r.year)
+        // Keep what TMDB said (certificate, genres, language) with the title, as the detail page does, so a
+        // kids profile can still open it after TMDB's memory cache has moved on.
+        info?.let { i ->
+            app.catalog.learnTitleMeta(
+                key = (if (r.tv) "s:" else "m:") + r.id,
+                isoCode = i.language,
+                region = i.country,
+                cert = i.certification,
+                genres = i.genres,
+                deferNotify = true,
+            )
+        }
     }
     Box(Modifier.fillMaxWidth().height(height)) {
         val picture = when (val f = settled) {

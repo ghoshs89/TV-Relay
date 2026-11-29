@@ -134,7 +134,17 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
      * general category with no certificate or genres known are skipped without any text work, so a kids
      * profile can filter a library of 166,000 films quickly.
      */
-    fun titleMinAge(tv: Boolean, id: Int): Int? {
+    fun titleMinAge(tv: Boolean, id: Int): Int? =
+        ageMemo.get(tv, id, KidsAgeMemo.Stamp(ageMemo.factsVersion, kidsApprovals(), movieById, seriesById)) { judgeTitleAge(tv, id) }
+
+    /** [titleMinAge]'s answers, judged once per title until something they depend on changes. */
+    private val ageMemo = KidsAgeMemo()
+    private val metaSaveQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** A certificate or other title facts arrived: kids answers worked out before may be out of date. */
+    fun titleFactsChanged() = ageMemo.factsChanged()
+
+    private fun judgeTitleAge(tv: Boolean, id: Int): Int? {
         val name: String
         val cat: String
         val tmdbId: String?
@@ -149,10 +159,16 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val catName = if (tv) seriesCatName(cat) else vodCatName(cat)
         val c = cues((if (tv) "s:" else "m:") + cat, catName)
         if (c.blocked) return null
-        val meta = if (tv) seriesMeta(id) else movieMeta(id)
-        val info = if (meta?.cert == null) titleInfo(tv, tmdbId, name) else null
-        val cert = meta?.cert ?: info?.certification
-        val genres = meta?.genres?.takeIf { it.isNotEmpty() } ?: info?.genres.orEmpty()
+        val facts = TitleCert.read((if (tv) "s:" else "m:") + id, learnedMeta) { titleInfo(tv, tmdbId, name) }
+        if (facts.saved) {
+            // Seen only in TMDB's memory cache, which trims itself: now saved with the title (see [TitleCert]).
+            pendingMetaDirty = true
+            if (metaSaveQueued.compareAndSet(false, true)) {
+                appScope?.launch { delay(5_000); metaSaveQueued.set(false); commitMetaUpdates() } ?: metaSaveQueued.set(false)
+            }
+        }
+        val cert = facts.cert
+        val genres = facts.genres
         if (cert == null) {
             // No certificate: only what a parent approved, one title or its whole category (fail-closed).
             val approved = kidsApprovals()
@@ -174,7 +190,9 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     /** How a channel is remembered in a kids profile's allowed list, kept across provider refreshes. */
     fun kidsChannelKeys(id: Int): List<String> {
         val ch = channelById[id] ?: return emptyList()
-        return KidsChannels.keysOf(ch.name, versionKeyOf(id))
+        // The index already worked out each channel's sort key off the screen thread; working it out again here
+        // for every channel stalled the Live TV page on a kids profile for seconds.
+        return KidsChannels.keysFrom(versionKeyOf(id), sortKeys[id] ?: ChannelKeys.sortKey(ch.name))
     }
 
     /** The youngest age a channel suits, or null when no child may watch it. */
@@ -186,6 +204,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         // Kids profiles see only channels a parent allowed (fail-closed): a channel's programmes change by
         // the hour and providers rarely rate them, so nothing is judged from names or categories.
         val allowed = kidsChannels()
+        if (allowed.isEmpty()) return null
         return if (kidsChannelKeys(id).any { it in allowed }) 0 else null
     }
 
@@ -604,6 +623,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         epgVersion++
         learned.clear()
         learnedMeta.clear()
+        titleFactsChanged()
         vodCatNames = emptyMap()
         seriesCatNames = emptyMap()
         guide?.clear()
@@ -991,7 +1011,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         )
         if (!langChanged && !metaChanged) return
         if (langChanged) pendingLangDirty = true
-        if (metaChanged) pendingMetaDirty = true
+        if (metaChanged) { pendingMetaDirty = true; titleFactsChanged() }
         if (notify || metaChanged) pendingNotifyDirty = true
         if (!deferNotify) {
             commitMetaUpdates()

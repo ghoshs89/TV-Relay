@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,6 +18,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.KidsAge
 import dev.relay.tv.data.KidsApprovals
@@ -51,17 +54,22 @@ fun KidsChannelsDialog(profileId: String, onDismiss: () -> Unit) {
     val age = p.kidsAge() ?: 0
     var finding by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val suggested = remember(catalog.channels) {
-        catalog.channels.mapNotNull { ch -> KidsChannels.suggestedAge(ch.name)?.let { ch to it } }
-            .distinctBy { (ch, _) -> catalog.kidsChannelKeys(ch.id).last() }
-            .sortedWith(compareBy({ it.second }, { ProviderNames.clean(it.first.name).lowercase() }))
-            .take(300)
+    // Both look at every channel (tens of thousands), so they run off the screen thread.
+    val channels = catalog.channels
+    val suggestedOrNull by produceState<List<Pair<dev.relay.tv.data.Channel, Int>>?>(null, channels) {
+        value = withContext(Dispatchers.Default) {
+            channels.mapNotNull { ch -> KidsChannels.suggestedAge(ch.name)?.let { ch to it } }
+                .distinctBy { (ch, _) -> catalog.kidsChannelKeys(ch.id).last() }
+                .sortedWith(compareBy({ it.second }, { ProviderNames.clean(it.first.name).lowercase() }))
+                .take(300)
+        }
     }
-    val found = remember(query, catalog.channels) {
-        if (query.isBlank()) emptyList()
-        else {
-            val m = SearchText.matcher(query) ?: return@remember emptyList()
-            catalog.channels.filter { m(it.name) }.distinctBy { catalog.kidsChannelKeys(it.id).last() }.take(60)
+    val suggested = suggestedOrNull.orEmpty()
+    val found by produceState(emptyList<dev.relay.tv.data.Channel>(), query, channels) {
+        value = if (query.isBlank()) emptyList()
+        else withContext(Dispatchers.Default) {
+            val m = SearchText.matcher(query) ?: return@withContext emptyList()
+            channels.filter { m(it.name) }.distinctBy { catalog.kidsChannelKeys(it.id).last() }.take(60)
         }
     }
     val allowed = p.kidsChannels.toHashSet()
@@ -108,7 +116,8 @@ fun KidsChannelsDialog(profileId: String, onDismiss: () -> Unit) {
             }
             item(key = "h:sug") {
                 Text(
-                    if (suggested.isEmpty()) "Relay didn't recognise any children's channels in your playlist. Use Find a channel."
+                    if (suggestedOrNull == null) "Looking for children's channels…"
+                    else if (suggested.isEmpty()) "Relay didn't recognise any children's channels in your playlist. Use Find a channel."
                     else "Children's channels Relay recognised",
                     color = Palette.dim, fontSize = Type.small,
                 )
