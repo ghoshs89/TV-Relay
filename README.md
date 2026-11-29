@@ -8,14 +8,14 @@
 
 <p align="center">
   <a href="https://github.com/ghoshs89/TV-Relay/releases/latest"><b>Download stable</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182">Try prerelease 1.0.182</a>
+  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases">All releases</a>
   &nbsp;·&nbsp; <a href="#install">Install</a>
   &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/wiki">Documentation</a>
 </p>
 
 Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-**Prerelease 1.0.182** is the reference for the screenshots and instructions below. It adds three shared kids age groups, consistent rating and approval rules, and profile-specific browsing results. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+The screenshots and instructions below follow the **current stable release**. Since 1.0.144 it brings a sidebar and Netflix-style rows for Movies and Series, Watch next, kids profiles by year of birth with three age groups and parent approvals, Media3 1.8 playback (Dolby Vision as HDR10, stereo mix, night mode, volume boost) and decoder names in the stream info. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
 ## Documentation
 
@@ -64,7 +64,7 @@ Relay plays the channels and titles your **Xtream Codes provider** supplies. You
 
 ## Install
 
-1. Download the APK from the [stable release](https://github.com/ghoshs89/TV-Relay/releases/latest) or [1.0.182 prerelease](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182).
+1. Download the APK from the [stable release](https://github.com/ghoshs89/TV-Relay/releases/latest).
 2. Open the APK with Android’s package installer. Allow installs from the app opening the APK if Android asks. If Google Play Protect requests a scan, follow the prompts in Android.
 3. For future updates, use **Settings → About & diagnostics → Check for app updates**. To receive beta builds, select **Stable and beta pre-releases** under **Update channel** on that device.
 
