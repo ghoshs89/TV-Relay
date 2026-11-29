@@ -100,7 +100,7 @@ class DocumentationScreenshotsTest {
                 waitFor("All channels")
                 capture(folder, "live-tv")
                 scenario.onActivity { app.ui.liveGrid = true }
-                assertTrue("The demo guide should contain programmes", device.wait(Until.hasObject(By.textContains("Programme ")), 30_000))
+                waitFor("Programme ", substring = true)
                 capture(folder, "guide")
                 scenario.onActivity { app.ui.tab = 2 }
                 waitFor("Recently added")
@@ -159,17 +159,17 @@ class DocumentationScreenshotsTest {
             app.session.profile = teen
             app.ui.tab = 2
         }
-        waitFor("Browse all categories ▾")
+        waitFor("For teens (13–17)")
         for (group in KidsAge.GROUPS.asReversed()) {
             compose.onNodeWithTag("browse-rows").performScrollToNode(hasText(group.label))
             waitFor(group.label)
             capture(folder, "kids-${group.id}", settleMs = 300)
         }
         scenario.onActivity { app.session.profile = child }
-        compose.onNodeWithTag("browse-rows").performScrollToNode(hasText("For kids (0–9)"))
+        waitFor("For kids (0–9)")
         assertTrue(app.catalog.restrictions(true).allowsTitle(false, unrated.id))
         scenario.onActivity { app.session.profile = sibling }
-        compose.onNodeWithTag("browse-rows").performScrollToNode(hasText("For kids (0–9)"))
+        waitFor("For kids (0–9)")
         assertTrue(!app.catalog.restrictions(true).allowsTitle(false, unrated.id))
         scenario.onActivity { activity ->
             app.session.profile = child
@@ -193,8 +193,14 @@ class DocumentationScreenshotsTest {
         }
     }
 
-    private fun waitFor(label: String) = checkNotNull(device.wait(Until.findObject(By.text(label)), 15_000)) {
-        "$label not on screen; showing: " + device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
+    private fun waitFor(label: String, substring: Boolean = false) {
+        try {
+            compose.waitUntil(timeoutMillis = 30_000) {
+                compose.onAllNodes(hasText(label, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("The TV screen did not show $label", e)
+        }
     }
 
     private fun capture(folder: java.io.File, name: String, settleMs: Long = 1_700) {
