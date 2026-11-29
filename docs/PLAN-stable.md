@@ -6,7 +6,9 @@ Stable is **1.0.144**. The pre-release on `modern-watch-next` (**1.0.182**) is m
 
 **Verdict (29 Nov, first pass):** not ready. Five must-fix items, four of them not kids-specific: a crash, a sync problem with 1.0.144 screens, a wrong-certificate source and a stall.
 
-**Status (30 Nov):** every must-fix and should-fix item is fixed on `modern-watch-next` and goes out as the release candidate, together with the parent set-up prompt. What is left is the release gate below.
+**Released (30 Nov):** stable **1.0.188**, the same app code as release candidate 1.0.184, after the gate below passed (upgrade from 1.0.178 and 1.0.144, three benchmark runs). The on-device checks are still yours to do.
+
+**Status before release (30 Nov):** every must-fix and should-fix item is fixed on `modern-watch-next` and goes out as the release candidate, together with the parent set-up prompt. What is left is the release gate below.
 
 **What is fine:** no kids profile can *open* or *play* anything it shouldn't. Every way in still goes through `Restrictions.admit` / `allowsTitle`: Search, More like this, cast pages, Up next, Continue watching, My list, the hero and Play on TV were all checked. The kids rating and profile-isolation defects found in ChatGPT's review were fixed in 1.0.182 (see [PLAN-kids-age-groups.md](PLAN-kids-age-groups.md)).
 
