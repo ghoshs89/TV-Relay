@@ -3,29 +3,29 @@
 </p>
 
 <p align="center">
-  A personal IPTV player for Android TV, Google TV and Android phones.<br>
-  Live TV with a guide and catch-up, movies, series, and profiles for the whole family.
+  Live TV, catch-up, films, and series on Android TV, Google TV, and Android phones.
 </p>
 
 <p align="center">
-  <a href="https://github.com/ghoshs89/TV-Relay/releases/latest"><b>Download the latest APK</b></a>
+  <a href="https://github.com/ghoshs89/TV-Relay/releases/latest"><b>Download stable</b></a>
+  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182">Try prerelease 1.0.182</a>
   &nbsp;·&nbsp; <a href="#install">Install</a>
-  &nbsp;·&nbsp; <a href="#remote-controls">Remote</a>
-  &nbsp;·&nbsp; <a href="#settings-worth-knowing">Settings</a>
-  &nbsp;·&nbsp; <a href="#sync-between-screens">Sync</a>
-  &nbsp;·&nbsp; <a href="#troubleshooting">Help</a>
+  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/wiki">Documentation</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/ghoshs89/TV-Relay/actions/workflows/build.yml"><img src="https://github.com/ghoshs89/TV-Relay/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
-</p>
+Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-> [!NOTE]
-> Relay stores your provider login on your device. Anyone with access to this repository can download the APK from **Releases**. Automatic updates work without a token when the app repository is public. See [update access](#update-access) if you make it private.
->
-> Use a separate private GitHub repository for household sync. That keeps the token on each screen separate from the source code and releases. See [Sync between screens](#sync-between-screens).
+**Prerelease 1.0.182** is the reference for the screenshots and instructions below. It adds three shared kids age groups, consistent rating and approval rules, and profile-specific browsing results. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
-Relay signs in to an Xtream Codes account and plays what that account provides. No content comes with the app.
+## Documentation
+
+- [Getting started](https://github.com/ghoshs89/TV-Relay/wiki/Getting-Started) covers installation, provider sign-in, and navigation.
+- [Architecture and data flow](https://github.com/ghoshs89/TV-Relay/wiki/Architecture-and-Data-Flow) follows the catalog, guide, playback, and viewing state.
+- [Authentication and privacy](https://github.com/ghoshs89/TV-Relay/wiki/Authentication-and-Privacy) explains provider credentials, PINs, the phone companion, and optional services.
+- [Household sync and Play on TV](https://github.com/ghoshs89/TV-Relay/wiki/Household-Sync-and-Play-on-TV) covers pairing, encrypted sync, and playback handoff.
+- [Troubleshooting](https://github.com/ghoshs89/TV-Relay/wiki/Troubleshooting) covers sign-in, missing content, playback, updates, and reporting problems.
+
+## Screenshots
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ Relay signs in to an Xtream Codes account and plays what that account provides. 
   <tr><td><b>Watch next</b></td><td>Up next (the episode after the one you finished), Recommended for you and "Because you watched …" rows built from each profile's own viewing, More like this on every film and series page; with a TMDB key they use TMDB's recommendations, always limited to what your provider has. With an MDBList key, well reviewed titles move up a little. On kids profiles, suggestions and Kids Home rows follow the child's age</td></tr>
   <tr><td><b>Your languages</b></td><td>English, Hindi and Bengali first by default, then South Indian and Bangladesh; Hindi-dubbed Hollywood films classify under English with a <b>Dubbed</b> filter chip and badge; every other language stays accessible lower down</td></tr>
   <tr><td><b>Find</b></td><td>Movies and Series in rows like a streaming service (the focused title large at the top; Recently added, Top rated, your languages, genres, MDBList and TMDB lists and pinned categories, each with <b>See all</b>) and <b>Browse all categories</b>; Live TV with a top browse bar, <b>Categories ▾</b>, normalized country folders, timeline guide and content-type chips; a ☆ on every channel to make it a favourite in one press, and clickable <b>Cast</b> cards opening actor filmographies in your library</td></tr>
-  <tr><td><b>Family</b></td><td>Profiles, kids profiles by year of birth (the age goes up every 1 January): each age from 0 to 17 sees only the films, series and channels suited to it, everywhere in Relay, and a kids profile without a year of birth stays locked until a parent sets one. Daily viewing time and bedtime for kids, and a parent PIN for anything that changes access</td></tr>
+  <tr><td><b>Family</b></td><td>Kids profiles use the child’s year of birth and title ratings. Parents can approve unrated titles, allow specific Live TV channels, and set daily viewing limits and bedtime. Profiles without a year of birth stay locked until a parent sets one</td></tr>
   <tr><td><b>Reliability</b></td><td>One entry per channel with automatic fallback to its other versions, backup servers (the ones meant for use with or without a VPN tried first to match), stalled streams reconnect on their own, failures explained in plain words, a library refresh that can't wipe your saved lists, and a ready-to-use copy of the library so channels appear within seconds after a restart</td></tr>
   <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it, a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start (including which decoders play it: hardware or software, FFmpeg, or passthrough to the receiver)</td></tr>
   <tr><td><b>Several screens</b></td><td>Optional sync keeps profiles, favourites, watch history, kids' viewing time and shared settings the same on every TV and phone you own, through a private GitHub repository of your own, encrypted before it leaves the screen. <b>Play on TV</b> hands what the phone is playing (a channel, a film, an episode, catch-up or Start over) to a TV at home</td></tr>
@@ -64,8 +64,9 @@ Relay signs in to an Xtream Codes account and plays what that account provides. 
 
 ## Install
 
-1. Download `Relay-1.0.N.apk` from [Releases](https://github.com/ghoshs89/TV-Relay/releases/latest).
-2. Install it once by hand (below). After that, Relay updates itself: it checks when it opens and every 30 minutes, shows **Update ready** in the top bar, and installs after one confirmation.
+1. Download the APK from the [stable release](https://github.com/ghoshs89/TV-Relay/releases/latest) or [1.0.182 prerelease](https://github.com/ghoshs89/TV-Relay/releases/tag/v1.0.182).
+2. Open the APK with Android’s package installer. Allow installs from the app opening the APK if Android asks. If Google Play Protect requests a scan, follow the prompts in Android.
+3. For future updates, use **Settings → About & diagnostics → Check for app updates**. To receive beta builds, select **Stable and beta pre-releases** under **Update channel** on that device.
 
 <details>
 <summary><b>On a TV, from a computer (adb)</b></summary>
@@ -102,7 +103,7 @@ Open the APK from the Releases page and allow your browser to install apps when 
 ## First run
 
 1. Enter a name for the playlist, the server address, any backup servers (comma separated), your username and password. A phone can fill this in for you: scan the QR code on the sign-in screen.
-2. Relay checks the login and downloads your channels, movies and series. A large playlist takes about a minute the first time; after that it opens from its saved copy.
+2. Relay checks the login and downloads your channels, movies, and series. First-load time depends on the provider and the size of the library. Later starts can use the saved catalog.
 3. Pick or create a profile.
 4. Set up your library (once, skippable): put your languages in order and untick Live TV countries you never watch. Both can be changed later in Settings → Library & guide.
 
