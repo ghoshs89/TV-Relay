@@ -72,6 +72,8 @@ fun HomeScreen() {
         if (!catalog.isEmpty) app.enricher.enrichPriority()
     }
     LaunchedEffect(ui.tab) { AppLog.d("Nav", "Tab: ${Dest.active(ui).label}") }
+    // Once, after updating from a version without years of birth: walk a parent through each kids profile.
+    KidsSetupPrompt()
 
     // While Relay is in front, refresh the library once it's 6 hours old (the external guide
     // looks after its own 12 hours). Nothing runs while the player is open on top.

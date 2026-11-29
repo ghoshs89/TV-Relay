@@ -160,6 +160,23 @@ class Store(ctx: Context) {
      * Once per screen: profiles with their own Home layout get the Watch next rows (see
      * [HomeLayout.withWatchNext]). Profiles on the default layout get them with the new defaults.
      */
+    /**
+     * Whether the one-time "Set up kids profiles" prompt (after updating from a version without years of birth)
+     * still has something to offer. Decided once at the first start of a version that has it: a household
+     * whose kids profiles all have a year of birth and channels never sees it.
+     */
+    fun kidsSetupDue(): Boolean = !prefs.getBoolean(KIDS_SETUP_OFFERED, false) &&
+        profiles.any { it.kids && (it.birthYear == 0 || it.kidsChannels.isEmpty()) }
+
+    fun kidsSetupOffered() {
+        prefs.edit().putBoolean(KIDS_SETUP_OFFERED, true).apply()
+    }
+
+    /** At start-up: nothing to set up now means the prompt is never needed on this screen. */
+    fun settleKidsSetup() {
+        if (!prefs.getBoolean(KIDS_SETUP_OFFERED, false) && !kidsSetupDue()) kidsSetupOffered()
+    }
+
     fun addWatchNextRows() {
         if (prefs.getBoolean(WATCH_NEXT_ROWS, false)) return
         val ps = profiles
@@ -384,6 +401,7 @@ class Store(ctx: Context) {
     companion object {
         const val PARENT_PIN = "parent_pin"
         private const val WATCH_NEXT_ROWS = "home_rows_watch_next"
+        private const val KIDS_SETUP_OFFERED = "kids_setup_offered"
         private const val TRAKT_PURGED = "trakt_removed"
         private val CORRUPT = Any()
 

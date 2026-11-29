@@ -76,6 +76,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         store = Store(this)
         registerActivityLifecycleCallbacks(dev.relay.tv.data.FlushOnStop(store))
         store.addWatchNextRows()
+        store.settleKidsSetup()
         store.purgeTrakt()
         AppLog.secrets = {
             val acc = store.account
