@@ -88,7 +88,11 @@ object SyncCodec {
         val out = LinkedHashMap<String, JsonElement>()
         val ids = d.profiles.map { it.id }.toSet()
 
-        for (p in d.profiles) out["profile:${p.id}"] = enc(p)
+        for (p in d.profiles) {
+            out["profile:${p.id}"] = enc(p)
+            // Only once there is a set-up: a screen holding a copy an older screen cut down must not publish empties.
+            if (p.kids && (p.birthYear != 0 || p.kidsApproved.isNotEmpty() || p.kidsChannels.isNotEmpty())) out["kids:${p.id}"] = kidsSetup(p)
+        }
         if (d.profiles.isNotEmpty()) out["order:profiles"] = JsonArray(d.profiles.map { JsonPrimitive(it.id) })
 
         for ((pid, list) in d.favs) {
@@ -144,6 +148,7 @@ object SyncCodec {
         val order = strings(recs["order:profiles"]?.takeUnless { it.gone }?.v)
         val localIndex = local.profiles.withIndex().associate { it.value.id to it.index }
         val decoded = live("profile:").mapNotNull { (_, v) -> dec<Profile>(v) }
+            .map { p -> withKidsSetup(p, recs["profile:${p.id}"], recs["kids:${p.id}"]) }
         val profiles = if (decoded.isEmpty()) local.profiles else decoded.sortedWith(
             compareBy<Profile>({ order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { localIndex[it.id] ?: Int.MAX_VALUE }, { it.id }),
         )
@@ -206,6 +211,39 @@ object SyncCodec {
         )
     }
 
+    /**
+     * A kids profile's year of birth, approvals and allowed channels, also kept in their own item
+     * (`kids:<profile>`). Screens on 1.0.144 don't know these fields: when one edits the profile (its name,
+     * limits or Home rows) it writes the profile back without them, and that newer copy would wipe a
+     * parent's set-up on every screen. They keep items they don't know, so this one survives.
+     */
+    internal fun kidsSetup(p: Profile): JsonElement = JsonObject(
+        mapOf(
+            "y" to JsonPrimitive(p.birthYear),
+            "a" to JsonArray(p.kidsApproved.map { JsonPrimitive(it) }),
+            "c" to JsonArray(p.kidsChannels.map { JsonPrimitive(it) }),
+        ),
+    )
+
+    /**
+     * [p] with its kids set-up from the `kids:` item, unless the profile item is newer and was written by a
+     * screen that knows those fields (it has at least one of them).
+     */
+    internal fun withKidsSetup(p: Profile, profileRec: SyncRec?, kidsRec: SyncRec?): Profile {
+        if (!p.kids) return p
+        val k = kidsRec?.takeUnless { it.gone }?.v as? JsonObject ?: return p
+        val written = profileRec?.v as? JsonObject
+        val knows = written != null && KIDS_FIELDS.any { it in written }
+        if (knows && profileRec!!.at > kidsRec.at) return p
+        return p.copy(
+            birthYear = (k["y"] as? JsonPrimitive)?.content?.toIntOrNull() ?: p.birthYear,
+            kidsApproved = strings(k["a"]),
+            kidsChannels = strings(k["c"]),
+        )
+    }
+
+    private val KIDS_FIELDS = listOf("birthYear", "kidsApproved", "kidsChannels")
+
     /** A short stable tag for a provider account: the same user name gives the same tag on every screen. */
     fun accountTag(a: Account?): String {
         val name = a?.username?.trim()?.lowercase().orEmpty()
@@ -266,7 +304,10 @@ object SyncDiff {
                 out[k] = SyncRec(b.at, b.dev, v)
                 continue
             }
+            // A screen writing a kids set-up item for the first time (just updated to a version that has it) gives
+            // it the time its profile was agreed, not now: its copy may be older than another screen's edit.
             val known = changedAt(k, v)
+                ?: if (b == null && k.startsWith("kids:")) base["profile:" + k.removePrefix("kids:")]?.at else null
             val at = when {
                 known != null -> later(b, known, clock)
                 b == null && isDefault(k, v) -> 0L

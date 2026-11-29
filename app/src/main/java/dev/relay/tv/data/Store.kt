@@ -164,7 +164,12 @@ class Store(ctx: Context) {
         if (prefs.getBoolean(WATCH_NEXT_ROWS, false)) return
         val ps = profiles
         val next = ps.map { p -> p.homeRows?.let { p.copy(homeRows = HomeLayout.withWatchNext(it)) } ?: p }
-        if (next != ps) profiles = next
+        if (next != ps) {
+            profiles = next
+            // Not a viewer's edit: sync dates it just after the copy it replaces (see SyncDiff.export), so a row
+            // hidden on another screen since, or a kids set-up made there, isn't undone by a screen updating later.
+            touched["profiles"] = 1L
+        }
         prefs.edit().putBoolean(WATCH_NEXT_ROWS, true).apply()
     }
 
@@ -553,7 +558,7 @@ class Store(ctx: Context) {
             recKey.startsWith("fav:") -> num("at") ?: touched["fav_${owner("fav:")}"]
             recKey.startsWith("favorder:") -> touched["fav_${owner("favorder:")}"]
             recKey.startsWith("set:") -> SettingsSplit.changedAt(read<Map<String, Long>>("settings_at", emptyMap()), recKey.removePrefix("set:"))
-            recKey.startsWith("profile:") || recKey == "order:profiles" -> touched["profiles"]
+            recKey.startsWith("profile:") || recKey.startsWith("kids:") || recKey == "order:profiles" -> touched["profiles"]
             recKey.startsWith("trk:") -> touched["trk_${recKey.removePrefix("trk:")}"]
             recKey.startsWith("rem:") -> touched["reminders"]
             recKey.startsWith("livesort:") -> touched["livesort"]
