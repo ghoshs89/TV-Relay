@@ -27,6 +27,7 @@ import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
 import dev.relay.tv.data.WatchEntry
+import dev.relay.tv.player.Playback
 import dev.relay.tv.player.PlayerActivity
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
@@ -140,7 +141,10 @@ class DocumentationScreenshotsTest {
     }
 
     private fun captureKidsGallery(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
-        val titles = app.catalog.movies.take(4)
+        val titles = app.catalog.movies.filter { movie ->
+            movie.categoryId !in app.catalog.adultCats &&
+                !KidsAge.categoryCues(app.catalog.vodCatName(movie.categoryId)).blocked
+        }.take(4)
         val unrated = titles.first()
         val teen = Profile("gallery-teen", "Teen demo", kids = true, birthYear = KidsAge.currentYear() - 15)
         val approval = KidsApprovals.titleKey(TitleVersions.groupKey(false, unrated.name, unrated.year, unrated.tmdbId))
@@ -167,25 +171,25 @@ class DocumentationScreenshotsTest {
         scenario.onActivity { app.session.profile = sibling }
         compose.onNodeWithTag("browse-rows").performScrollToNode(hasText("For kids (0–9)"))
         assertTrue(!app.catalog.restrictions(true).allowsTitle(false, unrated.id))
-        scenario.onActivity {
+        scenario.onActivity { activity ->
             app.session.profile = child
-            app.pendingPlay = PlayRequest(
-                child.id, listOf(PlayItem(
-                    "movie:${unrated.id}", "movie", unrated.name, unrated.year,
-                    streamId = unrated.id.toString(), ext = "ts",
-                )), 0,
-            )
+            assertTrue("The child should be able to open the individually approved NR title",
+                Playback.movie(activity, unrated, "ts", 0))
         }
-        ActivityScenario.launch(PlayerActivity::class.java).use { player ->
+        try {
             repeat(60) {
                 var playing = false
-                player.onActivity { activity ->
-                    playing = (findPlayer(activity.window.decorView)?.player?.currentPosition ?: 0L) >= 1_000L
+                instrumentation.runOnMainSync {
+                    val player = PlayerActivity.current?.get()
+                    playing = player != null &&
+                        (findPlayer(player.window.decorView)?.player?.currentPosition ?: 0L) >= 1_000L
                 }
                 if (playing) return
                 Thread.sleep(200)
             }
             throw AssertionError("The child should be able to play the individually approved NR title")
+        } finally {
+            instrumentation.runOnMainSync { PlayerActivity.current?.get()?.finish() }
         }
     }
 
