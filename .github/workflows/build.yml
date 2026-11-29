@@ -215,7 +215,9 @@ jobs:
       - name: Download the signed upgrade baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.0.178 --pattern 'Relay-1.0.178.apk' --dir upgrade-baseline
+        run: |
+          gh release download v1.0.178 --pattern 'Relay-1.0.178.apk' --dir upgrade-baseline
+          gh release download v1.0.144 --pattern 'Relay-1.0.144.apk' --dir upgrade-baseline
 
       - name: Check playback, profiles, guide and signed upgrade on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -225,7 +227,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/reliability-test.sh out/Relay-1.0.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.178.apk
+          script: bash .github/reliability-test.sh out/Relay-1.0.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.178.apk upgrade-baseline/Relay-1.0.144.apk
 
   screenshots:
     if: github.event_name == 'workflow_dispatch' && inputs.screenshots

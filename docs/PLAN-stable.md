@@ -4,7 +4,9 @@
 
 Stable is **1.0.144**. The pre-release on `modern-watch-next` (**1.0.182**) is more than 50 commits and about 7,000 lines ahead, and all of it reaches stable users at once. Before going stable, the changes since `v1.0.144` were reviewed in three read-only passes (player and media; data, sync and upgrade; screens and kids access). The most serious findings were checked again by hand. On 29 Nov every finding was re-checked against the 1.0.182 code; the status column says what is true there.
 
-**Verdict:** not ready yet. Five must-fix items remain. Four of them are not kids-specific: a crash, a sync problem with 1.0.144 screens, a wrong-certificate source and a stall.
+**Verdict (29 Nov, first pass):** not ready. Five must-fix items, four of them not kids-specific: a crash, a sync problem with 1.0.144 screens, a wrong-certificate source and a stall.
+
+**Status (30 Nov):** every must-fix and should-fix item is fixed on `modern-watch-next` and goes out as the release candidate, together with the parent set-up prompt. What is left is the release gate below.
 
 **What is fine:** no kids profile can *open* or *play* anything it shouldn't. Every way in still goes through `Restrictions.admit` / `allowsTitle`: Search, More like this, cast pages, Up next, Continue watching, My list, the hero and Play on TV were all checked. The kids rating and profile-isolation defects found in ChatGPT's review were fixed in 1.0.182 (see [PLAN-kids-age-groups.md](PLAN-kids-age-groups.md)).
 
@@ -21,28 +23,30 @@ Stable is **1.0.144**. The pre-release on `modern-watch-next` (**1.0.182**) is m
 
 | # | Where | Problem | Status on 1.0.182 |
 |---|---|---|---|
-| M1 | `ui/Details.kt:533` | The Cast row uses the actor's name as its list key. TMDB lists an actor once per role, and a provider's cast text can repeat a name. A duplicate key makes the list throw, so opening that title's page **crashes Relay on every profile**. | Open |
+| M1 | `ui/Details.kt:533` | The Cast row uses the actor's name as its list key. TMDB lists an actor once per role, and a provider's cast text can repeat a name. A duplicate key makes the list throw, so opening that title's page **crashes Relay on every profile**. | Fixed in the release candidate |
 | M2 | Kids ratings | A preschool word lowered a 3+/6+ certificate to 0; `NR`/`UNRATED` skipped parent approvals; the kids age memo could serve one profile's answer to another. | **Fixed in 1.0.182** |
-| M3 | `data/SyncDoc.kt`, `data/SyncCodec.kt`, `data/Store.kt:163` | A profile syncs as one record and the newer copy wins. A 1.0.144 screen that edits a kids profile (name, limits, Home rows) writes it back **without** year of birth, approvals and allowed channels, wiping the parent's set-up on every screen. A screen that upgrades late can do the same through `addWatchNextRows`. It fails closed: the child is locked out, never let in. Replaces to-do 17. | Open |
-| M4 | `data/Tmdb.kt:94-95, 135` | Without a TMDB number, a title is cached as `movie:<title>` with no year, and the search takes the first result. Two films with the same name share one certificate, which then decides kids access and is saved with the title. | Open |
-| M5 | `ui/Home.kt:597-630` | On a kids profile, the New and Top rated movie and series rows filter the whole library inside `remember`, on the screen thread. Few titles pass, so the 30-title limit never stops the scan: up to 166,000 titles, again each time a language or certificate is learned. Stalls, or "Relay isn't responding". | Open |
+| M3 | `data/SyncDoc.kt`, `data/SyncCodec.kt`, `data/Store.kt:163` | A profile syncs as one record and the newer copy wins. A 1.0.144 screen that edits a kids profile (name, limits, Home rows) writes it back **without** year of birth, approvals and allowed channels, wiping the parent's set-up on every screen. A screen that upgrades late can do the same through `addWatchNextRows`. It fails closed: the child is locked out, never let in. Replaces to-do 17. | Fixed in the release candidate |
+| M4 | `data/Tmdb.kt:94-95, 135` | Without a TMDB number, a title is cached as `movie:<title>` with no year, and the search takes the first result. Two films with the same name share one certificate, which then decides kids access and is saved with the title. | Fixed in the release candidate |
+| M5 | `ui/Home.kt:597-630` | On a kids profile, the New and Top rated movie and series rows filter the whole library inside `remember`, on the screen thread. Few titles pass, so the 30-title limit never stops the scan: up to 166,000 titles, again each time a language or certificate is learned. Stalls, or "Relay isn't responding". | Fixed in the release candidate |
 
 ### Should fix
 
 | # | Where | Problem | Status |
 |---|---|---|---|
-| P1 | `player/AudioProcessors.kt:126, 135` | **Audio output → Stereo** has no mix for 3-, 4-, 5- or 7-channel sound (AC-3 3/2 without LFE, AAC 5.0, quad, 6.1). Media3 1.8 then fails playback. The 5.1 mix is also about 10 dB quieter than Automatic. | Open |
-| P2 | `player/RelayMediaCodecSelector.kt:22` | **Dolby Vision → Automatic** sends Profile 5 (no HDR10 base layer) to the HEVC decoder on TVs without Dolby Vision, so the picture is pink and green; 1.0.144 refused it cleanly. Only profiles 4, 7 and 8 should fall back to HEVC. | Open |
-| P3 | `player/AudioProcessors.kt:83-85` | Volume boost and night mode switch to a new audio format before the old one has drained, so a live channel that changes format (5.1 to stereo at an ad break) clicks. | Open |
-| D1 | `RelayApp.kt:134-139` | The allowed-channels set and the list it came from are two plain fields read from several threads, so a sibling's channels can apply for a moment. (The approvals pair was fixed in 1.0.182.) | Partly fixed |
-| D2 | `data/Catalog.kt:1039, 1052` | `learned_meta.json` and the learned-languages file are written in place. A power cut mid-write loses every learned certificate, and two saves can finish out of order. | Open |
-| D3 | `data/Tmdb.kt:87`, `RelayApp.kt:148` | Every cache or disk hit that has a certificate clears the whole kids memo, so kids rows are judged again and again during background enrichment. | Open |
-| D4 | `data/Catalog.kt:928` | Learned metadata loads lazily and may load on the screen thread the first time it is read. | Open |
-| U1 | `ui/Library.kt:237, 437` | **Categories ▾** inside See all keeps the row's hidden type, dubbed and age filters, so the new category can show nothing or the wrong titles, for adult profiles too. | Open |
-| U2 | `ui/Live.kt:235` | The Live TV channel list doesn't follow a change to the allowed channels while it is open. Movies and Series rows, See all and Watch next follow approvals since 1.0.182. Home and My list rows not re-checked. | Partly fixed |
-| U3 | `ui/KidsParental.kt:161` | **Approve titles → Find a title** searches about 220,000 titles on the screen thread. | Open |
+| P1 | `player/AudioProcessors.kt:126, 135` | **Audio output → Stereo** has no mix for 3-, 4-, 5- or 7-channel sound (AC-3 3/2 without LFE, AAC 5.0, quad, 6.1). Media3 1.8 then fails playback. The 5.1 mix is also about 10 dB quieter than Automatic. | Fixed in the release candidate |
+| P2 | `player/RelayMediaCodecSelector.kt:22` | **Dolby Vision → Automatic** sends Profile 5 (no HDR10 base layer) to the HEVC decoder on TVs without Dolby Vision, so the picture is pink and green; 1.0.144 refused it cleanly. Only profiles 4, 7 and 8 should fall back to HEVC. | Fixed in the release candidate |
+| P3 | `player/AudioProcessors.kt:83-85` | Volume boost and night mode switch to a new audio format before the old one has drained, so a live channel that changes format (5.1 to stereo at an ad break) clicks. | Fixed in the release candidate |
+| D1 | `RelayApp.kt:134-139` | The allowed-channels set and the list it came from are two plain fields read from several threads, so a sibling's channels can apply for a moment. (The approvals pair was fixed in 1.0.182.) | Fixed in the release candidate |
+| D2 | `data/Catalog.kt:1039, 1052` | `learned_meta.json` and the learned-languages file are written in place. A power cut mid-write loses every learned certificate, and two saves can finish out of order. | Fixed in the release candidate |
+| D3 | `data/Tmdb.kt:87`, `RelayApp.kt:148` | Every cache or disk hit that has a certificate clears the whole kids memo, so kids rows are judged again and again during background enrichment. | Fixed in the release candidate |
+| D4 | `data/Catalog.kt:928` | Learned metadata loads lazily and may load on the screen thread the first time it is read. | Fixed in the release candidate |
+| U1 | `ui/Library.kt:237, 437` | **Categories ▾** inside See all keeps the row's hidden type, dubbed and age filters, so the new category can show nothing or the wrong titles, for adult profiles too. | Fixed in the release candidate |
+| U2 | `ui/Live.kt:235` | The Live TV channel list doesn't follow a change to the allowed channels while it is open. Movies and Series rows, See all and Watch next follow approvals since 1.0.182. Home and My list rows not re-checked. | Fixed in the release candidate |
+| U3 | `ui/KidsParental.kt:161` | **Approve titles → Find a title** searches about 220,000 titles on the screen thread. | Fixed in the release candidate |
 
 ### Minor
+
+Fixed in the release candidate: the stream info decoder name, video-only decoder ordering, both Up next card issues, the metadata worker start, and the Home row repeats. Left as they are: Stereo and AC-4 passthrough (documented), 1.0.144 screens re-applying sync (goes away as screens update), the MDBList retry (limited by the daily cap and the 429 pause) and the See all focus retry (to-do 19). The Stereo mix keeps its level, scaled so it never passes full scale; **Volume boost** makes up the difference.
 
 - **Stream info:** keeps showing the previous channel's audio decoder after a channel change.
 - **Decoder order:** the hardware-first sort also reorders audio decoders, undoing two of Media3's device workarounds (raw PCM, FLAC). It should reorder video only.

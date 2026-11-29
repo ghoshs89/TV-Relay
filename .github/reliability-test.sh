@@ -2,7 +2,9 @@
 # Run on a fresh, rootable AOSP emulator before the APK is published.
 set -euo pipefail
 apk=$1
-baseline=$2
+shift
+# Every remaining argument is a signed APK to upgrade from (the last pre-release, and the stable release).
+baselines=("$@")
 tmp=$(mktemp -d)
 ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 \
   -f lavfi -i sine=frequency=440 -t 55 -c:v libx264 -preset ultrafast \
@@ -29,8 +31,14 @@ fi
 bash .github/smoke-test.sh "$apk"
 adb uninstall dev.relay.tv
 
-# Upgrade the published 1.0.178 APK in place. The fixture uses that version's preference keys
-# and a synthetic provider. Only the disposable CI emulator has root.
+# Upgrade each published APK in place. The fixture uses the preference keys and a synthetic provider.
+# Only the disposable CI emulator has root.
+upgrade_from() {
+baseline=$1
+echo "Upgrade check from $baseline"
+if adb shell pm path dev.relay.tv | grep -q '^package:'; then
+  adb uninstall dev.relay.tv
+fi
 adb install "$baseline"
 adb shell am start -W -n dev.relay.tv/.MainActivity
 adb shell am force-stop dev.relay.tv
@@ -82,3 +90,6 @@ for key in ("profiles", "fav_fixture", "hist_fixture", "settings"):
 assert before["last_profile"] == after["last_profile"]
 print("Signed upgrade preserved profiles, parental approvals, favourite, watch entry, resume position and settings.")
 PY
+adb uninstall dev.relay.tv
+}
+for b in "${baselines[@]}"; do upgrade_from "$b"; done
