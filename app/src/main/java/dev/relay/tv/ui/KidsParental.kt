@@ -158,10 +158,11 @@ fun KidsApprovalsDialog(profileId: String, onDismiss: () -> Unit) {
             .map { c -> Choice(KidsApprovals.categoryKey(true, c.id), "Series · " + ProviderNames.clean(c.name), "${catalog.seriesByCat[c.id]?.size ?: 0}", emptyList()) }
         vod + ser
     }
-    val found = remember(query, catalog.libraryVersion) {
-        if (query.isBlank()) emptyList()
-        else {
-            val m = SearchText.matcher(query) ?: return@remember emptyList()
+    // Searching about 220,000 titles happens off the screen thread, like the channel search.
+    val found by produceState(emptyList<Choice>(), query, catalog.libraryVersion) {
+        value = if (query.isBlank()) emptyList()
+        else withContext(Dispatchers.Default) {
+            val m = SearchText.matcher(query) ?: return@withContext emptyList()
             val movies = catalog.movies.asSequence().filter { m(it.name) }.take(40).map { t ->
                 val gk = TitleVersions.groupKey(false, t.name, t.year, t.tmdbId)
                 val age = KidsAge.suggestedAge(t.name, catalog.vodCatName(t.categoryId))

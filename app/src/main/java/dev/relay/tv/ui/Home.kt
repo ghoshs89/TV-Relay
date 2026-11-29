@@ -345,6 +345,7 @@ fun HomeTab() {
     catalog.minute
     val kidsAge = catalog.kidsGate()
     val kidsApprovals = catalog.kidsApprovals()
+    val kidsChannels = catalog.kidsChannels()
     val restrictions = remember(pid, restrict, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) { catalog.restrictions(restrict) }
 
     // The store hands back the same list until something is written, so these are worked out
@@ -363,14 +364,14 @@ fun HomeTab() {
             }
         }.distinctBy { it.key }.take(20)
     }
-    val recentChannels = remember(history, catalog.channels, restrict, catalog.adultCats, kidsAge) {
+    val recentChannels = remember(history, catalog.channels, restrict, catalog.adultCats, kidsAge, kidsChannels) {
         history.filter { it.kind == "live" }
             .mapNotNull { e -> e.streamId.toIntOrNull()?.let { catalog.channelById[it] } }
             .filter { restrictions.allowsChannel(it.id) }
             .distinctBy { it.id }.take(20)
     }
     val favs = store.favs(pid)
-    val favChannels = remember(favs, catalog.channels, restrict, catalog.adultCats, kidsAge) {
+    val favChannels = remember(favs, catalog.channels, restrict, catalog.adultCats, kidsAge, kidsChannels) {
         favs.filter { it.kind == "live" }
             .mapNotNull { catalog.channelById[it.id] }
             .filter { restrictions.allowsChannel(it.id) }
@@ -576,7 +577,7 @@ fun HomeTab() {
                     }
                     row.startsWith(HomeLayout.LANG) -> {
                         val lang = row.removePrefix(HomeLayout.LANG)
-                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, catalog.langVersion, hidden)
+                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, catalog.langVersion, hidden, kidsApprovals)
                         val cache = app.ui.homeLangRows
                         var list by remember(lang) { mutableStateOf(cache[lang]?.second ?: emptyList()) }
                         LaunchedEffect(lang, inputs) {
@@ -595,26 +596,20 @@ fun HomeTab() {
                         Rail(HomeLayout.label(row), list, key = { it.railKey }) { t -> TitleCard(t, "nl:$lang") { hero = it } }
                     }
                     row == HomeLayout.NEW_MOVIES -> {
-                        val list = remember(catalog.moviesByAdded, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
-                            catalog.moviesByAdded.asSequence()
-                                .filter { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
-                                .take(30).toList()
+                        val list = rememberLibraryRow("moviesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                            libraryRow(catalog.moviesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m -> TitleCard(HomeTitle.M(m), "ram") { hero = it } }
                     }
                     row == HomeLayout.NEW_SERIES -> {
-                        val list = remember(catalog.seriesByAdded, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
-                            catalog.seriesByAdded.asSequence()
-                                .filter { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
-                                .take(30).toList()
+                        val list = rememberLibraryRow("seriesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                            libraryRow(catalog.seriesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x -> TitleCard(HomeTitle.S(x), "ras") { hero = it } }
                     }
                     row == HomeLayout.TOP_MOVIES -> {
-                        val list = remember(catalog.moviesByRating, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
-                            catalog.moviesByRating.asSequence()
-                                .filter { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
-                                .take(30).toList()
+                        val list = rememberLibraryRow("moviesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                            libraryRow(catalog.moviesByRating, { it.id }) { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m ->
                             PosterCard(
@@ -624,10 +619,8 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.TOP_SERIES -> {
-                        val list = remember(catalog.seriesByRating, restrict, isKids, kidsAge, hidden, catalog.langVersion) {
-                            catalog.seriesByRating.asSequence()
-                                .filter { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
-                                .take(30).toList()
+                        val list = rememberLibraryRow("seriesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                            libraryRow(catalog.seriesByRating, { it.id }) { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x ->
                             PosterCard(
@@ -642,6 +635,41 @@ fun HomeTab() {
     }
     }
     }
+}
+
+/**
+ * The first 30 titles of [source] that pass [keep], each id once (a provider can list one twice, and two
+ * cards with the same key crash a row). At most [scanCap] titles are looked at: on a kids profile few titles
+ * pass, and a whole 166,000-title library must not be walked for one row.
+ */
+internal fun <T> libraryRow(source: List<T>, id: (T) -> Int, scanCap: Int = 20_000, keep: (T) -> Boolean): List<T> {
+    val seen = HashSet<Int>()
+    val out = ArrayList<T>(30)
+    var scanned = 0
+    for (t in source) {
+        if (out.size >= 30 || ++scanned > scanCap) break
+        if (keep(t) && seen.add(id(t))) out += t
+    }
+    return out
+}
+
+/**
+ * A Home row built off the screen thread and kept in [dev.relay.tv.ui.UiState.homeLibraryRows] while its
+ * [inputs] stay the same; until it is ready the previous list (or nothing) shows.
+ */
+@Composable
+private fun <T> rememberLibraryRow(name: String, inputs: List<Any?>, build: () -> List<T>): List<T> {
+    val cache = RelayApp.instance.ui.homeLibraryRows
+    @Suppress("UNCHECKED_CAST")
+    var list by remember(name) { mutableStateOf((cache[name]?.takeIf { it.first == inputs }?.second as List<T>?) ?: emptyList()) }
+    LaunchedEffect(name, inputs) {
+        @Suppress("UNCHECKED_CAST")
+        val kept = cache[name]?.takeIf { it.first == inputs }?.second as List<T>?
+        val built = kept ?: withContext(Dispatchers.Default) { build() }
+        if (kept == null) cache[name] = inputs to built
+        list = built
+    }
+    return list
 }
 
 /** A movie or a series in a mixed row. */

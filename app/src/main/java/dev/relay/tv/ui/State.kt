@@ -95,6 +95,8 @@ class UiState {
 
     /** "New in <language>" rows on Home: what each was built from, and the row. Main thread only. */
     val homeLangRows = HashMap<String, Pair<List<Any>, List<HomeTitle>>>()
+    /** Home's Recently added and Top rated rows, worked out off the screen thread (see rememberLibraryRow). */
+    val homeLibraryRows = HashMap<String, Pair<List<Any?>, List<Any?>>>()
 
     val focus = FocusMemory()
 

@@ -2,6 +2,7 @@ package dev.relay.tv.data
 
 import dev.relay.tv.ui.castKey
 import dev.relay.tv.ui.castList
+import dev.relay.tv.ui.libraryRow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -50,5 +51,17 @@ class StableFixesTest {
         assertNull(Tmdb.cleanYear(""))
         assertNull(Tmdb.cleanYear("N/A"))
         assertNull(Tmdb.cleanYear("0"))
+    }
+
+    @Test fun homeLibraryRowsStopAndKeepEachIdOnce() {
+        // A provider listing an id twice must not give a row two cards with the same key.
+        val ids = listOf(1, 2, 2, 3, 1, 4)
+        assertEquals(listOf(1, 2, 3, 4), libraryRow(ids, { it }) { true })
+        // At most 30 titles, and no more than the scan limit looked at (a kids profile passes few).
+        assertEquals(30, libraryRow((1..100).toList(), { it }) { true }.size)
+        var looked = 0
+        val kept = libraryRow((1..166_000).toList(), { it }, scanCap = 20_000) { looked++; it % 50_000 == 0 }
+        assertEquals(20_000, looked)
+        assertEquals(emptyList<Int>(), kept)
     }
 }

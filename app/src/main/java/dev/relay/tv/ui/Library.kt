@@ -234,7 +234,11 @@ fun MoviesTab() {
     Browser(
         cats = cats,
         selected = ui.movieCat,
-        onSelect = { ui.movieCat = it },
+        // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
+        onSelect = { id ->
+            val c = cats.firstOrNull { it.id == id }
+            openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Movies", null, null, false)
+        },
         counts = { id -> lists.ids(id)?.size ?: catalog.moviesByCat[id]?.size },
         gridState = ui.movieGrid,
         items = list.items,
@@ -434,7 +438,11 @@ fun SeriesTab() {
     Browser(
         cats = cats,
         selected = ui.seriesCat,
-        onSelect = { ui.seriesCat = it },
+        // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
+        onSelect = { id ->
+            val c = cats.firstOrNull { it.id == id }
+            openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Series", null, null, false)
+        },
         counts = { id -> lists.ids(id)?.size ?: catalog.seriesByCat[id]?.size },
         gridState = ui.seriesGrid,
         items = list.items,

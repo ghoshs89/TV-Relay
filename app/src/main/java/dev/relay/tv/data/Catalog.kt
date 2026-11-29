@@ -144,6 +144,20 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     /** A certificate or other title facts arrived: kids answers worked out before may be out of date. */
     fun titleFactsChanged() = ageMemo.factsChanged()
 
+    private val certBumpQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * TMDB's memory cache took in a title with a certificate. Background enrichment does this many times a
+     * second, and each re-judging of the kids rows starts from scratch, so the answers are refreshed at
+     * most once every 2 seconds.
+     */
+    fun certificateSeen() {
+        val scope = appScope ?: return titleFactsChanged()
+        if (certBumpQueued.compareAndSet(false, true)) {
+            scope.launch { delay(2_000); certBumpQueued.set(false); titleFactsChanged() }
+        }
+    }
+
     private fun judgeTitleAge(tv: Boolean, id: Int, stamp: KidsAgeMemo.Stamp): Int? {
         val name: String
         val cat: String

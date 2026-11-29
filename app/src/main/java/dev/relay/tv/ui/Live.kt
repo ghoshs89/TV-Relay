@@ -243,7 +243,9 @@ fun LiveTab() {
     )
     // The list is built off the screen thread. A new query cancels the one still running, and the
     // previous list stays up until the new one is ready.
-    LaunchedEffect(query, catalog.channels, catalog.langVersion) {
+    // A parent's change to the allowed channels rebuilds the list too.
+    val kidsChannelSet = catalog.kidsChannels()
+    LaunchedEffect(query, catalog.channels, catalog.langVersion, kidsChannelSet) {
         val t = SystemClock.elapsedRealtime()
         val built = withContext(Dispatchers.Default) { buildLiveList(catalog.liveData, query) { ensureActive() } }
         ui.liveResult = built
