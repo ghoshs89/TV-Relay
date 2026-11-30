@@ -137,6 +137,27 @@ Release candidate 1.0.184 against 1.0.144 (29 Nov, same emulator image; runs 185
 
 Typing in Search is back to about 1.0.144's level (it was 118–120 ms on runs 152/153). Home fling varies a lot between runs (22 to 144 ms), so the middle run (36 ms) is the fair figure: slower than 1.0.144's 20 ms but well under the 103 ms of run 153. Holding Up in Live TV right after leaving the player is slow in all three runs and has no 1.0.144 figure to compare with (that stretch used to start from a different screen). The cold-start gate failed in two runs, though the saved copy itself is faster than 1.0.144 (0.8–0.9 s against 1.4 s): the gate compares against the JSON path, which also got faster. The Movies hold stretches now move one or two frames, because the rows layout doesn't scroll on that key sequence, so they no longer measure Movies; the Movies fling still does.
 
+Memory and responsiveness pre-release 1.0.192 against stable-candidate 1.0.184 (30 Nov, same emulator image; runs 192, 193 and 194 on the same commit). The Movies and Series hold stretches now open **Browse all categories → All A–Z** and move through that grid, so they measure something for the first time since the rows layout; they can't be compared with earlier builds.
+
+| What (95th percentile frame unless stated) | 1.0.184 (runs 185 / 186 / 187) | 1.0.192 (runs 192 / 193 / 194) |
+|---|---|---|
+| Home browse | 84 / 39 / 27 ms | 34 / 72 / 42 ms |
+| Home fling | 144 / 22 / 36 ms | 20 / 92 / 20 ms |
+| Holding Down in Live TV | 24 / 24 / 13 ms | 13 / 22 / 21 ms |
+| Holding Up in Live TV after leaving the player | 195 / 177 / 123 ms | 197 / 235 / 249 ms |
+| Holding Down / Up in the Movies A–Z grid (new) | not measured | 22 / 36 / 31 ms; 192 / 143 / 205 ms |
+| Holding Down in the Series A–Z grid (new) | not measured | 17 / 21 / 12 ms |
+| Movies fling | 27 / 25 / 24 ms | 20 / 25 / 19 ms |
+| Typing in Search | 72 / 35 / 54 ms | 53 / 77 / 52 ms |
+| First picture after tuning | about 1,262 ms | about 1,265 ms |
+| Janky frames, whole run | 18.9% / 23.7% / 9.6% | 12.6% / 23.0% / 15.9% |
+| Stalls / buffer-cap hits / memory trims | not counted | 0 / 0 / 0 in each run |
+| Total PSS within the run: after playback → after Movies → end | not measured | 131 → 165 → 155 / 107 → 120 → 122 / 105 → 153 → 141 MB |
+
+Home fling is back at 1.0.144's 20 ms in two of three runs. Holding Up in Live TV right after the player did **not** improve with the side-panel debounce, which fits the review's reading that the cost comes from returning from the player, not from the panel; it stays open (to-do 18). Holding Up through the Movies A–Z grid is slow too (5–12 frames over 100 ms), a new finding now that the stretch scrolls. Memory grows by 16–35 MB between leaving the player and the end of the run, mostly Java heap while the A–Z grid is built, and falls back a little by the end: no runaway growth in one session. The benchmark's fake provider streams at a low bitrate, so the 64 MB cap (logged as `Buffer plan: … cap 64 MB`) was never reached; whether it holds 4K without stalls needs the TV.
+
+The first build of this pre-release (run 189) crashed the player on every capped device; see [PLAN-memory-responsiveness.md](PLAN-memory-responsiveness.md).
+
 ## 4. Rules that came out of the work
 
 1. **A push to `main` that changes the app is a release** to every device. Docs and tools alone do not build. Work on a branch; check it with **Run workflow** (publishes nothing, uses up a build number).
