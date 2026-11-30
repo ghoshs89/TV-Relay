@@ -60,3 +60,8 @@ Stable is **1.0.188** (`3d8c63a` on `main`). A memory and responsiveness review 
    - Watch a 4K channel for 10 minutes, leave to Movies, and scroll rows and See all: no stalls, no OOM, and check the log for `Buffer byte cap reached` / `Memory` lines.
    - Press the remote's **Home** button from Movies and reopen Relay immediately: Movies rows appear without a 3–4 s rebuild (`onTrimMemory(20): CHEAP_ONLY`).
    - Hold **Up** in Live TV right after leaving the player, and fling Home.
+
+## What the first build found
+
+AI Studio's version wrapped Media3's `DefaultLoadControl` in a Kotlin class (`LoadControl by delegate`) only to log when the byte cap was reached. Kotlin's `by` doesn't forward Java default methods, and Media3 1.8's `getBackBufferDurationUs(PlayerId)` default throws, so **every movie and channel failed to start** on devices that get a cap (standard TVs and low-RAM devices). Device-check caught it in run 189 (`ReliabilityTest.movieKeepsPlayingOrPausedAcrossStopAndStart`), so nothing was published. The player now gets the plain `DefaultLoadControl`; the "Buffer byte cap reached" line is logged from the player's analytics listener when loading pauses, and `LoadControlGuardTest` checks that the load control answers the calls ExoPlayer makes when it is built.
+

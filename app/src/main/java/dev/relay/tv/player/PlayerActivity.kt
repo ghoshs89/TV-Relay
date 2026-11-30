@@ -58,7 +58,6 @@ import dev.relay.tv.data.PlaybackDiagnosis
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -116,6 +115,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var frameRate: FrameRateMatcher
 
     private var liveIndex = 0
+    private var bufferCapBytes = BufferPlan.UNBOUNDED_BYTES
+    private var bufferMaxMs = 0
+    private var bufferCapLogged = false
     @Volatile private var videoDecoder: String? = null
     @Volatile private var audioDecoder: String? = null
     private val decoderKinds = HashMap<String, DecoderLabel.Kind>()
@@ -412,17 +414,14 @@ class PlayerActivity : ComponentActivity() {
                 .setTargetBufferBytes(capBytes)
                 .setPrioritizeTimeOverSizeThresholds(false)
         }
-        val baseLoad = loadBuilder.build()
-        val load: LoadControl = if (capBytes > 0) {
-            CapLoggingLoadControl(baseLoad, capBytes, plan.maxMs) { allocated, bufferedMs ->
-                AppLog.i(
-                    "Player",
-                    "Buffer byte cap reached (${allocated / (1024 * 1024)} MB / ${capBytes / (1024 * 1024)} MB at ${bufferedMs / 1000} s buffered)",
-                )
-            }
-        } else {
-            baseLoad
-        }
+        // Passed to ExoPlayer as it is: a Kotlin wrapper ("by delegate") doesn't forward LoadControl's Java
+        // default methods, and Media3 1.8's getBackBufferDurationUs(PlayerId) default throws, which stopped
+        // every movie and channel from starting on TVs. The "cap reached" line is logged from the analytics
+        // listener below instead.
+        val load = loadBuilder.build()
+        bufferCapBytes = capBytes
+        bufferMaxMs = plan.maxMs
+        bufferCapLogged = false
         AppLog.d(
             "Player",
             "Buffer plan: ${plan.minMs}/${plan.maxMs} ms, cap ${if (capBytes > 0) "${capBytes / (1024 * 1024)} MB" else "default"}",
@@ -467,6 +466,25 @@ class PlayerActivity : ComponentActivity() {
             override fun onAudioDecoderReleased(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String,
             ) { if (audioDecoder == decoderName) audioDecoder = null }
+
+            // Loading paused: say so once when the byte cap, not the time limit, stopped it (benchmark and diagnostics).
+            override fun onIsLoadingChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, isLoading: Boolean,
+            ) {
+                if (isLoading) {
+                    bufferCapLogged = false
+                    return
+                }
+                val allocated = load.allocator.totalBytesAllocated
+                val bufferedUs = player.totalBufferedDuration * 1_000L
+                if (!bufferCapLogged && BufferPlan.capLimited(false, allocated, bufferCapBytes, bufferedUs, bufferMaxMs)) {
+                    bufferCapLogged = true
+                    AppLog.i(
+                        "Player",
+                        "Buffer byte cap reached (${allocated / (1024 * 1024)} MB / ${bufferCapBytes / (1024 * 1024)} MB at ${bufferedUs / 1_000_000} s buffered)",
+                    )
+                }
+            }
         })
         // Refresh rate: "seamless" is Media3's own (Surface.setFrameRate only when the TV can switch without blanking);
         // "off" stops even that; "always" also switches the display mode (FrameRateMatcher, once the video is ready).
@@ -1790,32 +1808,5 @@ class PlayerActivity : ComponentActivity() {
 
         /** A live channel counts as watched after this long. */
         private const val LIVE_WATCH_AFTER_MS = 5_000L
-    }
-}
-
-/**
- * Delegates all buffering decisions to [delegate] and logs once per saturation period when
- * [capBytes] pauses loading before [maxMs] is buffered.
- */
-@OptIn(UnstableApi::class)
-private class CapLoggingLoadControl(
-    private val delegate: DefaultLoadControl,
-    private val capBytes: Int,
-    private val maxMs: Int,
-    private val onCapHit: (allocatedBytes: Int, bufferedMs: Long) -> Unit,
-) : LoadControl by delegate {
-    private var loggedForPeriod = false
-
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
-        val keepLoading = delegate.shouldContinueLoading(parameters)
-        if (BufferPlan.capLimited(keepLoading, delegate.allocator.totalBytesAllocated, capBytes, parameters.bufferedDurationUs, maxMs)) {
-            if (!loggedForPeriod) {
-                loggedForPeriod = true
-                onCapHit(delegate.allocator.totalBytesAllocated, parameters.bufferedDurationUs / 1_000L)
-            }
-        } else if (keepLoading) {
-            loggedForPeriod = false
-        }
-        return keepLoading
     }
 }
