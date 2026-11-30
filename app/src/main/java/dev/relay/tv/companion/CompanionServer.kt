@@ -177,8 +177,11 @@ class CompanionServer(
                 val (tmdbSet, ratingsSet) = onMain {
                     RelayApp.instance.store.settings.let { it.tmdbKey.isNotBlank() to it.ratingsKey.isNotBlank() }
                 }
+                val sourcesState = onMain {
+                    RelayApp.instance.store.settings.let { s -> s.torboxKey.isNotBlank() to s.addonUrls.map { dev.relay.tv.data.AddonClient.displayName("Add-on", it).substringAfter(" · ") } }
+                }
                 val syncRepo = RelayApp.instance.sync.settings.config?.repo?.toString()
-                respond(sock, 200, "text/html; charset=utf-8", page(tmdbSet, ratingsSet, syncRepo, pair != null).toByteArray())
+                respond(sock, 200, "text/html; charset=utf-8", page(tmdbSet, ratingsSet, syncRepo, pair != null, sourcesState).toByteArray())
             }
 
             method == "POST" && action == "login" -> {
@@ -203,6 +206,17 @@ class CompanionServer(
                 AppLog.i("Companion", "Keys received from phone")
                 val text = result.lines.joinToString("<br>") { escape(it) }
                 respond(sock, 200, "text/html; charset=utf-8", message("Keys", text).toByteArray())
+            }
+
+            method == "POST" && action == "sources" -> {
+                val f = parseForm(String(body, Charsets.UTF_8))
+                val form = dev.relay.tv.data.SourcesForm(
+                    torbox = f["torbox"].orEmpty(), removeTorbox = f["rm_torbox"] != null,
+                    addons = f["addons"].orEmpty(), removeAddons = f["rm_addons"] != null,
+                )
+                val result = receiveSources(form)
+                AppLog.i("Companion", "TorBox / add-on settings received from phone")
+                respond(sock, 200, "text/html; charset=utf-8", message("TorBox and add-ons", result.lines.joinToString("<br>") { escape(it) }).toByteArray())
             }
 
             method == "POST" && action == "sync" -> {
@@ -276,6 +290,31 @@ class CompanionServer(
 
             else -> respond(sock, 404, "text/plain", "Not found".toByteArray())
         }
+    }
+
+    /** Checks the TorBox key and each add-on, then saves on the main thread. Keys and addresses are never logged. */
+    private fun receiveSources(form: dev.relay.tv.data.SourcesForm): KeysResult {
+        val app = RelayApp.instance
+        val result = runBlocking {
+            dev.relay.tv.data.SourcesIntake.process(
+                form,
+                checkTorbox = { app.torbox.account(it) },
+                checkAddon = { base ->
+                    when (val m = app.addons.manifest(base)) {
+                        is dev.relay.tv.data.AddonClient.ManifestCheck.Ok -> dev.relay.tv.data.SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                        is dev.relay.tv.data.AddonClient.ManifestCheck.Rejected -> dev.relay.tv.data.SourcesIntake.AddonCheck.Rejected(m.reason)
+                    }
+                },
+                apply = { key, addons ->
+                    onMain {
+                        val now = app.store.settings
+                        app.store.settings = now.copy(torboxKey = key ?: now.torboxKey, addonUrls = addons ?: now.addonUrls)
+                    }
+                },
+            )
+        }
+        main.post { Toast.makeText(app, result.lines.joinToString("\n"), Toast.LENGTH_LONG).show() }
+        return result
     }
 
     /**
@@ -383,12 +422,13 @@ class CompanionServer(
         </form></section>
     """
 
-    private fun page(tmdbSet: Boolean, ratingsSet: Boolean, syncRepo: String?, joining: Boolean) = """
+    private fun page(tmdbSet: Boolean, ratingsSet: Boolean, syncRepo: String?, joining: Boolean, sources: Pair<Boolean, List<String>>) = """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Relay on your TV</title><style>$CSS</style></head><body><main>
         <h1>Relay <span>on your TV</span></h1>
         ${if (scope.showsLogin) loginSection() else ""}
         ${if (scope.showsKeys) keysSection(tmdbSet, ratingsSet) else ""}
+        ${if (scope.showsKeys) sourcesSection(sources.first, sources.second) else ""}
         ${if (joining && scope.showsJoin) joinSection() else ""}
         ${if (scope.showsSync) syncSection(syncRepo) else ""}
         ${if (scope.showsRest) restSections() else ""}
@@ -424,6 +464,20 @@ class CompanionServer(
           <label class="check"><input type="checkbox" name="rm_ratings" value="1"> Remove the saved MDBList key</label>
           <a href="https://mdblist.com/preferences/" target="_blank" rel="noopener">Where do I get this?</a><br>
           <button type="submit">Save keys</button>
+        </form></section>
+    """
+
+    private fun sourcesSection(torboxSet: Boolean, hosts: List<String>) = """
+        <section><h2>TorBox and add-ons</h2>
+        <p class="hint">Optional. With a TorBox account, films and series in your library can also play from better copies (4K, HDR, better sound); without one Relay just plays your IPTV copies. On the TV you can also sign in to TorBox with a code instead. Add-on addresses (one per line, for example the TorBox add-on from your TorBox settings) can hold your account key, so they are never shown in full here or in logs.</p>
+        <form method="post" action="/$token/sources">
+          <label>TorBox API key <b class="state">${if (torboxSet) "Set" else "Not set"}</b>
+            <input name="torbox" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key"></label>
+          <label class="check"><input type="checkbox" name="rm_torbox" value="1"> Remove the saved TorBox key</label>
+          <label>Add-ons <b class="state">${if (hosts.isEmpty()) "None" else escape(hosts.joinToString(", "))}</b>
+            <textarea name="addons" rows="3" autocapitalize="off" spellcheck="false" placeholder="One add-on address per line (replaces the list)"></textarea></label>
+          <label class="check"><input type="checkbox" name="rm_addons" value="1"> Remove all add-ons</label>
+          <button type="submit">Save</button>
         </form></section>
     """
 

@@ -36,6 +36,10 @@ class RelayApp : Application(), ImageLoaderFactory {
     lateinit var vpnWatch: dev.relay.tv.net.VpnWatch
     lateinit var catalog: Catalog
     lateinit var tmdb: Tmdb
+
+    /** TorBox and Stremio-style add-ons, used only when the household set a key or an add-on (data/Sources.kt). */
+    val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
+    val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
     lateinit var ratings: Ratings
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
     lateinit var sync: dev.relay.tv.sync.SyncRunner
@@ -86,8 +90,9 @@ class RelayApp : Application(), ImageLoaderFactory {
                 acc?.username, acc?.password,
                 liveAcc?.username, liveAcc?.password,
                 BuildConfig.UPDATE_TOKEN.ifBlank { null },
-                s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null },
-            ).distinct() + (if (::sync.isInitialized) sync.settings.secrets() else emptyList())
+                s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null }, s.torboxKey.ifBlank { null },
+            ).distinct() + dev.relay.tv.data.SourceSecrets.of(s.addonUrls) +
+                (if (::sync.isInitialized) sync.settings.secrets() else emptyList())
         }
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)

@@ -113,6 +113,7 @@ fun SettingsTab() {
     var companion by remember { mutableStateOf(false) }
     // The key rows first ask how the key will arrive; "Send from my phone" opens the phone page.
     var keyChoice by remember { mutableStateOf<Edit?>(null) }
+    var torboxOpen by remember { mutableStateOf(false) }
     var keysFromPhone by remember { mutableStateOf<Edit?>(null) }
     var lipSync by remember { mutableStateOf(false) }
     var offsetDialog by remember { mutableStateOf(false) }
@@ -359,6 +360,16 @@ fun SettingsTab() {
                             ratingsStatus ?: if (s.ratingsKey.isBlank()) "Not set" else "Set · ${app.ratings.cache.usedToday} lookups today",
                             kidsLocked,
                         ) { keyChoice = Edit.RATINGS }
+                    }
+                    item {
+                        Setting(
+                            "TorBox and add-ons (optional)",
+                            when {
+                                s.torboxKey.isBlank() && s.addonUrls.isEmpty() -> "Not set · better copies of your films and series"
+                                else -> listOfNotNull(if (s.torboxKey.isNotBlank()) "TorBox signed in" else null, if (s.addonUrls.isNotEmpty()) "${s.addonUrls.size} add-on(s)" else null).joinToString(" · ")
+                            },
+                            kidsLocked,
+                        ) { gate.run("Parent PIN for TorBox and add-ons") { torboxOpen = true } }
                     }
                     if (s.ratingsKey.isNotBlank()) {
                         item {
@@ -1005,6 +1016,7 @@ fun SettingsTab() {
             },
         )
     }
+    if (torboxOpen) TorBoxDialog(onDismiss = { torboxOpen = false })
     keyChoice?.let { which ->
         KeySourceDialog(
             title = if (which == Edit.TMDB) "TMDB API key" else "MDBList API key",

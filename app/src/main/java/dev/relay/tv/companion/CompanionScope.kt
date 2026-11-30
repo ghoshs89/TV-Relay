@@ -28,7 +28,7 @@ enum class CompanionScope {
         return when (this) {
             FULL -> true
             LOGIN -> method == "POST" && action == "login"
-            KEYS -> method == "POST" && action == "keys"
+            KEYS -> method == "POST" && (action == "keys" || action == "sources")
             SYNC -> method == "POST" && action == "sync"
             JOIN -> method == "POST" && action == "join"
         }

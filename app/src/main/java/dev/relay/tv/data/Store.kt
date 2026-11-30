@@ -351,7 +351,8 @@ class Store(ctx: Context) {
         val ids = newProfiles.map { it.id }.toSet()
         val local = settings
         val newSettings = b.settings.copy(
-            tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, logUntil = local.logUntil,
+            tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, torboxKey = local.torboxKey, addonUrls = local.addonUrls,
+            logUntil = local.logUntil,
         )
         // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
         // while the API keys (kept from this screen) keep their own stamps.
@@ -413,7 +414,7 @@ class Store(ctx: Context) {
         private val REPLACED_PREFIXES = listOf("fav_", "hist_", "trk_", "lastcat_", "dis_")
 
         /** Shared settings a restore leaves as this screen had them. */
-        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey")
+        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "torboxKey", "addonUrls")
 
         /**
          * Applies incoming shared settings field-by-field onto [current], leaving per-screen settings and

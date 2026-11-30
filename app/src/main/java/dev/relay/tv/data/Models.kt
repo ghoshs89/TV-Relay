@@ -175,6 +175,10 @@ data class Settings(
     val timeshiftMinutes: Int = 30,
     // Batch 3
     val ratingsKey: String = "", // MDBList, for Rotten Tomatoes scores
+    /** TorBox API key (household), for other copies of library titles; see data/Sources.kt. Never logged or backed up. */
+    val torboxKey: String = "",
+    /** Stremio-style add-on base addresses (household, at most 10). They can hold account keys: never logged or backed up. */
+    val addonUrls: List<String> = emptyList(),
     val posterScores: Boolean = true,
     // Batch 5: household language defaults, library setup, hidden categories ("live:12", "vod:7",
     // "series:3", or "livegroup:IN" for a whole country), ordered audio and subtitle languages.
