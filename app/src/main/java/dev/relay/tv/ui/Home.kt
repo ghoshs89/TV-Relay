@@ -469,7 +469,12 @@ fun HomeTab() {
     HomeHero(hero ?: firstHero, heroHeight, compact = !tv)
     LazyColumn(Modifier.weight(1f).fillMaxWidth().fadeEdges(), state = app.ui.homeList, contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp)) {
         rows.forEach { row ->
-            item(key = row) {
+            val rowType = when (row) {
+                HomeLayout.UP_NEXT, HomeLayout.CONTINUE -> "wide-rail"
+                HomeLayout.FAV_CHANNELS, HomeLayout.RECENT_CHANNELS -> "channel-rail"
+                else -> "poster-rail"
+            }
+            item(key = row, contentType = rowType) {
                 when {
                     row.startsWith(HomeLayout.KIDS_AGE_PREFIX) -> {
                         val band = row.removePrefix(HomeLayout.KIDS_AGE_PREFIX)

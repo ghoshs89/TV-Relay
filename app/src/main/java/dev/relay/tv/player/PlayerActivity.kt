@@ -1,6 +1,7 @@
 package dev.relay.tv.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
@@ -57,6 +58,7 @@ import dev.relay.tv.data.PlaybackDiagnosis
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -67,6 +69,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.DeviceTier
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.WatchEntry
@@ -400,9 +403,30 @@ class PlayerActivity : ComponentActivity() {
             AppLog.i("Player", "Audio: output ${s.audioOutput}, boost ${s.volumeBoostDb} dB, night mode ${s.nightMode}")
         }
         val plan = BufferPlan.forLive(req.live)
-        val load = DefaultLoadControl.Builder()
+        val lowRam = (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        val capBytes = BufferPlan.targetBytes(DeviceTier.current, lowRam)
+        val loadBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(plan.minMs, plan.maxMs, plan.startMs, plan.afterStallMs)
-            .build()
+        if (capBytes > 0) {
+            loadBuilder
+                .setTargetBufferBytes(capBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
+        }
+        val baseLoad = loadBuilder.build()
+        val load: LoadControl = if (capBytes > 0) {
+            CapLoggingLoadControl(baseLoad, capBytes, plan.maxMs) { allocated, bufferedMs ->
+                AppLog.i(
+                    "Player",
+                    "Buffer byte cap reached (${allocated / (1024 * 1024)} MB / ${capBytes / (1024 * 1024)} MB at ${bufferedMs / 1000} s buffered)",
+                )
+            }
+        } else {
+            baseLoad
+        }
+        AppLog.d(
+            "Player",
+            "Buffer plan: ${plan.minMs}/${plan.maxMs} ms, cap ${if (capBytes > 0) "${capBytes / (1024 * 1024)} MB" else "default"}",
+        )
         bandwidth = DefaultBandwidthMeter.getSingletonInstance(this)
         player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSources)
@@ -1766,5 +1790,32 @@ class PlayerActivity : ComponentActivity() {
 
         /** A live channel counts as watched after this long. */
         private const val LIVE_WATCH_AFTER_MS = 5_000L
+    }
+}
+
+/**
+ * Delegates all buffering decisions to [delegate] and logs once per saturation period when
+ * [capBytes] pauses loading before [maxMs] is buffered.
+ */
+@OptIn(UnstableApi::class)
+private class CapLoggingLoadControl(
+    private val delegate: DefaultLoadControl,
+    private val capBytes: Int,
+    private val maxMs: Int,
+    private val onCapHit: (allocatedBytes: Int, bufferedMs: Long) -> Unit,
+) : LoadControl by delegate {
+    private var loggedForPeriod = false
+
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        val keepLoading = delegate.shouldContinueLoading(parameters)
+        if (BufferPlan.capLimited(keepLoading, delegate.allocator.totalBytesAllocated, capBytes, parameters.bufferedDurationUs, maxMs)) {
+            if (!loggedForPeriod) {
+                loggedForPeriod = true
+                onCapHit(delegate.allocator.totalBytesAllocated, parameters.bufferedDurationUs / 1_000L)
+            }
+        } else if (keepLoading) {
+            loggedForPeriod = false
+        }
+        return keepLoading
     }
 }

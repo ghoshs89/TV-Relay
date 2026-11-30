@@ -647,8 +647,8 @@ private fun hm(sec: Long) = timeFmt.format(Date(sec * 1000))
 
 @Composable
 private fun ChannelPanel(focus: State<Channel?>, modifier: Modifier, groupId: String?) {
-    // Read here, not by the screen, so moving through the list only redraws the panel.
-    val ch = focus.value
+    // Read here, not by the screen, and debounce so held D-pad keys don't rebuild the panel on every row.
+    val ch = rememberDebounced(focus.value, 180) { it == null }
     Column(modifier.background(Palette.surface, RoundedCornerShape(12.dp)).padding(16.dp)) {
         if (ch == null) {
             Text("Move through the list to see what's on.", color = Palette.dim, fontSize = Type.body)

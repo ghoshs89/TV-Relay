@@ -74,4 +74,48 @@ class XmltvGuideTest {
             assertTrue(e.message.orEmpty().contains("limit"))
         }
     }
+
+    @Test
+    fun normStripsCountryPrefixAndQualityTags() {
+        assertEquals("cbcnews", XmltvGuide.norm("CA: CBC News HD"))
+        assertEquals("cbcnews", XmltvGuide.norm("[CA]: CBC News FHD"))
+        assertEquals("skysportsmainevent", XmltvGuide.norm("UK | Sky Sports Main Event 4K HEVC"))
+        assertEquals("bbc1", XmltvGuide.norm("UK - BBC 1 UHD"))
+        assertEquals("cnn", XmltvGuide.norm("US: CNN SD"))
+        // Quality word embedded inside another word must not be stripped.
+        assertEquals("shadowtv", XmltvGuide.norm("Shadow TV"))
+    }
+
+    @Test
+    fun streamingCacheRoundTripPreservesProgrammes() {
+        val dir = java.nio.file.Files.createTempDirectory("xmltv-cache-test").toFile()
+        try {
+            val target = java.io.File(dir, "xmltv_cache.json")
+            val cache = XmltvGuide.Cache(
+                url = "provider",
+                fetched = 1_764_200_000_000L,
+                byChannel = mapOf(
+                    10 to listOf(
+                        XmltvGuide.Prog(baseNowSec, baseNowSec + 1800, "Morning News", "Daily briefing"),
+                        XmltvGuide.Prog(baseNowSec + 1800, baseNowSec + 5400, "Match Live"),
+                    ),
+                ),
+            )
+            XmltvGuide.writeCache(target, cache)
+            val loaded = XmltvGuide.readCache(target)
+            assertEquals("provider", loaded.url)
+            assertEquals(1_764_200_000_000L, loaded.fetched)
+            val progs = loaded.byChannel.getValue(10)
+            assertEquals(2, progs.size)
+            assertEquals("Morning News", progs[0].t)
+            assertEquals("Daily briefing", progs[0].d)
+            assertEquals(baseNowSec, progs[0].s)
+            assertEquals("Match Live", progs[1].t)
+            assertEquals("", progs[1].d)
+            // No leftover temp files in directory.
+            assertEquals(listOf("xmltv_cache.json"), dir.list()?.toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

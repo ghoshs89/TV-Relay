@@ -171,4 +171,9 @@ class TitleListCache<T>(private val max: Int = 6) {
         }
         map[q] = items
     }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
 }

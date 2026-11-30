@@ -68,6 +68,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     private var foreground = 0
     private var debounce: Job? = null
     private var retry: Job? = null
+    private var foregroundSync: Job? = null
 
     /** Called once from [RelayApp.onCreate]. Nothing happens unless sync was set up. */
     fun start() {
@@ -298,6 +299,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     suspend fun stop() {
         debounce?.cancel()
         retry?.cancel()
+        foregroundSync?.cancel()
         opLock.withLock {
             val cfg = settings.config
             if (cfg != null && repositoryProblem(cfg.repo) == null) {
@@ -448,7 +450,8 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     override fun onActivityStarted(activity: Activity) {
         foreground++
         if (foreground == 1 && enabled) {
-            app.appScope.launch {
+            foregroundSync?.cancel()
+            foregroundSync = app.appScope.launch {
                 delay(1_500)
                 request(manual = false)
             }
@@ -458,7 +461,10 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     override fun onActivityStopped(activity: Activity) {
         foreground = (foreground - 1).coerceAtLeast(0)
         // Best effort: the process may be stopped before this finishes, and the next start picks up.
-        if (foreground == 0 && enabled) request(manual = false)
+        if (foreground == 0) {
+            foregroundSync?.cancel()
+            if (enabled) request(manual = false)
+        }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

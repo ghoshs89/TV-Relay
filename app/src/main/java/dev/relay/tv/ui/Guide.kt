@@ -136,7 +136,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
             Row(Modifier.fillMaxWidth().height(30.dp)) {
                 Box(Modifier.width(CHANNEL_COL).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     Text(
-                        SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now * 1000)),
+                        dayFormat.format(Date(now * 1000)),
                         color = Palette.dim, fontSize = Type.label, modifier = Modifier.padding(start = 8.dp),
                     )
                 }
@@ -386,6 +386,7 @@ private fun GuideRow(
     }
 }
 
+private val dayFormat = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 private val rulerFormat = SimpleDateFormat("h:mm", Locale.getDefault())
 private val hm = SimpleDateFormat("h:mm a", Locale.getDefault())
 private fun hhmm(sec: Long): String = hm.format(Date(sec * 1000))

@@ -38,6 +38,15 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 
 ## Check on a device
 
+The memory and responsiveness pre-release ([PLAN-memory-responsiveness.md](PLAN-memory-responsiveness.md)), on a TV with a remote (and a phone in landscape):
+
+| Item | What to look for |
+|---|---|
+| 4K 10-minute soak | Play a 4K channel for 10 minutes, leave to Movies, and scroll rows and **See all**: no stalls and no low-memory close. With detailed logs on, check for `Buffer plan:` and whether `Buffer byte cap reached` appeared without stalls. |
+| TV Home button return | Open Movies, press the remote's **Home** button, then reopen Relay right away: Movies rows show immediately without a 3–4 second rebuild (the log shows `onTrimMemory(20): CHEAP_ONLY`, keeping heavy row caches intact until real memory pressure). |
+| Live TV after the player | Leave a live channel and hold **Up** through the channel list: check whether scrolling feels smooth and note the right-hand panel settles cleanly after you stop. |
+| Home fling | Scroll or fling across Home rows: smooth transitions between wide Continue watching / Up next rows, channel tiles and poster rows. |
+
 The pre-releases on `modern-watch-next` (1.0.147 to 1.0.153), on the TV with the remote and on a phone in landscape:
 
 | Item | What to look for |

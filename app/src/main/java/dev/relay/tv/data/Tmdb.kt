@@ -91,6 +91,14 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     private val personNameToId = ConcurrentHashMap<String, String>()
     private val disk = diskDir?.let { TmdbDiskCache(it) }
 
+    internal fun rememberPersonId(normName: String, id: String) {
+        if (normName.isEmpty()) return
+        personNameToId[normName] = id
+        CacheLimits.capSize(personNameToId, max = MAX_PERSON_NAMES, drop = DROP_PERSON_NAMES)
+    }
+
+    internal fun personNameCacheSize(): Int = personNameToId.size
+
     /**
      * By TMDB number when the provider gave one; otherwise by title **and year**, so two films with the same
      * name don't share one answer (and one certificate, which decides what a kids profile may see).
@@ -258,7 +266,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                         .addQueryParameter("query", q)
                         .build()
                     get(url, key).at("results").arr()?.firstOrNull().at("id").str()?.also { id ->
-                        if (normName.isNotEmpty() && validTmdbId(id) != null) personNameToId[normName] = id
+                        if (validTmdbId(id) != null) rememberPersonId(normName, id)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -279,7 +287,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                 val d = get(url, key)
                 val credits = parsePersonCredits(cleanId, d)
                 personCache[cacheKey] = credits
-                if (normName.isNotEmpty()) personNameToId[normName] = cleanId
+                rememberPersonId(normName, cleanId)
                 CacheLimits.capSize(personCache, max = 100, drop = 25)
                 disk?.write(cacheKey, credits, PersonCredits.serializer())
                 credits
@@ -480,6 +488,9 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                 .sortedWith(compareBy<JsonElement> { rank(it) }.thenByDescending { it.at("vote_average").dbl() ?: 0.0 })
                 .firstOrNull()?.at("file_path").str()
         }
+
+        internal const val MAX_PERSON_NAMES = 500
+        internal const val DROP_PERSON_NAMES = 100
 
         fun cleanTitle(raw: String): String = TitleParts.parse(raw).title
             .replace(PREFIX, "")

@@ -1,6 +1,8 @@
 package dev.relay.tv.player
 
+import dev.relay.tv.data.DeviceTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,5 +31,70 @@ class BufferPlanTest {
             val p = BufferPlan.forLive(live)
             assertTrue(p.startMs <= p.minMs && p.afterStallMs <= p.minMs)
         }
+    }
+
+    @Test
+    fun lowRamDeviceCapsBufferAt32Mb() {
+        assertEquals(BufferPlan.LOW_RAM_BYTES, BufferPlan.targetBytes(DeviceTier.STANDARD, lowRam = true))
+        assertEquals(BufferPlan.LOW_RAM_BYTES, BufferPlan.targetBytes(DeviceTier.fast(8, 120f), lowRam = true))
+    }
+
+    @Test
+    fun standardTvCapsBufferAt64Mb() {
+        assertEquals(BufferPlan.STANDARD_TV_BYTES, BufferPlan.targetBytes(DeviceTier.STANDARD, lowRam = false))
+    }
+
+    @Test
+    fun fastDeviceKeepsMedia3DefaultByteBudget() {
+        assertEquals(BufferPlan.UNBOUNDED_BYTES, BufferPlan.targetBytes(DeviceTier.fast(8, 120f), lowRam = false))
+    }
+
+    @Test
+    fun capLimitedTriggersOnlyWhenLoadingPausedAtByteCapBeforeMaxDuration() {
+        assertTrue(
+            BufferPlan.capLimited(
+                keepLoading = false,
+                allocatedBytes = BufferPlan.STANDARD_TV_BYTES,
+                capBytes = BufferPlan.STANDARD_TV_BYTES,
+                bufferedUs = 20_000_000L,
+                maxMs = 60_000,
+            ),
+        )
+        assertFalse(
+            BufferPlan.capLimited(
+                keepLoading = true,
+                allocatedBytes = BufferPlan.STANDARD_TV_BYTES,
+                capBytes = BufferPlan.STANDARD_TV_BYTES,
+                bufferedUs = 20_000_000L,
+                maxMs = 60_000,
+            ),
+        )
+        assertFalse(
+            BufferPlan.capLimited(
+                keepLoading = false,
+                allocatedBytes = 10_000_000,
+                capBytes = BufferPlan.STANDARD_TV_BYTES,
+                bufferedUs = 20_000_000L,
+                maxMs = 60_000,
+            ),
+        )
+        assertFalse(
+            BufferPlan.capLimited(
+                keepLoading = false,
+                allocatedBytes = BufferPlan.STANDARD_TV_BYTES,
+                capBytes = BufferPlan.STANDARD_TV_BYTES,
+                bufferedUs = 60_000_000L,
+                maxMs = 60_000,
+            ),
+        )
+        assertFalse(
+            BufferPlan.capLimited(
+                keepLoading = false,
+                allocatedBytes = BufferPlan.STANDARD_TV_BYTES,
+                capBytes = BufferPlan.UNBOUNDED_BYTES,
+                bufferedUs = 20_000_000L,
+                maxMs = 60_000,
+            ),
+        )
     }
 }

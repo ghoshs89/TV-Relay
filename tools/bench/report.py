@@ -5,6 +5,7 @@ list, first-picture and warning lines the app wrote. Prints plain text for the C
     report.py <logcat.txt>                       frame times and what the app logged
     report.py --cold <saved.txt> <json.txt>      the cold-start block: the saved copy against the JSON path
 """
+import os
 import re
 import sys
 from collections import OrderedDict
@@ -24,12 +25,68 @@ FRAMES = re.compile(
     r"\[(?P<label>[^\]]*)\] (?P<frames>\d+) frames, (?P<o16>\d+) over 16 ms, (?P<o32>\d+) over 32 ms, "
     r"(?P<o100>\d+) over 100 ms, 95% under (?P<p95>[\d.]+) ms, worst (?P<worst>[\d.]+) ms"
 )
+MEM_FIELDS = (
+    ("Total PSS", re.compile(r"TOTAL PSS:\s+(\d+)|TOTAL:\s+(\d+)")),
+    ("Java Heap", re.compile(r"Java Heap:\s+(\d+)")),
+    ("Native Heap", re.compile(r"Native Heap:\s+(\d+)")),
+    ("Graphics", re.compile(r"Graphics:\s+(\d+)")),
+)
+
+
+def parse_meminfo(path):
+    """Extracts App Summary memory numbers (in MB) from a dumpsys meminfo file."""
+    if not os.path.exists(path):
+        return None
+    text = open(path, errors="replace").read()
+    # App Summary sits near the bottom; prefer matching inside it when present.
+    summary = text.split("App Summary", 1)[1] if "App Summary" in text else text
+    out = {}
+    for label, rx in MEM_FIELDS:
+        m = rx.search(summary)
+        if not m:
+            m = rx.search(text)
+        if m:
+            kb = next(int(g) for g in m.groups() if g is not None)
+            out[label] = kb / 1024.0
+    return out if out else None
+
+
+def print_memory(log_path):
+    out_dir = os.path.dirname(os.path.abspath(log_path))
+    points = [
+        ("after-playback", os.path.join(out_dir, "meminfo-after-playback.txt")),
+        ("after-movies", os.path.join(out_dir, "meminfo-after-movies.txt")),
+        ("end", os.path.join(out_dir, "meminfo.txt")),
+    ]
+    rows = [(name, parse_meminfo(p)) for name, p in points]
+    rows = [(name, m) for name, m in rows if m]
+    if not rows:
+        return
+    print("Memory within this run (MB; judge growth inside one run, not across separate emulators)")
+    print(f"{'checkpoint':<18}{'Total PSS':>11}{'Java Heap':>11}{'Native':>11}{'Graphics':>11}")
+    for name, m in rows:
+        def fmt(k):
+            return f"{m[k]:>9.1f}MB" if k in m else f"{'-':>11}"
+        print(f"{name:<18}{fmt('Total PSS')}{fmt('Java Heap')}{fmt('Native Heap')}{fmt('Graphics')}")
+    if len(rows) >= 2:
+        first, last = rows[0][1], rows[-1][1]
+        parts = []
+        for k in ("Total PSS", "Java Heap", "Native Heap", "Graphics"):
+            if k in first and k in last:
+                parts.append(f"{k} {last[k] - first[k]:+.1f} MB")
+        if parts:
+            print(f"Within-run delta ({rows[0][0]} -> {rows[-1][0]}): " + ", ".join(parts))
+    print()
 
 
 def main(path):
     stretch = "startup"
     totals = OrderedDict()
     notes = []
+    stalls = 0
+    reconnects = 0
+    buffer_caps = 0
+    trims = 0
     for raw in open(path, errors="replace"):
         m = LINE.match(raw.rstrip("\n"))
         if not m:
@@ -49,7 +106,16 @@ def main(path):
                 t["p95"] = max(t["p95"], float(f["p95"]))
                 t["worst"] = max(t["worst"], float(f["worst"]))
             continue
-        if tag in ("Relay/Live", "Relay/Library", "Relay/Player", "Relay/Catalog", "Relay/Bench") or level in "WE" and tag.startswith("Relay/"):
+        if tag == "Relay/Player":
+            if "stuck buffering" in msg:
+                stalls += 1
+            if "reconnecting" in msg:
+                reconnects += 1
+            if "Buffer byte cap reached" in msg:
+                buffer_caps += 1
+        if tag == "Relay/Memory":
+            trims += 1
+        if tag in ("Relay/Live", "Relay/Library", "Relay/Player", "Relay/Catalog", "Relay/Bench", "Relay/Memory") or level in "WE" and tag.startswith("Relay/"):
             notes.append(f"{stamp} {level} [{stretch}] {tag[6:]}: {msg}")
 
     print("Frame times per stretch (frames are drawn on a build server's emulator, so compare builds, not TVs)")
@@ -57,6 +123,9 @@ def main(path):
     for name, t in totals.items():
         print(f"{name:<20}{t['frames']:>8}{t['o16']:>8}{t['o32']:>8}{t['o100']:>8}{t['p95']:>8.1f}ms{t['worst']:>7.0f}ms")
     print()
+    print(f"Playback summary: stalls={stalls}, reconnects={reconnects}, buffer_cap_hits={buffer_caps}, memory_trims={trims}")
+    print()
+    print_memory(path)
     print("What the app logged")
     seen = 0
     for n in notes:

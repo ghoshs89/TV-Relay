@@ -9,13 +9,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -91,7 +95,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
     private suspend fun load() = withContext(Dispatchers.IO) {
         try {
             if (file.exists()) {
-                val loaded = Jsons.json.decodeFromString(Cache.serializer(), file.readText())
+                val loaded = readCache(file)
                 data = loaded
                 updateStatus(summary(loaded))
             }
@@ -123,7 +127,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
                 parseStream(bounded(maybeGunzip(body.byteStream()), MAX_STREAM_BYTES), channels, key)
             }
         }
-        withContext(Dispatchers.IO) { file.writeText(Jsons.json.encodeToString(Cache.serializer(), cache)) }
+        withContext(Dispatchers.IO) { writeCache(file, cache) }
         data = cache
         loadAttempted = true
         updateStatus(summary(cache))
@@ -145,13 +149,39 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
         private const val MAX_COLLECT_PER_CHANNEL = MAX_PER_CHANNEL * 4
         internal const val MAX_STREAM_BYTES = 256L * 1_048_576L
         private val PREFIX = Regex("^\\s*[\\[(|]?\\s*[A-Za-z]{2,3}\\s*[\\])|]?\\s*[:|\\-]\\s*")
+        private val QUALITY = Regex("\\b(hd|fhd|uhd|4k|sd|hevc)\\b")
         private val NON_ALNUM = Regex("[^\\p{L}\\p{N}]+")
 
         /** "CA: CBC News HD" and "CBC News" compare equal. */
         fun norm(name: String): String = name.replace(PREFIX, "")
             .lowercase()
-            .replace(Regex("\\b(hd|fhd|uhd|4k|sd|hevc)\\b"), "")
+            .replace(QUALITY, "")
             .replace(NON_ALNUM, "")
+
+        /** Streams [cache] directly to a temp file and swaps it into [target], avoiding a whole-guide String. */
+        @OptIn(ExperimentalSerializationApi::class)
+        internal fun writeCache(target: File, cache: Cache) {
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
+            try {
+                BufferedOutputStream(tmp.outputStream(), 64 * 1024).use { out ->
+                    Jsons.json.encodeToStream(Cache.serializer(), cache, out)
+                }
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            } catch (e: Exception) {
+                tmp.delete()
+                throw e
+            }
+        }
+
+        @OptIn(ExperimentalSerializationApi::class)
+        internal fun readCache(target: File): Cache =
+            BufferedInputStream(target.inputStream(), 64 * 1024).use { input ->
+                Jsons.json.decodeFromStream(Cache.serializer(), input)
+            }
 
         internal fun maybeGunzip(input: InputStream): InputStream {
             val b = BufferedInputStream(input, 64 * 1024)

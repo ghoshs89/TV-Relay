@@ -517,8 +517,8 @@ fun <T> Rail(
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(items, key = key) { content(it) }
-            if (footer != null) item(key = "__footer") { footer() }
+            items(items, key = key, contentType = { "card" }) { content(it) }
+            if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
         }
     }
 }

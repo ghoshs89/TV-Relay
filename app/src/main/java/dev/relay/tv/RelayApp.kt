@@ -248,15 +248,37 @@ class RelayApp : Application(), ImageLoaderFactory {
      */
     override fun newImageLoader(): ImageLoader {
         val tier = dev.relay.tv.data.DeviceTier.current
+        val am = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memPct = dev.relay.tv.data.MemoryTrim.coilMemoryPercent(tier, am?.isLowRamDevice == true)
         val imageHttp = http.newBuilder()
             .dispatcher(okhttp3.Dispatcher().apply { maxRequests = tier.imageRequests; maxRequestsPerHost = tier.imageRequestsPerHost })
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(imageHttp)
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(memPct).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(250L * 1024 * 1024).build() }
             .crossfade(tier.posterFade)
             .build()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val action = dev.relay.tv.data.MemoryTrim.apply(
+            level = level,
+            clearCheap = {
+                if (::catalog.isInitialized) catalog.clearGuideCache()
+                ui.homeLibraryRows.clear()
+            },
+            clearHeavy = {
+                ui.browseHeads.clear()
+                ui.homeLangRows.clear()
+                ui.movieLists.clear()
+                ui.seriesLists.clear()
+            },
+        )
+        if (action != dev.relay.tv.data.MemoryTrim.Action.NONE) {
+            AppLog.i("Memory", "onTrimMemory($level): $action")
+        }
     }
 
     companion object {

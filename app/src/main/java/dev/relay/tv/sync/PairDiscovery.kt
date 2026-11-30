@@ -74,20 +74,23 @@ object PairDiscovery {
     fun discoverAs(ctx: Context, type: String, prefix: String, tag: String, onChange: (List<FoundScreen>) -> Unit): () -> Unit {
         val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return {}
         val lock = Any()
+        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         val found = LinkedHashMap<String, FoundScreen>()
         val serviceKind = type.trimEnd('.').substringBefore('.')
         val queue = ArrayDeque<NsdServiceInfo>()
         var resolving = false
 
         fun publish() {
+            if (stopped.get()) return
             val list = synchronized(lock) { found.values.toList() }
-            main.post { onChange(list) }
+            main.post { if (!stopped.get()) onChange(list) }
         }
 
         // Android resolves one service at a time.
         fun next() {
+            if (stopped.get()) return
             val s = synchronized(lock) {
-                if (resolving) return
+                if (resolving || stopped.get()) return
                 val n = queue.removeFirstOrNull() ?: return
                 resolving = true
                 n
@@ -96,10 +99,14 @@ object PairDiscovery {
                 nsd.resolveService(s, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
                         synchronized(lock) { resolving = false }
-                        next()
+                        if (!stopped.get()) next()
                     }
 
                     override fun onServiceResolved(info: NsdServiceInfo) {
+                        if (stopped.get()) {
+                            synchronized(lock) { resolving = false }
+                            return
+                        }
                         val ip = (info.host as? Inet4Address)?.hostAddress
                         val attrs = try {
                             info.attributes.orEmpty().mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
@@ -108,12 +115,12 @@ object PairDiscovery {
                         }
                         synchronized(lock) {
                             resolving = false
-                            if (ip != null && info.serviceName.startsWith(prefix)) {
+                            if (!stopped.get() && ip != null && info.serviceName.startsWith(prefix)) {
                                 found[info.serviceName] = FoundScreen(info.serviceName.removePrefix(prefix), ip, info.port, attrs)
                             }
                         }
                         publish()
-                        next()
+                        if (!stopped.get()) next()
                     }
                 })
             } catch (e: Exception) {
@@ -127,12 +134,13 @@ object PairDiscovery {
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = AppLog.w(tag, "Could not look for screens (error $errorCode)")
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceFound(info: NsdServiceInfo) {
-                if (!info.serviceType.contains(serviceKind)) return
+                if (stopped.get() || !info.serviceType.contains(serviceKind)) return
                 synchronized(lock) { queue.addLast(info) }
                 next()
             }
 
             override fun onServiceLost(info: NsdServiceInfo) {
+                if (stopped.get()) return
                 synchronized(lock) { found.remove(info.serviceName) }
                 publish()
             }
@@ -144,6 +152,8 @@ object PairDiscovery {
             return {}
         }
         return {
+            stopped.set(true)
+            synchronized(lock) { queue.clear() }
             try {
                 nsd.stopServiceDiscovery(listener)
             } catch (_: Exception) {

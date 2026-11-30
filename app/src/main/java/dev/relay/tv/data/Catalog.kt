@@ -224,7 +224,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         return if (kidsChannelKeys(id).any { it in allowed }) 0 else null
     }
 
-    private fun liveCatNameOf(id: String): String = liveCatNames.getOrPut(id) { liveCats.firstOrNull { it.id == id }?.name.orEmpty() }
+    fun liveCatNameOf(id: String): String = liveCatNames.getOrPut(id) { liveCats.firstOrNull { it.id == id }?.name.orEmpty() }
     private val liveCatNames = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // ---------- Loading and refreshing ----------

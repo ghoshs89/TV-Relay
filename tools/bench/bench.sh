@@ -79,6 +79,11 @@ for _ in $(seq 90); do
 done
 sleep 8
 
+# Captures a within-run dumpsys meminfo snapshot so leaks are judged by growth within one session.
+mem_snap() {
+  adb shell dumpsys meminfo dev.relay.tv > "$OUT/meminfo-$1.txt" 2>&1 || true
+}
+
 mark home-idle;       sleep 8
 mark home-browse;     keys 0.3 $DOWN $DOWN $DOWN $RIGHT $RIGHT $RIGHT $RIGHT $RIGHT $RIGHT $LEFT $LEFT $LEFT $UP $UP $UP
 mark open-live-tab;   tap "Live TV"; sleep 6; keys 0.5 $DOWN $RIGHT $DOWN
@@ -87,13 +92,17 @@ mark live-hold-down;  burst $DOWN 60; sleep 3
 mark live-play;       play_live
 mark live-zap;        keys 2 $DOWN $DOWN $DOWN $UP; sleep 4
 mark live-leave;      back_out; sleep 4
+mem_snap after-playback
 mark live-hold-up;    burst $UP 60; sleep 3
-mark open-movies;     tap "Movies"; sleep 6; keys 0.5 $DOWN $RIGHT $DOWN
+mark open-movies;     tap "Movies"; sleep 6; tap "Browse all categories ▾"; sleep 2; tap "All A–Z"; sleep 6; keys 0.5 $DOWN
 mark movies-hold-down; burst $DOWN 60; sleep 3
 mark movies-hold-right; burst $RIGHT 30; sleep 3
 mark movies-hold-up;  burst $UP 60; sleep 3
-mark open-series;     tap "Series"; sleep 6; keys 0.5 $DOWN $RIGHT $DOWN
+mem_snap after-movies
+keys 0.5 $BACK; sleep 2
+mark open-series;     tap "Series"; sleep 6; tap "Browse all categories ▾"; sleep 2; tap "All A–Z"; sleep 6; keys 0.5 $DOWN
 mark series-hold-down; burst $DOWN 60; sleep 3
+keys 0.5 $BACK; sleep 2
 
 # ---- Added after the stretches above so their numbers stay comparable with earlier builds. ----
 # The guide grid and Search with the remote, then the same screens with a finger: flings take a different

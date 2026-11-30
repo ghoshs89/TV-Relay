@@ -192,7 +192,7 @@ private fun LiveText(ch: Channel) {
         Text("Now  ${now.title}", color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${fmt.format(Date(now.start * 1000))} – ${fmt.format(Date(now.end * 1000))}", color = Palette.dim, fontSize = Type.small)
     } else {
-        Text(app.catalog.liveCats.firstOrNull { it.id == ch.categoryId }?.name ?: "Live TV", color = Palette.dim, fontSize = Type.body, maxLines = 1)
+        Text(app.catalog.liveCatNameOf(ch.categoryId).ifEmpty { "Live TV" }, color = Palette.dim, fontSize = Type.body, maxLines = 1)
     }
     if (next != null) Text("Next  ${next.title} at ${fmt.format(Date(next.start * 1000))}", color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
