@@ -26,7 +26,10 @@ class ParentPinTest {
     fun pinIsNotStoredInPlainTextAndIsSalted() {
         val a = ParentPin.hash("2580")
         val b = ParentPin.hash("2580")
-        assertFalse(a.contains("2580"))
+        // The stored value is a random hex salt and a hex digest, which can contain "2580" by chance (it did in
+        // CI run 195); what matters is that no part of it is the PIN itself.
+        assertFalse(a.split(':', '$').any { it == "2580" })
+        assertNotEquals("2580", a)
         assertNotEquals(a, b)
     }
 
