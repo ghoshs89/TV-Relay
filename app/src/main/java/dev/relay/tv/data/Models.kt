@@ -358,6 +358,15 @@ data class PlayItem(
     /** Catch-up: the programme's start and end in the provider's own time (seconds), for "Play on TV". */
     val catchupStart: Long = 0,
     val catchupEnd: Long = 0,
+    /**
+     * Films and episodes played from another source (TorBox, an add-on): how many of the first [urls] are that source
+     * (the rest are the library's own IPTV addresses, tried next if it fails), and its label for the stream info.
+     * The addresses are in memory only: history, sync and Play on TV keep the library's own ids.
+     */
+    val externalUrls: Int = 0,
+    val sourceLabel: String? = null,
+    /** Request headers an add-on asked for, per address (`behaviorHints.proxyHeaders`). */
+    val urlHeaders: Map<String, Map<String, String>> = emptyMap(),
 )
 
 data class PlayRequest(

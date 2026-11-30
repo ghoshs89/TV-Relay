@@ -101,6 +101,46 @@ object Playback {
             ),
         )
 
+    /**
+     * A film from another source ([url], already resolved): the library's own IPTV addresses follow it, so a link that
+     * fails falls back to IPTV at the same position. The play request keeps the library id, so kids checks, history
+     * and Play on TV are unchanged.
+     */
+    fun movieFromSource(ctx: Context, m: Movie, ext: String, resumeMs: Long, url: String, headers: Map<String, String>, label: String): Boolean =
+        launch(
+            ctx,
+            PlayRequest(
+                pid,
+                listOf(
+                    PlayItem(
+                        key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year,
+                        image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
+                        urls = listOf(url) + app.api.streamUrls("movie", m.id.toString(), ext),
+                        externalUrls = 1, sourceLabel = label, urlHeaders = if (headers.isEmpty()) emptyMap() else mapOf(url to headers),
+                    ),
+                ),
+                0,
+            ),
+        )
+
+    /** Like [episodes], with episode [index] from another source; the other episodes play from IPTV as usual. */
+    fun episodesFromSource(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long, url: String, headers: Map<String, String>, label: String): Boolean {
+        if (all.isEmpty()) return false
+        val items = all.mapIndexed { i, e ->
+            val base = PlayItem(
+                key = "ep:${e.id}", kind = "episode", title = s.name,
+                subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
+                streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
+            )
+            if (i != index) base
+            else base.copy(
+                urls = listOf(url) + app.api.streamUrls("episode", e.id, e.ext),
+                externalUrls = 1, sourceLabel = label, urlHeaders = if (headers.isEmpty()) emptyMap() else mapOf(url to headers),
+            )
+        }
+        return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
+    }
+
     /** Queues every episode in order so "next episode" works across seasons. */
     fun episodes(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long): Boolean {
         if (all.isEmpty()) return false

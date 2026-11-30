@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,6 +146,21 @@ fun MovieDetailScreen(m: Movie) {
     }
     val fav = store.isFav(pid, "movie", m.id)
     val ext = info?.ext ?: m.ext
+    val playScope = rememberCoroutineScope()
+    val resumeAt = if (resumable && entry != null) entry.position else 0L
+    // Other copies (TorBox, add-ons): looked for only when the household set them up, once the details are in.
+    val sources = rememberSources(if (detailsDone) "m:${m.id}" else null, info?.durationSecs) {
+        dev.relay.tv.data.SourcesLookup.Query(
+            tv = false, title = m.name, year = info?.year ?: m.year,
+            imdbId = app.tmdb.imdbId(store.settings.tmdbKey, false, tmdb),
+            iptv = iptvSource("m:${m.id}", m.id.toString(), m.name + " " + app.catalog.vodCatName(m.categoryId)),
+        )
+    }
+    SourcesSheet(
+        sources, season = null, episode = null,
+        playIptv = { Playback.movie(ctx, m, ext, resumeAt) },
+        playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
+    )
     val playFocus = remember { FocusRequester() }
     InitialFocus(playFocus)
     val trailerId = remember(info, tmdb) { Trailers.pick(info?.trailer, tmdb?.videos.orEmpty(), tmdb?.language) }
@@ -182,9 +198,10 @@ fun MovieDetailScreen(m: Movie) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton(
                         if (resumable && entry != null) "Resume  ${fmtDuration(entry.position)}" else "Play",
-                        { Playback.movie(ctx, m, ext, if (resumable && entry != null) entry.position else 0) },
+                        { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
                         icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play",
                     )
+                    if (sourcesEnabled()) SourcesButton(sources, "md:sources")
                     if (resumable) {
                         PillButton("Start over", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart")
                     }
@@ -299,6 +316,23 @@ fun SeriesDetailScreen(s: Series) {
     }
     val nextEp = all.getOrNull(nextIdx)
     val nextResume = if (lastIdx == nextIdx && last?.inProgress == true) (last?.position ?: 0L) else 0L
+    val playScope = rememberCoroutineScope()
+    val sources = rememberSources(if (detailsDone && nextEp != null) "e:${nextEp.id}" else null, nextEp?.durationSecs) {
+        val ep = nextEp ?: return@rememberSources null
+        dev.relay.tv.data.SourcesLookup.Query(
+            tv = true, title = s.name, year = info?.year ?: s.year,
+            imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb),
+            season = ep.season, episode = ep.number,
+            iptv = iptvSource("e:${ep.id}", ep.id, "${s.name} ${ep.title} " + app.catalog.seriesCatName(s.categoryId)),
+        )
+    }
+    if (nextEp != null) {
+        SourcesSheet(
+            sources, season = nextEp.season, episode = nextEp.number,
+            playIptv = { Playback.episodes(ctx, s, all, nextIdx, nextResume) },
+            playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, nextIdx, nextResume, url, headers, label) },
+        )
+    }
     LaunchedEffect(seasonKeys) {
         if (season == null && seasonKeys.isNotEmpty()) season = nextEp?.season ?: seasonKeys.first()
     }
@@ -358,9 +392,10 @@ fun SeriesDetailScreen(s: Series) {
                         val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
                         else "Play S${nextEp.season} E${nextEp.number}"
                         PillButton(
-                            label, { Playback.episodes(ctx, s, all, nextIdx, nextResume) },
+                            label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
                             icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play",
                         )
+                        if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
                         if (nextResume > 0) {
                             PillButton("Start over", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart")
                         }

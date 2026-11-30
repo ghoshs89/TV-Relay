@@ -40,6 +40,7 @@ class RelayApp : Application(), ImageLoaderFactory {
     /** TorBox and Stremio-style add-ons, used only when the household set a key or an add-on (data/Sources.kt). */
     val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
     val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
+    val sourcesLookup: dev.relay.tv.data.SourcesLookup by lazy { dev.relay.tv.data.SourcesLookup(torbox, addons) }
     lateinit var ratings: Ratings
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
     lateinit var sync: dev.relay.tv.sync.SyncRunner

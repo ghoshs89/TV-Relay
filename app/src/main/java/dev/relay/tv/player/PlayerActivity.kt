@@ -362,7 +362,13 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             .build()
-        val dataSource = OkHttpDataSource.Factory(streamHttp).setUserAgent(s.userAgent.ifBlank { "RelayTV/1.0" })
+        val httpSource = OkHttpDataSource.Factory(streamHttp).setUserAgent(s.userAgent.ifBlank { "RelayTV/1.0" })
+        // Headers an add-on asked for apply to its own address only; IPTV requests are left as they are.
+        val sourceHeaders = req.items.flatMap { it.urlHeaders.entries }.associate { it.key to it.value }
+        val dataSource: androidx.media3.datasource.DataSource.Factory = if (sourceHeaders.isEmpty()) httpSource
+        else androidx.media3.datasource.ResolvingDataSource.Factory(httpSource) { spec ->
+            sourceHeaders[spec.uri.toString()]?.let { spec.withAdditionalHeaders(it) } ?: spec
+        }
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
             DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
@@ -1198,7 +1204,9 @@ class PlayerActivity : ComponentActivity() {
                     audioDecoder, audioDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN,
                     audioFormat?.sampleMimeType,
                 )
-                val text = listOfNotNull(StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }, decoders)
+                // Which copy is playing, when it isn't the IPTV one (and only while that copy is the one in use).
+                val source = currentItem()?.takeIf { it.externalUrls > hostAttempt }?.sourceLabel?.let { "Source: $it" }
+                val text = listOfNotNull(source, StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }, decoders)
                     .joinToString("\n")
                 if (text.isNotBlank()) {
                     infoView.text = text
@@ -1269,7 +1277,7 @@ class PlayerActivity : ComponentActivity() {
             }
             player.prepare()
             player.playWhenReady = true
-            showOverlay("Trying backup server…")
+            showOverlay(if (!req.live && item.externalUrls > 0 && hostAttempt == item.externalUrls) "That copy didn't play. Trying your IPTV copy…" else "Trying backup server…")
             AppLog.w("Player", "Switching to server ${hostOf(urls.getOrNull(hostAttempt))}")
             return
         }

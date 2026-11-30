@@ -1,0 +1,106 @@
+package dev.relay.tv.sources
+
+import dev.relay.tv.data.AddonClient
+import dev.relay.tv.data.MediaTraits
+import dev.relay.tv.data.Source
+import dev.relay.tv.data.SourceSecrets
+import dev.relay.tv.data.SourcesLookup
+import dev.relay.tv.data.TitleWords
+import dev.relay.tv.data.TorBoxClient
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** A fake add-on and a fake TorBox on one local server: lookup, cache check, the user's own files, and playing. */
+class SourcesLookupTest {
+    private lateinit var server: MockWebServer
+    private val cached = "a".repeat(40)
+    private val uncached = "b".repeat(40)
+    private val requests = mutableListOf<String>()
+
+    private fun ok(data: String) = MockResponse().setBody("""{"success":true,"error":null,"detail":"ok","data":$data}""")
+
+    @Before fun start() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.path!!
+                synchronized(requests) { requests += p }
+                return when {
+                    p == "/addon/manifest.json" -> MockResponse().setBody("""{"id":"t","name":"Test add-on","resources":["stream"],"types":["movie"]}""")
+                    p == "/addon/stream/movie/tt0111161.json" -> MockResponse().setBody("""{"streams":[
+                        {"name":"4K","title":"Film.1994.2160p.HDR.HEVC.Atmos","infoHash":"$cached","behaviorHints":{"filename":"Film.1994.2160p.mkv"}},
+                        {"name":"1080p","title":"Film.1994.1080p.x264","infoHash":"$uncached"}]}""")
+                    p.startsWith("/v1/api/torrents/checkcached") -> ok("""{"$cached":{"name":"Film","size":1,"hash":"$cached","files":[
+                        {"id":4,"short_name":"Film.1994.2160p.mkv","name":"Film/Film.1994.2160p.mkv","size":30000000000,"mimetype":"video/x-matroska"}]}}""")
+                    p.startsWith("/v1/api/downloads/search") -> ok("""[
+                        {"download_type":"torrent","id":9,"name":"Film 1994 1080p","cached":true,"files":[{"id":1,"short_name":"Film.1994.1080p.mkv","size":8000000000,"mimetype":"video/x-matroska"}]},
+                        {"download_type":"torrent","id":10,"name":"Film 2005 Remake","cached":true,"files":[{"id":1,"short_name":"Film.2005.mkv","size":8000000000,"mimetype":"video/x-matroska"}]}]""")
+                    p.startsWith("/v1/api/torrents/createtorrent") -> ok("""{"hash":"$cached","torrent_id":77,"auth_id":"x"}""")
+                    p.startsWith("/v1/api/torrents/mylist") -> ok("""{"id":77,"files":[{"id":4,"short_name":"Film.1994.2160p.mkv","size":30000000000,"mimetype":"video/x-matroska"}]}""")
+                    p.startsWith("/v1/api/torrents/requestdl") -> ok("\"https://cdn.example/one-time/film.mkv\"")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+    }
+
+    @After fun stop() = server.shutdown()
+
+    private fun lookup() = SourcesLookup(TorBoxClient(OkHttpClient(), server.url("/")), AddonClient(OkHttpClient()))
+    private fun addonBase() = server.url("/addon").toString().trimEnd('/')
+
+    private val iptv = Source("iptv:m:1", Source.Origin.IPTV, "IPTV", Source.Kind.Iptv("1"), MediaTraits(height = 1080), Source.Readiness.IPTV, "Film")
+    private val q = SourcesLookup.Query(tv = false, title = "EN - Film (1994)", year = "1994", imdbId = "tt0111161", iptv = iptv)
+
+    @Test fun findsIptvMineAndAddonCopiesWithCacheState() = runBlocking {
+        val updates = mutableListOf<Int>()
+        val found = lookup().find(q, "key", listOf(addonBase())) { updates += it.size }
+        assertEquals(1, updates.first())
+        val byOrigin = found.groupBy { it.origin }
+        assertEquals(1, byOrigin[Source.Origin.IPTV]?.size)
+        // My TorBox: the 1994 film matches, the 2005 remake doesn't.
+        assertEquals(listOf("mine:9:1"), byOrigin[Source.Origin.MY_TORBOX]?.map { it.id })
+        val torbox = found.first { (it.kind as? Source.Kind.TorBoxHash)?.infoHash == cached }
+        assertEquals(Source.Readiness.READY, torbox.readiness)
+        assertEquals(2160, torbox.traits.height)
+        assertEquals(30_000_000_000L, torbox.traits.sizeBytes)
+        val fetch = found.first { (it.kind as? Source.Kind.TorBoxHash)?.infoHash == uncached }
+        assertEquals(Source.Readiness.NEEDS_FETCH, fetch.readiness)
+    }
+
+    @Test fun withoutAKeyTorrentsAreLeftOutAndTorBoxIsNotAsked() = runBlocking {
+        val found = lookup().find(q, "", listOf(addonBase()))
+        assertTrue(found.none { it.kind is Source.Kind.TorBoxHash })
+        assertTrue(synchronized(requests) { requests.none { it.startsWith("/v1/api") } })
+    }
+
+    @Test fun aCachedTorrentResolvesToAOneTimeLinkThatIsMasked() = runBlocking {
+        val l = lookup()
+        val found = l.find(q, "key", listOf(addonBase()))
+        val ready = found.first { (it.kind as? Source.Kind.TorBoxHash)?.infoHash == cached }
+        val r = l.resolve(ready, "key", null, null) as SourcesLookup.Resolved.Play
+        assertEquals("https://cdn.example/one-time/film.mkv", r.url)
+        assertTrue(r.url in SourceSecrets.of(emptyList()))
+        // Added cached-only, never as an uncached download.
+        val add = synchronized(requests) { requests.first { it.startsWith("/v1/api/torrents/createtorrent") } }
+        assertFalse(add.contains("uncached"))
+    }
+
+    @Test fun titleWordsMatchByWordsAndYear() {
+        val w = TitleWords.of("EN - The Film (1994)")
+        assertTrue(TitleWords.matches("Film.1994.1080p.mkv", w, "1994"))
+        assertFalse(TitleWords.matches("Film.2005.mkv", w, "1994"))
+        assertFalse(TitleWords.matches("Other.1994.mkv", w, "1994"))
+    }
+}
