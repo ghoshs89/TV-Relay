@@ -1,0 +1,57 @@
+package dev.relay.tv.sources
+
+import dev.relay.tv.data.AddonClient
+import dev.relay.tv.data.Jsons
+import dev.relay.tv.data.Source
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AddonClientTest {
+    @Test fun pastedAddressesAreNormalised() {
+        assertEquals("https://addon.example/abc", AddonClient.normalise("stremio://addon.example/abc/manifest.json"))
+        assertEquals("https://addon.example/abc", AddonClient.normalise(" https://addon.example/abc/ "))
+        // Plain http only on the home network.
+        assertNull(AddonClient.normalise("http://addon.example/abc"))
+        assertEquals("http://192.168.1.20:7000", AddonClient.normalise("http://192.168.1.20:7000/manifest.json"))
+        assertNull(AddonClient.normalise("not a url"))
+        assertEquals("Torrentio · addon.example", AddonClient.displayName("Torrentio", "https://addon.example/secret-key-in-path"))
+    }
+
+    @Test fun manifestMustOfferStreams() {
+        val m = AddonClient.parseManifest(Jsons.json.parseToJsonElement(
+            """{"id":"org.example","name":"Example","types":["movie","series"],"resources":["catalog",{"name":"stream","types":["movie"]}]}""",
+        ))!!
+        assertTrue(m.streams)
+        val noStreams = AddonClient.parseManifest(Jsons.json.parseToJsonElement("""{"id":"x","name":"X","resources":["catalog"]}"""))!!
+        assertFalse(noStreams.streams)
+    }
+
+    @Test fun streamsBecomeSources() {
+        val hash = "a".repeat(40)
+        val json = """{"streams":[
+          {"name":"TorBox\n4K","title":"Film.2019.2160p.DV.HDR10.HEVC.TrueHD.7.1\n💾 18.2 GB","url":"https://cdn.example/f.mkv",
+           "behaviorHints":{"bingeGroup":"grp-4k","proxyHeaders":{"request":{"User-Agent":"X","Host":"evil"}}}},
+          {"name":"Torrentio 1080p","title":"Film.2019.1080p.WEB-DL.DDP5.1","infoHash":"${hash.uppercase()}","fileIdx":2,
+           "behaviorHints":{"filename":"Film.2019.1080p.mkv","videoSize":3000000000}},
+          {"name":"Trailer","ytId":"abc"},
+          {"name":"Browser","externalUrl":"https://example.com"}
+        ]}"""
+        val list = AddonClient.parseStreams(Jsons.json.parseToJsonElement(json), "Example")
+        assertEquals(2, list.size)
+        val direct = list[0]
+        assertEquals(Source.Readiness.READY, direct.readiness)
+        assertEquals(2160, direct.traits.height)
+        assertEquals("grp-4k", direct.bingeGroup)
+        val k = direct.kind as Source.Kind.DirectUrl
+        assertEquals(mapOf("User-Agent" to "X"), k.headers)
+        val torrent = list[1]
+        assertEquals(Source.Readiness.NEEDS_FETCH, torrent.readiness)
+        val h = torrent.kind as Source.Kind.TorBoxHash
+        assertEquals(hash, h.infoHash)
+        assertEquals(2, h.fileIdx)
+        assertEquals(3_000_000_000L, torrent.traits.sizeBytes)
+    }
+}

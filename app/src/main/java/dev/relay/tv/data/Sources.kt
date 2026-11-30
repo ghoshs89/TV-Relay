@@ -1,0 +1,271 @@
+package dev.relay.tv.data
+
+/**
+ * Other copies of a film or episode that is already in the IPTV library: the library's own copies, files in the
+ * user's TorBox account, cached or uncached torrents found through Stremio-style add-ons, and direct links from
+ * add-ons. Pure (no Android), so parsing and ranking are tested on the JVM. See docs/PLAN-sources.md.
+ *
+ * A source never stands on its own: it always belongs to a library title, so a kids profile sees it only when
+ * it may open that title (the caller checks `Restrictions.allowsTitle` before looking for any).
+ */
+data class Source(
+    /** Stable within one lookup, for list keys. */
+    val id: String,
+    val origin: Origin,
+    /** Shown on the row: "IPTV", "My TorBox", "TorBox", or the add-on's name. */
+    val originName: String,
+    val kind: Kind,
+    val traits: MediaTraits,
+    val readiness: Readiness,
+    /** The release name or the add-on's text, for the row's second line. */
+    val label: String,
+    /** Stremio `behaviorHints.bingeGroup`: the same release group for the next episode. */
+    val bingeGroup: String? = null,
+) {
+    enum class Origin { IPTV, MY_TORBOX, TORBOX, ADDON }
+
+    /** The legend marks on the Sources sheet. */
+    enum class Readiness {
+        /** Plays at once (cached on TorBox, a file in the user's account, or a direct link). */
+        READY,
+
+        /** TorBox has to download it first, which can take minutes and uses the user's quota. */
+        NEEDS_FETCH,
+
+        /** A copy from the IPTV provider. */
+        IPTV,
+    }
+
+    sealed interface Kind {
+        /** One of the library's own copies. */
+        data class Iptv(val streamId: String) : Kind
+
+        /** An address to play as it is (add-ons that resolve debrid links themselves). Headers from `proxyHeaders`. */
+        data class DirectUrl(val url: String, val headers: Map<String, String> = emptyMap()) : Kind
+
+        /** A torrent TorBox may have cached; resolved to a link only when played. */
+        data class TorBoxHash(val infoHash: String, val fileIdx: Int? = null, val fileName: String? = null) : Kind
+
+        /** A file already in the user's TorBox account. */
+        data class TorBoxFile(val torrentId: Long, val fileId: Long) : Kind
+    }
+}
+
+enum class Hdr { DOLBY_VISION, HDR10_PLUS, HDR10, HLG, SDR }
+
+enum class VideoCodec { HEVC, AV1, H264, OTHER }
+
+enum class AudioCodec { TRUEHD, DTS_HD, DTS, EAC3, AC3, AAC, OPUS, OTHER }
+
+/** What a release name and an add-on's hints say about a copy. Unknown parts are null. */
+data class MediaTraits(
+    /** Vertical resolution: 2160, 1440, 1080, 720, 576, 480. */
+    val height: Int? = null,
+    val hdr: Hdr = Hdr.SDR,
+    /** Dolby Vision profile when the name says (5, 7, 8); null when unknown. */
+    val dvProfile: Int? = null,
+    val video: VideoCodec? = null,
+    val audio: AudioCodec? = null,
+    val atmos: Boolean = false,
+    /** 2, 6 (5.1) or 8 (7.1) when the name says. */
+    val channels: Int? = null,
+    val sizeBytes: Long? = null,
+    /** A remux (the disc's streams, very large). */
+    val remux: Boolean = false,
+)
+
+/** Reads quality from release names such as "Movie.2019.2160p.UHD.BluRay.REMUX.DV.HDR10.TrueHD.7.1.Atmos-GRP". */
+object SourceParser {
+    private val HEIGHT = listOf(
+        Regex("(?i)\\b(2160p|4k|uhd)\\b") to 2160,
+        Regex("(?i)\\b1440p\\b") to 1440,
+        Regex("(?i)\\b(1080p|1080i|fhd)\\b") to 1080,
+        Regex("(?i)\\b(720p)\\b") to 720,
+        Regex("(?i)\\b576p\\b") to 576,
+        Regex("(?i)\\b(480p|sd)\\b") to 480,
+    )
+    private val DV = Regex("(?i)\\b(dv|dovi|dolby[ ._-]?vision)\\b")
+    private val DV_PROFILE = Regex("(?i)\\b(?:dv|dovi)[ ._-]?p?(?:rofile)?[ ._-]?([578])(?:\\.\\d)?\\b|\\bp([578])\\b")
+    private val HDR10P = Regex("(?i)\\bhdr10(\\+|plus|p)")
+    private val HDR = Regex("(?i)\\bhdr(10)?\\b")
+    private val HLG = Regex("(?i)\\bhlg\\b")
+    private val HEVC = Regex("(?i)\\b(x265|h\\.?265|hevc)\\b")
+    private val AV1 = Regex("(?i)\\bav1\\b")
+    private val H264 = Regex("(?i)\\b(x264|h\\.?264|avc)\\b")
+    private val TRUEHD = Regex("(?i)\\btrue[ ._-]?hd\\b")
+    private val DTSHD = Regex("(?i)\\bdts[ ._-]?(hd|x|ma)\\b")
+    private val DTS = Regex("(?i)\\bdts\\b")
+    private val EAC3 = Regex("(?i)\\b(e-?ac-?3|ddp|dd\\+|ddp5|ddp7)")
+    private val AC3 = Regex("(?i)\\b(ac-?3|dd5|dd2|dd)\\b|\\bdd[ ._]?5[ ._]1\\b")
+    private val AAC = Regex("(?i)\\baac\\b")
+    private val OPUS = Regex("(?i)\\bopus\\b")
+    private val ATMOS = Regex("(?i)\\batmos\\b")
+    private val CH = Regex("(?<![0-9])([257])[ ._]([01])(?![0-9])")
+    private val REMUX = Regex("(?i)\\bremux\\b")
+    private val SIZE = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(tb|gb|mb|gib|mib)\\b")
+
+    fun traits(text: String, sizeHint: Long? = null): MediaTraits {
+        val t = text.replace('_', ' ')
+        val height = HEIGHT.firstOrNull { it.first.containsMatchIn(t) }?.second
+        val dv = DV.containsMatchIn(t)
+        val dvProfile = if (dv) DV_PROFILE.find(t)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull() else null
+        val hdr = when {
+            dv -> Hdr.DOLBY_VISION
+            HDR10P.containsMatchIn(t) -> Hdr.HDR10_PLUS
+            HDR.containsMatchIn(t) -> Hdr.HDR10
+            HLG.containsMatchIn(t) -> Hdr.HLG
+            else -> Hdr.SDR
+        }
+        val video = when {
+            AV1.containsMatchIn(t) -> VideoCodec.AV1
+            HEVC.containsMatchIn(t) -> VideoCodec.HEVC
+            H264.containsMatchIn(t) -> VideoCodec.H264
+            else -> null
+        }
+        val audio = when {
+            TRUEHD.containsMatchIn(t) -> AudioCodec.TRUEHD
+            DTSHD.containsMatchIn(t) -> AudioCodec.DTS_HD
+            DTS.containsMatchIn(t) -> AudioCodec.DTS
+            EAC3.containsMatchIn(t) -> AudioCodec.EAC3
+            AC3.containsMatchIn(t) -> AudioCodec.AC3
+            OPUS.containsMatchIn(t) -> AudioCodec.OPUS
+            AAC.containsMatchIn(t) -> AudioCodec.AAC
+            else -> null
+        }
+        val channels = CH.find(t)?.let { m -> m.groupValues[1].toInt() + m.groupValues[2].toInt() }
+        return MediaTraits(
+            height = height, hdr = hdr, dvProfile = dvProfile, video = video, audio = audio,
+            atmos = ATMOS.containsMatchIn(t), channels = channels,
+            sizeBytes = sizeHint?.takeIf { it > 0 } ?: sizeIn(t), remux = REMUX.containsMatchIn(t),
+        )
+    }
+
+    /** "💾 12.4 GB" in an add-on's text. */
+    fun sizeIn(text: String): Long? {
+        val m = SIZE.find(text) ?: return null
+        val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val mult = when (m.groupValues[2].lowercase()) {
+            "tb" -> 1e12
+            "gb", "gib" -> 1e9
+            else -> 1e6
+        }
+        return (n * mult).toLong()
+    }
+
+    /** "1080p", "4K DV", "4K HDR10+" for the badge. */
+    fun badge(t: MediaTraits): String {
+        val res = when (t.height) {
+            null -> "?"
+            2160 -> "4K"
+            else -> "${t.height}p"
+        }
+        val hdr = when (t.hdr) {
+            Hdr.DOLBY_VISION -> " DV"
+            Hdr.HDR10_PLUS -> " HDR10+"
+            Hdr.HDR10 -> " HDR"
+            Hdr.HLG -> " HLG"
+            Hdr.SDR -> ""
+        }
+        return res + hdr
+    }
+}
+
+/** What this TV can play, worked out once per session by the player code (see `player/DeviceCapsProbe.kt`). */
+data class DeviceCaps(
+    val dolbyVision: Boolean,
+    val hevc: Boolean,
+    val av1: Boolean,
+    /** Formats the TV or receiver takes as they are (HDMI passthrough). */
+    val passthrough: Set<AudioCodec> = emptySet(),
+    /** Relay's FFmpeg decoder can turn these into PCM itself (Dolby, DTS, TrueHD), at some cost. */
+    val softwareAudio: Set<AudioCodec> = setOf(AudioCodec.AC3, AudioCodec.EAC3, AudioCodec.DTS, AudioCodec.DTS_HD, AudioCodec.TRUEHD),
+    /** Measured download speed, or null before anything has been measured this session. */
+    val bandwidthBps: Long? = null,
+)
+
+object SourceRank {
+    /** Whether the TV can show this copy as it is. Unknown traits count as playable (the player still falls back). */
+    fun playable(t: MediaTraits, caps: DeviceCaps): Boolean {
+        when (t.video) {
+            VideoCodec.HEVC -> if (!caps.hevc && !caps.dolbyVision) return false
+            VideoCodec.AV1 -> if (!caps.av1) return false
+            else -> Unit
+        }
+        if (t.hdr == Hdr.DOLBY_VISION && !caps.dolbyVision) {
+            // Profiles 7 and 8 carry an HDR10 base layer an HEVC decoder can show; profile 5 doesn't.
+            if (t.dvProfile == 5) return false
+            if (!caps.hevc) return false
+        }
+        val a = t.audio
+        if (a != null && a in setOf(AudioCodec.TRUEHD, AudioCodec.DTS_HD, AudioCodec.DTS, AudioCodec.EAC3, AudioCodec.AC3)) {
+            if (a !in caps.passthrough && a !in caps.softwareAudio) return false
+        }
+        return true
+    }
+
+    /**
+     * True when the copy's average bitrate would not keep up with the measured connection. Needs a measured speed,
+     * a size and a running time; otherwise nothing is held against the copy (the first film of the night isn't
+     * penalised for an unmeasured connection).
+     */
+    fun tooBigFor(t: MediaTraits, caps: DeviceCaps, runtimeSec: Int?): Boolean {
+        val bw = caps.bandwidthBps ?: return false
+        val size = t.sizeBytes ?: return false
+        val secs = runtimeSec?.takeIf { it > 60 } ?: return false
+        val bitrate = size * 8.0 / secs
+        return bitrate > bw * 0.8
+    }
+
+    private fun hdrScore(h: Hdr) = when (h) {
+        Hdr.DOLBY_VISION -> 4
+        Hdr.HDR10_PLUS -> 3
+        Hdr.HDR10 -> 2
+        Hdr.HLG -> 1
+        Hdr.SDR -> 0
+    }
+
+    private fun audioScore(t: MediaTraits): Int {
+        val base = when (t.audio) {
+            AudioCodec.TRUEHD -> 6
+            AudioCodec.DTS_HD -> 5
+            AudioCodec.EAC3 -> 4
+            AudioCodec.DTS -> 3
+            AudioCodec.AC3 -> 2
+            AudioCodec.AAC, AudioCodec.OPUS -> 1
+            AudioCodec.OTHER, null -> 0
+        }
+        return base * 10 + (if (t.atmos) 5 else 0) + (t.channels ?: 0)
+    }
+
+    private fun readinessScore(r: Source.Readiness) = when (r) {
+        Source.Readiness.READY -> 2
+        Source.Readiness.IPTV -> 1
+        Source.Readiness.NEEDS_FETCH -> 0
+    }
+
+    /**
+     * Best first: playable on this TV, then fits the connection, then resolution, then HDR, then ready over IPTV over
+     * needs-fetching at equal quality, then audio, then the smaller file.
+     */
+    fun rank(sources: List<Source>, caps: DeviceCaps, runtimeSec: Int? = null): List<Source> =
+        sources.sortedWith(
+            compareByDescending<Source> { playable(it.traits, caps) }
+                .thenBy { tooBigFor(it.traits, caps, runtimeSec) }
+                .thenByDescending { it.traits.height ?: 0 }
+                .thenByDescending { hdrScore(it.traits.hdr) }
+                .thenByDescending { readinessScore(it.readiness) }
+                .thenByDescending { audioScore(it.traits) }
+                .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE },
+        )
+
+    /** What Play does: start the IPTV copy straight away when it ranks best; otherwise let the viewer choose. */
+    fun playDecision(ranked: List<Source>): PlayDecision {
+        val top = ranked.firstOrNull() ?: return PlayDecision.ChooseSource
+        return if (top.origin == Source.Origin.IPTV) PlayDecision.PlayIptv(top) else PlayDecision.ChooseSource
+    }
+
+    sealed interface PlayDecision {
+        data class PlayIptv(val source: Source) : PlayDecision
+        data object ChooseSource : PlayDecision
+    }
+}

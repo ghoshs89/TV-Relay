@@ -1182,6 +1182,8 @@ class PlayerActivity : ComponentActivity() {
             tuneStartedAt = 0
             val line = "First picture after $ms ms: ${currentItem()?.title}"
             if (ms > 1_500) AppLog.i("Player", line) else AppLog.d("Player", line)
+            // A real measurement now exists, so the Sources list may weigh file size against it.
+            if (::bandwidth.isInitialized) bandwidth.bitrateEstimate.takeIf { it > 0 }?.let { DeviceCapsProbe.measuredBandwidthBps = it }
         }
         val video = player.videoFormat
         if (FrameRateMode.of(app.store.settings) == FrameRateMode.ALWAYS && isTv) {

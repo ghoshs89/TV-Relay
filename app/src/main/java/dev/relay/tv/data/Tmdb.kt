@@ -67,6 +67,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         val people: List<Person> = emptyList(),
         /** Age certification ("G", "PG", "PG-13", "TV-Y7", "R"...), parsed from release_dates / content_ratings. */
         val certification: String? = null,
+        /** IMDb number ("tt0111161") from TMDB's external ids, for Stremio-style add-ons; null when TMDB has none. */
+        val imdbId: String? = null,
     )
 
     /**
@@ -150,7 +152,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                 val certSection = if (tv) "content_ratings" else "release_dates"
                 val d = get(
                     "https://api.themoviedb.org/3/$type/$id".toHttpUrl().newBuilder()
-                        .addQueryParameter("append_to_response", "credits,videos,images,$certSection")
+                        .addQueryParameter("append_to_response", "credits,videos,images,$certSection,external_ids")
                         .addQueryParameter("include_video_language", "en,null")
                         .addQueryParameter("include_image_language", LOGO_LANGUAGES)
                         .build(),
@@ -191,6 +193,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                     logo = pickLogo(logos, language)?.let { "https://image.tmdb.org/t/p/w500$it" },
                     people = people,
                     certification = parseCertification(d, tv),
+                    imdbId = d.at("external_ids").at("imdb_id").str()?.takeIf { IMDB.matches(it) },
                 )
                 keep(cacheKey, info)
                 disk?.write(cacheKey, info, Info.serializer())
@@ -201,6 +204,26 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                 null
             }
         }
+
+    /**
+     * The IMDb number of a title TMDB knows, for Stremio-style add-ons. Uses what a lookup already brought
+     * ([Info.imdbId]) and asks `/{type}/{id}/external_ids` only for older cached answers that predate it.
+     */
+    suspend fun imdbId(key: String, tv: Boolean, info: Info?): String? {
+        info?.imdbId?.let { return it }
+        val id = validTmdbId(info?.id) ?: return null
+        if (key.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val type = if (tv) "tv" else "movie"
+                get("https://api.themoviedb.org/3/$type/$id/external_ids".toHttpUrl(), key).at("imdb_id").str()?.takeIf { IMDB.matches(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     /**
      * Titles TMDB recommends for the title [tmdbId] (a film unless [tv]), at most 20, newest knowledge
@@ -365,6 +388,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         private val PREFIX = Regex("^\\s*[\\[(|]?\\s*[A-Z]{2,4}\\s*[\\])|]?\\s*[-:|]\\s+")
         private val TAGS = Regex("(?i)\\b(4k|uhd|fhd|hd|sd|hevc|h265|multi|vostfr|sub|dub)\\b")
         private val YEAR = Regex("[(\\[]\\s*(19|20)\\d{2}\\s*[)\\]]")
+
+        internal val IMDB = Regex("^tt\\d{5,10}$")
 
         /** A four-digit year from a provider field ("2019", "2019-05-02"), or null. */
         internal fun cleanYear(raw: String?): String? {
