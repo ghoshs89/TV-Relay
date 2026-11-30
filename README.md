@@ -404,6 +404,22 @@ Each title is matched to your library by its TMDB number, or by title and year, 
 </details>
 
 <details>
+<summary><b>TorBox and add-ons: better copies of your films and series</b> <i>(pre-release)</i></summary>
+
+With a [TorBox](https://torbox.app) account, films and series that are **already in your IPTV library** can also play from better copies: 4K, HDR or Dolby Vision, better sound. Without one, nothing changes: Relay plays your IPTV copies as always.
+
+- **Set up** under Settings → Library & guide → **TorBox and add-ons (optional)** (parent PIN): **Sign in to TorBox** shows a code and a QR code to approve on your phone; nothing to type. Or use **From my phone** to paste your TorBox key or add-on addresses on the phone page. One TorBox account per household, shared by sync.
+- **Where copies come from:** your own TorBox downloads (matched to the library title by name and year) and Stremio-style add-ons you add yourself, for example the TorBox add-on from your TorBox settings. Relay comes with no add-ons of its own. Add-on addresses can hold your account key, so Relay never shows them in full, never logs them and never puts them in backups.
+- **On a film or series page:** **Play** starts your IPTV copy straight away when it is the best one. When a better copy exists, Play opens **Choose a source**: every copy, highest resolution first, with a legend: ● ready (plays at once), ◷ needs fetching (TorBox downloads it first), ▣ your IPTV. A copy your TV may not play (for example Dolby Vision profile 5 on a TV without Dolby Vision) says so and goes last. **Sources** on the page opens the same list any time.
+- **Needs fetching** copies are added to TorBox only after you confirm; they use your TorBox downloads and its hourly limit of 60 new downloads.
+- **If a copy fails** while playing, Relay switches to your IPTV copy at the same place. History, Continue watching, kids rules and Play on TV always use the library title, never the TorBox link.
+- **Kids profiles** see other copies only for titles they may open (the same certificate and approval rules as IPTV); for anything else Relay doesn't even look.
+- Links from TorBox are fetched just before playing and kept in memory only. Relay never uses TorBox's permanent links (they contain your key).
+- Not yet: the next episode plays from IPTV even when the current one came from TorBox, and TorBox's transcoding (Pro) isn't used.
+
+</details>
+
+<details>
 <summary><b>Rotten Tomatoes scores</b></summary>
 
 Settings → Library & guide → Rotten Tomatoes scores. Add a free MDBList key (mdblist.com: sign in, then Preferences → API Access). Choose **Send from my phone**, scan the code and paste the key on the page; a key is checked before it is saved and you see the result on both screens. Or choose **Type it here**. Movie and series pages then show the critics and audience scores when Rotten Tomatoes has them; titles without a score show nothing extra.

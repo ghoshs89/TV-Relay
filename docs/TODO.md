@@ -18,6 +18,8 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 
 | # | Item | Notes |
 |---|---|---|
+| 23 | Sources: next episode from the same source | Today the next episode plays from IPTV even when the current one came from TorBox or an add-on. Match the next episode by the add-on's `bingeGroup` (plan item 8); needs its own tests around the Up next card and queue. |
+| 22 | Sources: TorBox transcode (Pro) | `stream/createstream` for files the TV can't play natively (Dolby Vision 5 without Dolby Vision, TrueHD without a receiver). Needs a recorded answer from a real Pro account first (plan item 9). |
 | 21 | Paused-movie position test on the emulator | `ReliabilityTest.movieKeepsPlayingOrPausedAcrossStopAndStart` failed once (run 196: "Paused movie moved by 304ms", limit 250) and passed on re-run with the same code; it reads the position right after `pause()`, while the playback thread can still be slightly ahead on a slow emulator. If it fails again, read the position after the player reports paused instead of widening the limit. |
 | 14 | Optional protocol bumps after all screens update | Once every screen in the household runs the hardening release or newer: switch `ParentPin.hash` default output from `v1` to `v2$` PBKDF2 (verification already accepts both), and optionally add a commitment message before key exchange in `Pairing` (`/pair/*`). |
 | 19 | See all focus on a TV | After See all, focus sometimes ends on the sidebar's profile item a moment after landing on the first poster (TV emulator, runs 174–175); Right goes back into the grid. Find what moves it. |
@@ -38,6 +40,19 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 | 12 | Sync, later polish | Pairing link shown as a QR code on a TV; a hint under a Continue watching card that came from another screen; an extra pull when a detail page opens; WebDAV if you would rather keep the data at home. |
 
 ## Check on a device
+
+TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with your TorBox account:
+
+| Item | What to look for |
+|---|---|
+| Sign in | Settings → Library & guide → **TorBox and add-ons (optional)** → **Sign in to TorBox**: approve the code on the phone; the dialog shows your plan. The key appears nowhere on screen or in the log. |
+| Add-on from the phone | **From my phone**: paste the TorBox add-on address from your TorBox settings; the phone shows the add-on's name and host only. |
+| A ready 4K copy | A film with a cached 4K copy: Play opens **Choose a source**, 4K at the top with ●, and it plays. **Sources** on the page shows the same list. |
+| IPTV is best | A title with no better copy: Play starts IPTV at once, as before. |
+| Needs fetching | A ◷ copy asks **Add to TorBox?** and adds it only after you confirm. |
+| Fallback | Start a TorBox copy, then cut the network briefly or wait for a failure: "That copy didn't play. Trying your IPTV copy…" and IPTV continues at the same place. |
+| Kids | On a kids profile, Sources appears only for titles the profile may open. |
+| No key | Remove TorBox and add-ons: detail pages look and play exactly as before. |
 
 The memory and responsiveness pre-release ([PLAN-memory-responsiveness.md](PLAN-memory-responsiveness.md)), on a TV with a remote (and a phone in landscape):
 

@@ -140,6 +140,19 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_bytes(segment.read_bytes(), "video/mp2t")
                 else:
                     self.send_error(404)
+            elif u.path == "/addon/manifest.json":
+                # A made-up Stremio-style add-on for the Sources tests: one copy that plays, one that is gone.
+                self.send_bytes(json.dumps({"id": "relay.fake", "name": "Fake add-on", "types": ["movie", "series"],
+                                            "resources": ["stream"]}).encode(), "application/json")
+            elif u.path.startswith("/addon/stream/"):
+                streams = [
+                    {"name": "Fake 4K", "title": "Film.2160p.WEB-DL.HEVC.DDP5.1", "url": host + "/cdn/film.ts",
+                     "behaviorHints": {"bingeGroup": "fake-4k"}},
+                    {"name": "Broken 4K", "title": "Film.2160p.HDR.HEVC", "url": host + "/cdn/missing.ts"},
+                ]
+                self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
+            elif u.path == "/cdn/film.ts":
+                self.stream()
             elif u.path.split("/")[1] in ("live", "movie", "series", "timeshift"):
                 self.stream()
             else:
