@@ -8,14 +8,14 @@
 
 <p align="center">
   <a href="https://github.com/ghoshs89/TV-Relay/releases/latest"><b>Download stable</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases">All releases</a>
+  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases">Pre-releases and all releases</a>
   &nbsp;·&nbsp; <a href="#install">Install</a>
   &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/wiki">Documentation</a>
 </p>
 
 Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-The screenshots and instructions below follow the **current stable release**. Since 1.0.144 it brings a sidebar and Netflix-style rows for Movies and Series, Watch next, kids profiles by year of birth with three age groups and parent approvals, Media3 1.8 playback (Dolby Vision as HDR10, stereo mix, night mode, volume boost) and decoder names in the stream info. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+This README is on the pre-release branch (`modern-watch-next`) and describes the **next pre-release**. Stable **1.0.188** works the same way except for the items marked *(pre-release)*: those arrive with the next stable release. Since 1.0.144, stable brings a sidebar and Netflix-style rows for Movies and Series, Watch next, kids profiles by year of birth with three age groups and parent approvals, Media3 1.8 playback (Dolby Vision as HDR10, stereo mix, night mode, volume boost) and decoder names in the stream info. 1.0.188 also keeps each child's set-up in its own sync item, mixes any channel count down to stereo, and never sends a Dolby Vision Profile 5 film to an HEVC decoder. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
 ## Documentation
 
@@ -30,15 +30,15 @@ The screenshots and instructions below follow the **current stable release**. Si
 <table>
   <tr>
     <td width="50%"><a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Continue watching and recently watched channels"></a><br><sub><b>Home</b> · continue watching and recently watched channels</sub></td>
-    <td width="50%"><a href="docs/screenshots/live-tv.jpg"><img src="docs/screenshots/live-tv.jpg" alt="Channel categories and the channel list"></a><br><sub><b>Live TV</b> · channel categories and the channel list</sub></td>
+    <td width="50%"><a href="docs/screenshots/live-tv.jpg"><img src="docs/screenshots/live-tv.jpg" alt="Live TV: the top row and the channel list"></a><br><sub><b>Live TV</b> · the top row (Guide grid, Favourites, Categories ▾, Find, Filters ▾) and the channel list</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/guide.jpg"><img src="docs/screenshots/guide.jpg" alt="Live programme listings on a timeline"></a><br><sub><b>Guide</b> · live programme listings on a timeline</sub></td>
     <td width="50%"><a href="docs/screenshots/settings.jpg"><img src="docs/screenshots/settings.jpg" alt="Seven categories for common and advanced controls"></a><br><sub><b>Settings</b> · seven categories for common and advanced controls</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/movies.jpg"><img src="docs/screenshots/movies.jpg" alt="Recently added movies and the category menu"></a><br><sub><b>Movies</b> · recently added movies and the category menu</sub></td>
-    <td width="50%"><a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Recently added series and the category menu"></a><br><sub><b>Series</b> · recently added series and the category menu</sub></td>
+    <td width="50%"><a href="docs/screenshots/movies.jpg"><img src="docs/screenshots/movies.jpg" alt="Movies in rows, each with See all"></a><br><sub><b>Movies</b> · rows with See all and Browse all categories</sub></td>
+    <td width="50%"><a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Series in rows, each with See all"></a><br><sub><b>Series</b> · rows with See all and Browse all categories</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/player-paused.jpg"><img src="docs/screenshots/player-paused.jpg" alt="The title and release year above the video"></a><br><sub><b>Paused on TV</b> · the title and release year above the video</sub></td>
@@ -53,8 +53,8 @@ The screenshots and instructions below follow the **current stable release**. Si
 <table>
   <tr><td><b>Watch</b></td><td>Live TV with pause and rewind (and timeline <b>Guide grid</b> inside Live TV), catch-up, movies and series with resume, the current title while paused, next episode with a countdown card, and picture-in-picture on phones</td></tr>
   <tr><td><b>Watch next</b></td><td>Up next (the episode after the one you finished), Recommended for you and "Because you watched …" rows built from each profile's own viewing, More like this on every film and series page; with a TMDB key they use TMDB's recommendations, always limited to what your provider has. With an MDBList key, well reviewed titles move up a little. On kids profiles, suggestions and Kids Home rows follow the child's age</td></tr>
-  <tr><td><b>Your languages</b></td><td>English, Hindi and Bengali first by default, then South Indian and Bangladesh; Hindi-dubbed Hollywood films classify under English with a <b>Dubbed</b> filter chip and badge; every other language stays accessible lower down</td></tr>
-  <tr><td><b>Find</b></td><td>Movies and Series in rows like a streaming service (the focused title large at the top; Recently added, Top rated, your languages, genres, MDBList and TMDB lists and pinned categories, each with <b>See all</b>) and <b>Browse all categories</b>; Live TV with a top browse bar, <b>Categories ▾</b>, normalized country folders, timeline guide and content-type chips; a ☆ on every channel to make it a favourite in one press, and clickable <b>Cast</b> cards opening actor filmographies in your library</td></tr>
+  <tr><td><b>Your languages</b></td><td>English, Hindi and Bengali first by default, then South Indian and Bangladesh; Hindi-dubbed Hollywood films classify under English, with a <b>Dubbed</b> row and a <i>Hindi dubbed</i> label on the title's page; every other language stays accessible lower down</td></tr>
+  <tr><td><b>Find</b></td><td>Movies and Series in rows like a streaming service (the focused title large at the top; Recently added, Top rated, your languages, genres, MDBList and TMDB lists and pinned categories, each with <b>See all</b>) and <b>Browse all categories</b>; Live TV with one slim top row (<b>Guide grid</b>, <b>Favourites</b>, <b>All channels</b>, <b>Categories ▾</b> with normalized country folders, <b>Find</b>, and <b>Filters ▾</b> for channel type, catch-up, HD and channels with a guide); a ☆ on every channel to make it a favourite in one press, and clickable <b>Cast</b> cards opening actor filmographies in your library</td></tr>
   <tr><td><b>Family</b></td><td>Kids profiles use the child’s year of birth and title ratings. Parents can approve unrated titles, allow specific Live TV channels, and set daily viewing limits and bedtime. Profiles without a year of birth stay locked until a parent sets one</td></tr>
   <tr><td><b>Reliability</b></td><td>One entry per channel with automatic fallback to its other versions, backup servers (the ones meant for use with or without a VPN tried first to match), stalled streams reconnect on their own, failures explained in plain words, a library refresh that can't wipe your saved lists, and a ready-to-use copy of the library so channels appear within seconds after a restart</td></tr>
   <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it (profiles 4 and 8; a Profile 5 film needs a Dolby Vision TV), a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start (including which decoders play it: hardware or software, FFmpeg, or passthrough to the receiver)</td></tr>
@@ -111,9 +111,9 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 
 ## Getting around
 
-**On a TV**, a sidebar on the left holds Search, Home, Live TV, Guide, Movies, Series, My list and Settings, with your profile at the top (choose it to switch profile). It shows icons only until you move into it, then widens to show the names. Press **Left** from the left edge of any screen to reach it and **Right** to go back to where you were. Choosing an item opens it; focus stays in the sidebar until you press Right. When an update is ready, **Update** appears at the bottom.
+**On a TV**, a sidebar on the left holds Search, Home, Live TV, Movies, Series, My list and Settings (the programme guide is **Guide grid** inside Live TV), with your profile at the top (choose it to switch profile). It shows icons only until you move into it, then widens to show the names. Press **Left** from the left edge of any screen to reach it and **Right** to go back to where you were. Choosing an item opens it; focus stays in the sidebar until you press Right. When an update is ready, **Update** appears at the bottom.
 
-**On a phone**, a bar at the bottom holds Home, Live TV, Movies, Series and Search; **More** opens Guide, My list, Settings and Switch profile.
+**On a phone**, a bar at the bottom holds Home, Live TV, Movies, Series and Search; **More** opens My list, Settings and Switch profile.
 
 **Back** closes an open panel or window first. Then, on a TV, it moves to the sidebar; from the sidebar (or on a phone) it goes to Home, and from Home it asks **Close Relay?**.
 
@@ -166,7 +166,7 @@ When you put Relay in the background, a movie or episode you paused stays paused
 
 **On Home:** hold OK on a Continue watching card or a Recently watched channel to remove it (Menu works too). On an Up next card it removes the series until you play it again; on a recommendation it offers **Not interested**, which hides that title (every copy of it) from this profile's recommendations. The **Clear all** button at the end of the Continue watching row empties it after a confirmation.
 
-**In the guide grid:** the time window advances every half hour while your selected programme stays in view for as long as it remains in the window. OK on a past show plays it from catch-up, on a current show tunes in, and on a future show sets a reminder. In the Live TV list, **Right** opens the channel panel: favourite, guide, catch-up, rename and groups.
+**In the guide grid:** the time window advances every half hour while your selected programme stays in view for as long as it remains in the window. OK on a past show plays it from catch-up, on a current show tunes in, and on a future show sets a reminder. In the Live TV list, **Right** from a channel reaches its ☆ (favourite); the panel beside the list offers Favourite, Guide or Catch-up, Start over, Versions and Options (rename, groups).
 
 ## Settings worth knowing
 
@@ -191,8 +191,8 @@ Relay sorts everything into five groups: **English**, **Hindi**, **Bengali** (In
 
 - It reads title tags (`HI - `, `SO-IN - `), category names (`HINDI MOVIES`, `BANGLADESH`), well-known channel names (Star Jalsha, Channel i, Sun TV) and country tags. With a TMDB key, a title's original language is learned the first time you open it.
 - Your order decides what comes first in lists, search and the guide. Nothing is filtered out; other languages sit lower down.
-- Languages marked **Home row** get a *New in …* row on Home. Live TV has a **By language** section, with Bangladesh directly under Bengali.
-- Live TV, Movies and Series also show quick filter chips above the list or grid: **Sports**, **News**, **Movies**, **Kids**, **Documentary**, **Music** and **Entertainment** in Live TV, and genre plus language chips in Movies and Series. Choosing *All* shows everything again.
+- Languages marked **Home row** get a *New in …* row on Home. Live TV's **Categories ▾** has a **By language** section, with Bangladesh directly under Bengali.
+- In Live TV, **Filters ▾ → Channel type** narrows the list to **Sports**, **News**, **Movies**, **Kids**, **Documentary**, **Music** or **Entertainment**. Movies and Series have a row per genre and a *New in …* row for each Home language; **Browse all categories** lists everything else.
 - Each profile can have its own order (Settings → Library & guide → My languages); profiles without one use the household order chosen during setup.
 - If a lot lands in Unclassified, the Library and language report lists the tags and categories it didn't recognise.
 
@@ -201,7 +201,7 @@ Relay sorts everything into five groups: **English**, **Hindi**, **Bengali** (In
 <details>
 <summary><b>Kids profiles and ages</b></summary>
 
-A kids profile has a **year of birth**, asked for when the profile is made and changed in Settings → Profiles & parental controls (parent PIN). Its age is this year minus the year of birth, so it goes up on 1 January on every screen at once. A kids profile without a year of birth (for example one made before this version) shows only *Ask a parent to set the year of birth*, with **Set year of birth** behind the parent PIN and **Switch profile**; nothing else opens and nothing plays.
+A kids profile has a **year of birth**, asked for when the profile is made and changed in Settings → Profiles & parental controls (parent PIN). Its age is this year minus the year of birth, so it goes up on 1 January on every screen at once. A kids profile without a year of birth (for example one made before this version) shows only *Ask a parent to set {name}'s year of birth*, with **Set year of birth** behind the parent PIN and **Switch profile**; nothing else opens and nothing plays.
 
 The same check decides everywhere: Home, Movies, Series, Live TV, Search, My list, detail and cast pages, playback (including channel versions, number keys, reminders, Continue watching and **Play on TV** from a phone).
 
@@ -225,7 +225,7 @@ The same check decides everywhere: Home, Movies, Series, Live TV, Search, My lis
 
 <sub>Captured with a teen demo profile and synthetic titles on the Android TV emulator.</sub>
 
-Screens still on 1.0.144 don't know the year of birth and keep their old kids rules. If such a screen edits that profile the year can be lost, and the newer screens then show the lock again rather than letting anything through.
+Screens still on 1.0.144 don't know the year of birth and keep their old kids rules. Since 1.0.188 the year of birth, approved titles and allowed channels sync as their own item, which 1.0.144 screens keep untouched, so editing the profile there no longer erases the set-up. On the first start after updating from 1.0.144, a grown-up's Home shows **Set up kids profiles** once (year of birth and Live TV channels for each child, behind the parent PIN, or **Later**).
 
 </details>
 
@@ -328,6 +328,7 @@ If your Wi-Fi stops the screens from finding each other (some routers block this
 | Watch history and positions, per profile | The later entry for each title wins. Removing a card on one screen doesn't come back from another |
 | Favourites, per profile | Each add or remove counts separately; the later one wins |
 | Profiles: name, colour, kids flag and year of birth, limits, languages, Home rows, **profile PINs and the parent PIN** | The later change wins, per profile. A deleted profile stays deleted |
+| A kids profile's year of birth, approved titles and allowed Live TV channels | Kept as one item per profile (since 1.0.188); the later change wins, and a screen still on 1.0.144 can't erase it |
 | Kids' viewing time today, and "Allow 30 more minutes" | Added up across screens, so 60 minutes a day means 60 minutes in the whole house |
 | Your provider login | The later change wins. Changing servers on one screen reloads the library on the others |
 | TMDB and MDBList keys, audio and subtitle languages, language order and Home languages, hidden and pinned categories, show each channel once, guide address and offset, search the whole guide, scores on posters, hide adult titles, Continue watching on the TV home screen, play next episode, jump sizes, "Are you still watching?" and whether setup is done | The later change wins, one setting at a time. Changing the audio language on one screen and the hidden categories on another keeps both |
@@ -430,13 +431,13 @@ When a telemetry worker is configured in a build (`RELAY_TELEMETRY_URL`), **Send
 
 To get the logs off a **TV**, open the phone companion (Settings → Backup & phone), scan the QR code and press **Download logs** on the phone. **Share logs** works directly on phones. With adb: `adb pull /sdcard/Android/data/dev.relay.tv/files/logs/`.
 
-**Refreshing the playlist:** the top bar shows how far along it is, and Settings → Account & sync shows the step (downloading, checking, preparing). The percentage is based on how big each list was last time, so the very first download shows megabytes instead. A manual refresh keeps going when you switch tabs. If the refresh is interrupted or fails, Relay continues to show its last complete library. Use **Refresh channels and library** to try again.
+**Refreshing the playlist:** on a TV the sidebar shows a spinner, and *Loading N%* when you open it, and Settings → Account & sync shows the step (downloading, checking, preparing). The percentage is based on how big each list was last time, so the very first download shows megabytes instead. A manual refresh keeps going when you switch tabs. If the refresh is interrupted or fails, Relay continues to show its last complete library. Use **Refresh channels and library** to try again.
 
 **Slow to start with a VPN on (or off):** Settings → Account & sync lists your servers. Each should say whether it is for use with a VPN, and the VPN line should match how the device connects. Press a server to change its mark. The log's header lists the servers too.
 
 **Saved copy of the library:** Relay keeps a ready-to-use copy of your prepared library next to the downloaded lists, so after a restart or an update the channels appear in seconds instead of about a minute. It is written a few seconds after the library is prepared from a download or refresh, and it is ignored (and rewritten) whenever anything about it looks wrong, for example after some updates, so the first start after those takes the long way once. Settings → Account & sync → Refresh channels and library rewrites the saved copy. The logs from Settings → About & diagnostics say at the top whether it was used and, if not, why.
 
-**Updates stopped arriving:** Settings → About & diagnostics (or the **Update** button in the top bar) shows why. **Update channel** lets each screen stay on **Stable only** (the default) or opt in to **Stable and beta pre-releases**. GitHub limits how often an unnamed visitor may ask (60 an hour per network), so several screens on one network checking at once can be told to wait; it clears by itself. If the repository is private, sign in to GitHub, download the latest APK, and install it over your existing copy. See [update access](#update-access).
+**Updates stopped arriving:** Settings → About & diagnostics (or **Update** at the bottom of the sidebar on a TV, or in the bottom bar on a phone) shows why. **Update channel** lets each screen stay on **Stable only** (the default) or opt in to **Stable and beta pre-releases**. GitHub limits how often an unnamed visitor may ask (60 an hour per network), so several screens on one network checking at once can be told to wait; it clears by itself. If the repository is private, sign in to GitHub, download the latest APK, and install it over your existing copy. See [update access](#update-access).
 
 **Sync status** (Settings → Account & sync): *Sync paused* means this screen still points at the app repository. Follow the [household migration steps](#sync-between-screens). *In sync, N minutes ago* is normal. *Waiting for the network* means the last try couldn't reach GitHub; it retries by itself. *The sync token was refused* or *can't be found with this token*: the token expired, was removed, or doesn't cover the repository; make a new one (Contents: read and write) and paste it under *Replace the token* on the phone page. *This screen's sync key doesn't open the file*: the household key was changed; choose **Join again from another screen**. *This screen is signed in to a different provider account*: sync is for one account; sign in with the same one or stop syncing here. *Update Relay on this screen to keep syncing*: another screen has a newer Relay that writes a newer file format; install the update. A message about the repository being public or the token being unable to write appears when sync is turned on; fix the repository or token and try again.
 
@@ -484,7 +485,7 @@ Relay keeps zero secrets in its public APK. If you want anonymous active-screen 
 <details>
 <summary><b>Builds and releases</b></summary>
 
-Every push to `main` that changes the app builds it in GitHub Actions and publishes it as release `v1.0.N`. Changes that touch only documentation or tools (`README.md`, `docs/`, `tools/`) don't make a release. You can also use **Run workflow** in the Actions tab: a run on a feature branch produces a downloadable build artifact, and ticking **Publish as a GitHub pre-release** publishes it as a GitHub Pre-release without notifying **Stable only** users. A run on `main` publishes a full release.
+Every push to `main` that changes the app builds it in GitHub Actions and publishes it as release `v1.0.N`. Changes that touch only documentation or tools (any `.md` file, `docs/`, `tools/`) don't make a release. So **a push to `main` publishes a stable release** (marked Latest), while **Run workflow** with **Publish as a GitHub pre-release** ticked publishes a pre-release from any branch. You can also use **Run workflow** in the Actions tab: a run on a feature branch produces a downloadable build artifact, and ticking **Publish as a GitHub pre-release** publishes it as a GitHub Pre-release without notifying **Stable only** users. A run on `main` publishes a full release.
 
 The release pipeline in `.github/workflows/build.yml` uses three jobs (plus two optional manual jobs for gallery screenshots and benchmarks):
 
@@ -496,11 +497,11 @@ The release pipeline in `.github/workflows/build.yml` uses three jobs (plus two 
 
 So the emulator and the test scripts never run where the signing key or a write token is. Every action the workflow uses is pinned to an exact commit, with its version in a comment beside it; update both together.
 
-Before anything is published, the build runs the unit tests and lint. A failing test, or a lint issue that would crash on a device (such as an Android call newer than the TV supports), stops the build. The emulator runs the profile, sync, playback and guide regressions against a synthetic provider. It also checks that the signed, shrunk APK starts from a fresh install and upgrades v1.0.126 with its saved profile, favourite, history, resume position and settings intact. Test and lint reports are attached to each run as `reports-1.0.N`.
+Before anything is published, the build runs the unit tests and lint. A failing test, or a lint issue that would crash on a device (such as an Android call newer than the TV supports), stops the build. The emulator runs the profile, sync, playback and guide regressions against a synthetic provider. It also checks that the signed, shrunk APK starts from a fresh install and upgrades both v1.0.178 and v1.0.144 in place with a saved profile, kids approvals, favourite, history, resume position and settings intact. Test and lint reports are attached to each run as `reports-1.0.N`.
 
 To refresh the README gallery, start **Actions → Build APK → Run workflow** on a feature branch and select **Capture the README gallery on Android TV and phone emulators**. The gallery jobs run the screenshot test against the fake provider and attach the JPEGs as **gallery-tv** and **gallery-phone**.
 
-A **benchmark** job can run beside the build. It costs about as many GitHub Actions minutes as the build itself, so releases skip it; start it by hand under Actions → Build APK → Run workflow with **Also run the benchmark** ticked. In it, a benchmark variant of the app (`assembleBenchmark`, never published, and the build fails if the release APK contains any of it) is driven on an emulator against a made-up provider (`tools/fake-provider`, 12,000 channels, 40,000 movies, 8,000 series) by `tools/bench/bench.sh`. The job log ends with frame times per screen, list build times, time to first picture, playback stall and buffer-cap counts, and three within-run memory snapshots (after playback, after Movies, and at the end). The run covers Home, Live TV, a live channel, the Movies and Series grids, the guide grid, Search, and touch flings. These numbers are for comparing one build with another and spotting a regression. They are not how fast a TV is: the emulator runs on a shared build server with a software renderer, and a TV's processor is slower in different ways. The job never blocks or delays a release, and a release does not wait for one. To see the same numbers from a real device, turn on **Save detailed logs** under About & diagnostics for a day, use the app as usual, then share the logs: frame timing, list build times and time to first picture are in them.
+A **benchmark** job can run beside the build. It costs about as many GitHub Actions minutes as the build itself, so releases skip it; start it by hand under Actions → Build APK → Run workflow with **Also run the benchmark** ticked. In it, a benchmark variant of the app (`assembleBenchmark`, never published, and the build fails if the release APK contains any of it) is driven on an emulator against a made-up provider (`tools/fake-provider`, 12,000 channels, 40,000 movies, 8,000 series) by `tools/bench/bench.sh`. The job log ends with frame times per screen, list build times, time to first picture, playback stall and buffer-cap counts and three within-run memory snapshots (after playback, after Movies, and at the end) *(pre-release)*, and a cold-start comparison of the saved library copy against the provider's JSON. The run covers Home, Live TV, a live channel, the Movies and Series grids, the guide grid, Search, and touch flings. These numbers are for comparing one build with another and spotting a regression. They are not how fast a TV is: the emulator runs on a shared build server with a software renderer, and a TV's processor is slower in different ways. The job never blocks or delays a release, and a release does not wait for one. To see the same numbers from a real device, turn on **Save detailed logs** under About & diagnostics for a day, use the app as usual, then share the logs: frame timing, list build times and time to first picture are in them.
 
 To build locally (JDK 17 and the Android SDK):
 
@@ -539,8 +540,9 @@ app/src/main/java/dev/relay/tv/
                     encryption for sync, Watch next rules (Up next, title
                     versions, recommendations, dismissals) and a 7-day TMDB cache
   ui/               Compose screens for TV and phone: the sidebar and phone bar
-                    (NavShell), the Home hero, unified top-bar Movies/Series/Live TV
-                    with Categories modals, My list, detail pages, cast filmographies
+                    (NavShell), the Home hero, Movies/Series rows with See all and
+                    Browse all categories, the slim Live TV top row with
+                    Filters ▾, My list, detail pages, cast filmographies
                     (PersonDetail), and Suggestions feeding Watch next & Kids rows
   player/           Media3 player, per-session pause-buffer recorder, stream recovery
   companion/        scoped phone companion web page, library editor, and the small
@@ -563,7 +565,8 @@ app/src/benchmark/  sign-in to the made-up provider, benchmark build only
                     emulator reliability and screenshot runners
 docs/               banner and screenshots, BROWSING.md (library grouping study),
                     TODO.md (what is open and what to check on a device),
-                    HISTORY.md (what the earlier plans did and found)
+                    HISTORY.md (what the earlier plans did and found),
+                    PLAN-*.md (current and recent plans), browsing/ (study images)
 ```
 
 </details>
@@ -631,11 +634,11 @@ flowchart TB
 
 | Part | What it does |
 |---|---|
-| `RelayApp` | Creates the shared pieces once per process: the HTTP client, `Store`, `XtreamApi`, `Catalog`, ratings, `TelemetryTracker`, the VPN watch and the sync runner; sizes the Coil image cache by device tier and trims caches by memory-pressure level (`MemoryTrim`). |
+| `RelayApp` | Creates the shared pieces once per process: the HTTP client, `Store`, `XtreamApi`, `Catalog`, ratings, `TelemetryTracker`, the VPN watch and the sync runner; sizes the Coil image cache by device tier and trims caches by memory-pressure level (`MemoryTrim`, *pre-release*). |
 | `data/Catalog` | Holds the whole library in memory and prepares it in stages (channels first, then movies and series), so Live TV is usable before everything is ready. |
 | `data/XtreamApi` | All calls to the provider, and the list of stream URLs for the player. |
 | `data/Store` | Everything personal: profiles, favourites, history, settings and the login. Sync, backups and the phone page all read and write it. |
-| `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, tier-aware buffer byte caps (`BufferPlan`), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
+| `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps in the *pre-release*), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
 | `sync/` | Keeps screens the same through one encrypted file; also pairing a new screen, and Play on TV: on a TV with Relay open it listens on the home network for a phone of the same household. |
 | `companion/` | A scoped web server on the TV for the phone: sign-in, API keys, sync set-up, backup and restore, library editing and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
 | `telemetry/` | Sends opt-in daily usage rollups and user-triggered, scrubbed crash and diagnostic log uploads to the optional Cloudflare Worker (`tools/telemetry-worker/`). |

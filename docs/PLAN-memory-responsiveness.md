@@ -45,7 +45,7 @@ Stable is **1.0.188** (`3d8c63a` on `main`). A memory and responsiveness review 
 4. **XMLTV precompiled regex & streaming cache I/O (`data/XmltvGuide.kt`, `XmltvGuideTest.kt`).**
 5. **Measured slow spots (`ui/Live.kt`, `ui/Home.kt`, `ui/Components.kt`).**
 6. **Small tidy-ups (`sync/SyncRunner.kt`, `data/Catalog.kt`, `ui/HomeHero.kt`, `ui/Guide.kt`, `sync/PairDiscovery.kt`).**
-7. **Docs & wiki:** this plan, `docs/TODO.md`, `docs/HISTORY.md`, concise `README.md` updates, and ready-to-push pages for `ghoshs89/TV-Relay.wiki.git`.
+7. **Docs & wiki:** this plan, `docs/TODO.md`, `docs/HISTORY.md`, concise `README.md` updates, and ready-to-push pages for `ghoshs89/TV-Relay.wiki.git`. Those drafts were folded into the wiki accuracy pass (README and wiki checked against the code, the wiki moved to the pre-release as its reference, pre-release-only notes labelled as such).
 
 ## Release gate
 
