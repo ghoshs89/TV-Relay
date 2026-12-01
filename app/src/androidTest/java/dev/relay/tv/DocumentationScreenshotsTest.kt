@@ -264,12 +264,15 @@ class DocumentationScreenshotsTest {
                     n.children.flatMap { texts(it) }
             val seen = texts(compose.onRoot().fetchSemanticsNode())
             val titles = app.catalog.movies.associateBy { dev.relay.tv.data.TitleParts.parse(it.name).title.lowercase() }
-            val film = seen.firstNotNullOfOrNull { titles[it.lowercase()] }
-            if (film != null) {
+            // The page's own film and the posters under it all get one, since the heading can't be told apart by text alone.
+            val films = seen.mapNotNull { titles[it.lowercase()] }.distinctBy { it.id }
+            if (films.isNotEmpty()) {
                 instrumentation.runOnMainSync {
-                    app.catalog.learnTitleMeta("m:${film.id}", "en", cert = "PG-13", genres = listOf("Drama"), categoryName = app.catalog.vodCatName(film.categoryId))
+                    for (film in films) {
+                        app.catalog.learnTitleMeta("m:${film.id}", "en", cert = "PG-13", genres = listOf("Drama"), categoryName = app.catalog.vodCatName(film.categoryId))
+                    }
                 }
-                step("certificate set for \"${film.name}\"; opening the page again")
+                step("certificate set for ${films.size} film(s); opening the page again")
                 device.pressBack()
                 Thread.sleep(1_500)
                 compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
