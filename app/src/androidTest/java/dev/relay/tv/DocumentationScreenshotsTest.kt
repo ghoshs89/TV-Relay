@@ -170,8 +170,18 @@ class DocumentationScreenshotsTest {
 
     /** Moves focus out of the expanded sidebar into the page, so the page isn't covered when captured. */
     private fun leaveSidebar() {
-        device.pressDPadRight()
-        Thread.sleep(1_300)
+        repeat(3) {
+            // Left reaches the sidebar's current item (FocusProbe then has no key); Right goes into the page.
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            Thread.sleep(400)
+            device.pressDPadRight()
+            Thread.sleep(1_000)
+            val key = dev.relay.tv.ui.FocusProbe.lastKey
+            if (key != null && key != dev.relay.tv.ui.FocusProbe.NO_KEY) {
+                Thread.sleep(600)
+                return
+            }
+        }
     }
 
     /** A film page with its Sources button, Choose a source, and one copy's details (the "i"). */
@@ -179,8 +189,14 @@ class DocumentationScreenshotsTest {
         scenario.onActivity { app.ui.tab = 2 }
         waitFor("Recently added")
         leaveSidebar()
-        device.pressDPadDown() // onto a poster whether focus began on the chips or on the first row
-        Thread.sleep(700)
+        // Down until a poster has focus (focus may begin on the chips), then open it.
+        repeat(4) {
+            if (dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") != true) {
+                device.pressDPadDown()
+                Thread.sleep(600)
+            }
+        }
+        assertTrue("A poster should have focus (focus: ${dev.relay.tv.ui.FocusProbe.lastKey})", dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") == true)
         device.pressDPadCenter()
         waitFor("Sources (5)") // the add-on's four copies and the library's own
         capture(folder, "movie-detail")
