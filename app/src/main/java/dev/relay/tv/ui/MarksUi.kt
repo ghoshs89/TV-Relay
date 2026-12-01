@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -29,7 +30,12 @@ fun ThumbDialog(title: String, current: Int, onPick: (Int) -> Unit, onDismiss: (
             for ((i, v) in listOf(Marks.NOT_FOR_ME, Marks.LIKE, Marks.LOVE).withIndex()) {
                 PillButton(
                     Marks.label(v), { onPick(v); onDismiss() },
-                    icon = if (current == v) Icons.Filled.Check else RelayIcons.ThumbUp,
+                    icon = when {
+                        current == v -> Icons.Filled.Check
+                        v == Marks.NOT_FOR_ME -> RelayIcons.ThumbDown
+                        v == Marks.LOVE -> Icons.Filled.Favorite
+                        else -> RelayIcons.ThumbUp
+                    },
                     key = "thumb:$v", focusRequester = if (i == 1) first else null, primary = current == v, fill = true,
                 )
             }

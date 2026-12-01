@@ -87,7 +87,7 @@ class DocumentationScreenshotsTest {
             // without a key and without any request. The "key" is a placeholder that is never sent anywhere.
             val saved = System.currentTimeMillis()
             app.store.settings = app.store.settings.copy(ratingsKey = "demo-placeholder")
-            for (movie in app.catalog.movies.take(60)) {
+            for (movie in app.catalog.movies.take(3000)) {
                 app.ratings.cache.put(
                     "m:${movie.id}",
                     dev.relay.tv.data.Score(
@@ -253,6 +253,22 @@ class DocumentationScreenshotsTest {
                 it.boundsInRoot.left > 450f && it.boundsInRoot.top >= 600f
         }
         compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
+        // The film this poster opens gets an age certificate, so the film page shows its box (the demo films have none).
+        try {
+            fun texts(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+                (if (n.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text)) n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } else emptyList()) +
+                    n.children.flatMap { texts(it) }
+            val seen = texts(compose.onAllNodes(poster).onFirst().fetchSemanticsNode())
+            val film = app.catalog.movies.firstOrNull { m -> dev.relay.tv.data.TitleParts.parse(m.name).title.let { t -> seen.any { it.equals(t, ignoreCase = true) } } }
+            if (film != null) {
+                instrumentation.runOnMainSync {
+                    app.catalog.learnTitleMeta("m:${film.id}", "en", cert = "PG-13", genres = listOf("Drama"), categoryName = app.catalog.vodCatName(film.categoryId))
+                }
+                step("certificate set for \"${film.name}\"")
+            }
+        } catch (e: Throwable) {
+            android.util.Log.w("RelayTest", "certificate not set: $e")
+        }
         compose.onAllNodes(poster).onFirst().performClick()
         step("poster clicked")
         waitFor("Sources", substring = true)
@@ -279,7 +295,14 @@ class DocumentationScreenshotsTest {
         waitFor("Release")
         capture(folder, "source-details", settleMs = 600)
         step("details shown")
-        repeat(3) { device.pressBack(); Thread.sleep(500) } // details, the list, the film page
+        // Back out of the details and the list until only the film page is left.
+        repeat(4) {
+            if (compose.onAllNodes(hasText("Choose a source")).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Release")).fetchSemanticsNodes().isNotEmpty()
+            ) {
+                device.pressBack(); Thread.sleep(700)
+            }
+        }
         captureThumbsAndDownloads(scenario, folder)
     }
 
@@ -300,8 +323,8 @@ class DocumentationScreenshotsTest {
             step("download started")
             compose.waitUntil(timeoutMillis = 60_000) { dev.relay.tv.data.DownloadCenter.list().any { it.done } }
             step("download finished")
-            device.pressBack() // the film page
-            Thread.sleep(600)
+            device.pressBack() // the film page, back to Movies
+            Thread.sleep(900)
             scenario.onActivity { app.ui.tab = 7 }
             waitFor("Ready to watch", substring = true)
             focusOn(null)

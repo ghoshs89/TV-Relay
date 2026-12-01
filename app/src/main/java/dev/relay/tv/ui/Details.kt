@@ -160,7 +160,7 @@ fun MovieDetailScreen(m: Movie) {
     downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     var thumbOpen by remember { mutableStateOf(false) }
     if (thumbOpen) {
-        ThumbDialog(m.name, mThumb, { v -> dev.relay.tv.data.MarkActions.setThumb(pid, mKey, v, false, mTmdb) }, { thumbOpen = false })
+        ThumbDialog(displayTitle(m.name), mThumb, { v -> dev.relay.tv.data.MarkActions.setThumb(pid, mKey, v, false, mTmdb) }, { thumbOpen = false })
     }
     val ext = info?.ext ?: m.ext
     val playScope = rememberCoroutineScope()
@@ -410,7 +410,7 @@ fun SeriesDetailScreen(s: Series) {
                     pid, ek, !eWatched, true, sTmdb, e.season, e.number, dev.relay.tv.data.MarkActions.episodeEntry(s, e),
                 )
             },
-            onRate = { thumbFor = ek to "${s.name} S${e.season} E${e.number}" },
+            onRate = { thumbFor = ek to "${displayTitle(s.name)} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
             onDownload = if (canDownload) ({ DownloadCenter.enqueue(ctx, listOf(episodeDownload(s, e))) }) else null,
             onDismiss = { episodeMenu = null },
@@ -507,7 +507,7 @@ fun SeriesDetailScreen(s: Series) {
                     }
                     PillButton(
                         if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
-                        { thumbFor = sKey to s.name }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
+                        { thumbFor = sKey to displayTitle(s.name) }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
                     )
                     if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
                         val have = seasonEps.count { DownloadCenter.get("ep:${it.id}") != null }
