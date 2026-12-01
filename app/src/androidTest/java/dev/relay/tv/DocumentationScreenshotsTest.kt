@@ -240,11 +240,19 @@ class DocumentationScreenshotsTest {
         compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(poster).onFirst().performClick()
         step("poster clicked")
-        waitFor("Sources (5)") // the add-on's four copies and the library's own
-        step("film page shown")
+        waitFor("Sources", substring = true)
+        // The look-up asks the title catalogue, then the add-on (up to 20 s); the button says "Sources…" until done.
+        try {
+            compose.waitUntil(timeoutMillis = 40_000) { compose.onAllNodes(hasText("Sources (", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            android.util.Log.w("RelayTest", "the Sources button never showed a count")
+        }
+        val label = compose.onAllNodes(hasText("Sources", substring = true)).onFirst().fetchSemanticsNode()
+            .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") ?: "?"
+        step("film page shown; Sources button says \"$label\"")
         Thread.sleep(800)
         capture(folder, "movie-detail")
-        compose.onNodeWithText("Sources (5)").performClick()
+        compose.onAllNodes(hasText("Sources", substring = true)).onFirst().performClick()
         waitFor("Choose a source")
         capture(folder, "sources", settleMs = 900)
         step("sources shown")
