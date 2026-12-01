@@ -208,6 +208,11 @@ data class Settings(
     val shareUsageStats: Boolean = true,
     /** When true on this screen, in-app update checks include GitHub pre-releases. */
     val includePrereleases: Boolean = false,
+    /**
+     * Which profile's watched marks and thumbs go to the MDBList account: "" = the first profile that isn't
+     * a kids profile, "off" = none, otherwise a profile id. Needs an MDBList key.
+     */
+    val mdbSyncProfile: String = "",
 )
 
 /** A programme the viewer wants to be told about when it starts. Times are as shown in the guide. */

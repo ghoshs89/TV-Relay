@@ -32,6 +32,8 @@ data class BackupFile(
     val reminders: List<Reminder> = emptyList(),
     /** Per profile: "Not interested" and Up next dismissals (added with Watch next; older files have none). */
     val dismissed: Map<String, Map<String, Long>> = emptyMap(),
+    /** Per profile: watched marks and thumbs (added with ratings and marks; older files have none). */
+    val marks: Map<String, Map<String, Mark>> = emptyMap(),
 ) {
     companion object {
         const val APP = "relay"

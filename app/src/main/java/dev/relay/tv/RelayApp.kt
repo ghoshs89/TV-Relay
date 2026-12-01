@@ -47,6 +47,7 @@ class RelayApp : Application(), ImageLoaderFactory {
     private val sourcesLookupDelegate = lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http, cinemetaBase)) }
     val sourcesLookup: dev.relay.tv.data.SourcesLookup by sourcesLookupDelegate
     lateinit var ratings: Ratings
+    lateinit var mdbSync: dev.relay.tv.data.MdbSync
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
     lateinit var sync: dev.relay.tv.sync.SyncRunner
 
@@ -167,6 +168,9 @@ class RelayApp : Application(), ImageLoaderFactory {
         // A certificate arriving in memory can let a title into a kids profile: drop the remembered answers.
         tmdb.onCertificate = { catalog.certificateSeen() }
         ratings = Ratings(http, java.io.File(filesDir, "ratings.json"))
+        mdbSync = dev.relay.tv.data.MdbSync(http, ratings.cache)
+        // Changes made while offline (or before the app was closed) are sent shortly after start.
+        dev.relay.tv.data.MarkActions.kick(30_000L)
         enricher = dev.relay.tv.data.MetadataEnricher(catalog, tmdb, ratings, { store.settings }, appScope)
         ratings.onMeta = { key, found -> enricher.onRatingsMeta(key, found) }
         AppLog.stateDump = { stateDump() }

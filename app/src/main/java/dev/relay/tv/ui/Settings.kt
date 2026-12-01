@@ -356,7 +356,7 @@ fun SettingsTab() {
                     }
                     item {
                         Setting(
-                            "Rotten Tomatoes scores (MDBList key)",
+                            "Ratings and MDBList sync (MDBList key)",
                             ratingsStatus ?: if (s.ratingsKey.isBlank()) "Not set" else "Set · ${app.ratings.cache.usedToday} lookups today",
                             kidsLocked,
                         ) { keyChoice = Edit.RATINGS }
@@ -372,6 +372,22 @@ fun SettingsTab() {
                         ) { gate.run("Parent PIN for TorBox and add-ons") { torboxOpen = true } }
                     }
                     if (s.ratingsKey.isNotBlank()) {
+                        item {
+                            val who = dev.relay.tv.data.MdbProfile.pick(store.profiles, s.mdbSyncProfile)
+                                ?.let { id -> store.profiles.firstOrNull { it.id == id }?.name }
+                            Setting(
+                                "Send watched and thumbs to MDBList",
+                                if (who == null) "Off" else "From $who's profile · ${store.mdbOutbox().size} waiting",
+                                kidsLocked,
+                            ) {
+                                // Cycles through the grown-up profiles, then off: a kids profile never sends anything.
+                                val options = listOf("off") + store.profiles.filter { !it.kids }.map { it.id }
+                                val current = dev.relay.tv.data.MdbProfile.pick(store.profiles, s.mdbSyncProfile) ?: "off"
+                                val next = options[(options.indexOf(current) + 1) % options.size]
+                                store.settings = s.copy(mdbSyncProfile = next)
+                                if (next != "off") dev.relay.tv.data.MarkActions.kick(2_000L)
+                            }
+                        }
                         item {
                             Setting("Scores on posters", if (s.posterScores) "On (titles you've opened)" else "Off", false) {
                                 store.settings = s.copy(posterScores = !s.posterScores)

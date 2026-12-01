@@ -11,6 +11,7 @@ import dev.relay.tv.data.Episode
 import dev.relay.tv.data.FavItem
 import dev.relay.tv.data.KidsAge
 import dev.relay.tv.data.LangRank
+import dev.relay.tv.data.Marks
 import dev.relay.tv.data.Recommendations
 import dev.relay.tv.data.SearchText
 import dev.relay.tv.data.TitleRef
@@ -169,8 +170,13 @@ class Suggestions(private val app: RelayApp) {
         } else {
             local(seeds, filter, langs, kidsPool)
         }
-        val boost: (TitleRef) -> Double = if (s.ratingsKey.isBlank()) { _ -> 0.0 } else { t ->
-            app.ratings.cache.get((if (t.tv) "s:" else "m:") + t.id)?.let { Recommendations.ratingBoost(it.critics, it.imdb) } ?: 0.0
+        // Thumbs: titles the viewer said "Not for me" sink, liked and loved ones rise (see Marks.taste).
+        val marks = app.store.marks(pid)
+        val boost: (TitleRef) -> Double = { t ->
+            val rating = if (s.ratingsKey.isBlank()) 0.0 else
+                app.ratings.cache.get((if (t.tv) "s:" else "m:") + t.id)?.let { Recommendations.ratingBoost(it.critics, it.imdb) } ?: 0.0
+            val thumb = marks[if (t.tv) Marks.seriesKey(t.id) else Marks.movieKey(t.id)]?.thumb ?: 0
+            rating + 0.5 * Marks.taste(thumb)
         }
         val rows = Recommendations.boosted(baseRows, boost)
         val kidsByAge = if (kidsOnly) buildKidsByAge(kidsPool, langs, kidsMaxAge) else emptyMap()

@@ -145,6 +145,16 @@ fun MovieDetailScreen(m: Movie) {
         )
     }
     val fav = store.isFav(pid, "movie", m.id)
+    // Watched and thumbs (see Marks): the page re-reads them whenever the store changes.
+    store.version.intValue
+    val mKey = dev.relay.tv.data.Marks.movieKey(m.id)
+    val mWatched = dev.relay.tv.data.MarkActions.isWatched(pid, mKey)
+    val mThumb = store.mark(pid, mKey)?.thumb ?: 0
+    val mTmdb = (info?.tmdbId ?: m.tmdbId ?: tmdb?.id)?.toIntOrNull()
+    var thumbOpen by remember { mutableStateOf(false) }
+    if (thumbOpen) {
+        ThumbDialog(m.name, mThumb, { v -> dev.relay.tv.data.MarkActions.setThumb(pid, mKey, v, false, mTmdb) }, { thumbOpen = false })
+    }
     val ext = info?.ext ?: m.ext
     val playScope = rememberCoroutineScope()
     val resumeAt = if (resumable && entry != null) entry.position else 0L
@@ -219,6 +229,18 @@ fun MovieDetailScreen(m: Movie) {
                         PillButton("Play on TV", { playOnTvOpen = true }, icon = RelayIcons.Tv, key = "md:tv")
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton(
+                        if (mWatched) "Mark unwatched" else "Mark watched",
+                        { dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext)) },
+                        icon = Icons.Filled.Check, key = "md:watched",
+                    )
+                    PillButton(
+                        if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb),
+                        { thumbOpen = true }, icon = RelayIcons.ThumbUp, key = "md:thumb",
+                    )
+                }
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
                 val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
                 if (failed) {
@@ -269,6 +291,8 @@ fun SeriesDetailScreen(s: Series) {
     var score by remember { mutableStateOf(app.ratings.saved("s:${s.id}")) }
     var season by remember { mutableStateOf<Int?>(null) }
     var detailsDone by remember { mutableStateOf(false) }
+    var thumbFor by remember { mutableStateOf<Pair<String, String>?>(null) } // item key to the title shown in the dialog
+    var episodeMenu by remember { mutableStateOf<Episode?>(null) }
     var trailerFallback by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(s.id, attempt) {
         failed = false
@@ -341,6 +365,38 @@ fun SeriesDetailScreen(s: Series) {
     // Phones that sync can send an episode to a TV of the household: the button for the next one, or hold a card.
     val playOnTv = playOnTvAvailable()
     var sendEpisode by remember { mutableStateOf<Pair<Episode, Long>?>(null) }
+    store.version.intValue
+    val sTmdb = (info?.tmdbId ?: s.tmdbId ?: tmdb?.id)?.toIntOrNull()
+    val sKey = dev.relay.tv.data.Marks.seriesKey(s.id)
+    val seasonNow = season ?: seasonKeys.firstOrNull()
+    val seasonEps = seasonNow?.let { seasons[it] }.orEmpty()
+    val allWatched = all.isNotEmpty() && all.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
+    val seasonWatched = seasonEps.isNotEmpty() && seasonEps.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
+    val sThumb = store.mark(pid, sKey)?.thumb ?: 0
+    thumbFor?.let { (k, label) ->
+        val ep = all.firstOrNull { dev.relay.tv.data.Marks.episodeKey(it.id) == k }
+        ThumbDialog(
+            label, store.mark(pid, k)?.thumb ?: 0,
+            { v -> dev.relay.tv.data.MarkActions.setThumb(pid, k, v, true, sTmdb, ep?.season, ep?.number) },
+            { thumbFor = null },
+        )
+    }
+    episodeMenu?.let { e ->
+        val ek = dev.relay.tv.data.Marks.episodeKey(e.id)
+        val eWatched = dev.relay.tv.data.MarkActions.isWatched(pid, ek)
+        val h = history.firstOrNull { it.key == ek }
+        EpisodeMenuDialog(
+            "S${e.season} E${e.number}  ${e.title}", eWatched, store.mark(pid, ek)?.thumb ?: 0,
+            onWatched = {
+                dev.relay.tv.data.MarkActions.setWatched(
+                    pid, ek, !eWatched, true, sTmdb, e.season, e.number, dev.relay.tv.data.MarkActions.episodeEntry(s, e),
+                )
+            },
+            onRate = { thumbFor = ek to "${s.name} S${e.season} E${e.number}" },
+            onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
+            onDismiss = { episodeMenu = null },
+        )
+    }
     val sentToTv = rememberPlayOnTvToast()
     sendEpisode?.let { (ep, at) ->
         PlayOnTvDialog(
@@ -416,6 +472,25 @@ fun SeriesDetailScreen(s: Series) {
                         PillButton("Play on TV", { sendEpisode = nextEp to nextResume }, icon = RelayIcons.Tv, key = "sd:tv")
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton(
+                        if (allWatched) "Mark series unwatched" else "Mark series watched",
+                        { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null) },
+                        icon = Icons.Filled.Check, key = "sd:watched",
+                    )
+                    if (seasonKeys.size > 1 && seasonNow != null) {
+                        PillButton(
+                            if (seasonWatched) "Mark season $seasonNow unwatched" else "Mark season $seasonNow watched",
+                            { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow) },
+                            icon = Icons.Filled.Check, key = "sd:watched:season",
+                        )
+                    }
+                    PillButton(
+                        if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
+                        { thumbFor = sKey to s.name }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
+                    )
+                }
                 if (failed) {
                     Spacer(Modifier.height(10.dp))
                     LoadFailed("Couldn't load episodes.", key = "sd:retry") { attempt++ }
@@ -456,13 +531,13 @@ fun SeriesDetailScreen(s: Series) {
                         title = "E${e.number}  ${e.title}",
                         image = e.image ?: s.cover,
                         onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
-                        onLongClick = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) (h?.position ?: 0L) else 0L) }) else null,
+                        onLongClick = { episodeMenu = e },
                         key = "ep:${e.id}",
                         parseTitle = false,
                         width = if (compact) 210.dp else 250.dp,
                         aspect = 16f / 9f,
                         subtitle = when {
-                            h?.finished == true -> "Watched"
+                            dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(e.id)) -> "Watched"
                             h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
                             e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
                             else -> null

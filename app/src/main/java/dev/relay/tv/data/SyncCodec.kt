@@ -38,13 +38,15 @@ data class SyncData(
     val screens: Map<String, Screen> = emptyMap(),
     /** Per profile: what was dismissed ("Not interested", Up next) and when; see [Dismissals]. */
     val dismissed: Map<String, Map<String, Long>> = emptyMap(),
+    /** Per profile: watched marks and thumbs, item key to [Mark] (see [Marks]). */
+    val marks: Map<String, Map<String, Mark>> = emptyMap(),
 )
 
 /**
  * Turns [SyncData] into the document's items and back. An item is named by what it is:
  * `profile:<id>`, `fav:<profile>:<kind>:<id>`, `hist:<profile>:<key>`, `set:<setting>`, `trk:<series>`,
  * `rem:<channel>:<start>`, `livesort:<category>`, `use:<profile>:<screen>`, `allow:<profile>`,
- * `screen:<screen>`, `dis:<profile>:<item>` (a dismissal, worth its time), and the single items `order:profiles`, `favorder:<profile>`, `pincats`, `chcustom`,
+ * `screen:<screen>`, `dis:<profile>:<item>` (a dismissal, worth its time), `mark:<profile>:<item>` (watched and thumb), and the single items `order:profiles`, `favorder:<profile>`, `pincats`, `chcustom`,
  * `parentpin` and `account`. Something that is empty is left out rather than written, so a screen that
  * has never set it cannot overwrite another screen's value; emptying it later is recorded as a removal.
  */
@@ -130,6 +132,10 @@ object SyncCodec {
             if (pid !in ids) continue
             for ((item, at) in m) out["dis:$pid:$item"] = JsonPrimitive(at)
         }
+        for ((pid, m) in d.marks) {
+            if (pid !in ids) continue
+            for ((item, mark) in m) out["mark:$pid:$item"] = enc(mark)
+        }
 
         for ((id, s) in d.screens) out["screen:$id"] = enc(s)
         return out
@@ -202,12 +208,19 @@ object SyncCodec {
             val at = (v as? JsonPrimitive)?.content?.toLongOrNull() ?: continue
             if (pid in ids && item.isNotEmpty()) dismissed.getOrPut(pid) { HashMap() }[item] = at
         }
+        val marks = HashMap<String, MutableMap<String, Mark>>()
+        for ((k, v) in live("mark:")) {
+            val pid = k.substringBefore(':')
+            val item = k.substringAfter(':', "")
+            val mark = dec<Mark>(v) ?: continue
+            if (pid in ids && item.isNotEmpty()) marks.getOrPut(pid) { HashMap() }[item] = mark
+        }
 
         return local.copy(
             profiles = profiles, favs = favs, history = history, settings = settings, tracks = tracks,
             reminders = reminders, liveSort = liveSort, pinnedCats = pincats, channels = channels,
             parentPin = parentPin, account = account, useOthers = others, allow = allow, screens = screens,
-            dismissed = dismissed,
+            dismissed = dismissed, marks = marks,
         )
     }
 

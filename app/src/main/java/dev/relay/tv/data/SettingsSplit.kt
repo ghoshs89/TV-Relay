@@ -17,7 +17,7 @@ object SettingsSplit {
         "tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "audioLang", "audioLangs", "subtitleLang", "autoNext", "hideAdult",
         "xmltvUrl", "epgOffsetMin", "posterScores", "langOrder", "langFeatured", "hiddenCats",
         "pinnedVod", "pinnedSeries", "mergeVariants", "preferredVersions", "fullGuideSearch",
-        "watchNext", "skipBackSec", "skipForwardSec", "askStillWatching", "setupDone",
+        "watchNext", "skipBackSec", "skipForwardSec", "askStillWatching", "setupDone", "mdbSyncProfile",
     )
 
     val PER_SCREEN: Set<String> = linkedSetOf(
