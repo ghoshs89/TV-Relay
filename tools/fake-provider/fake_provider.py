@@ -159,13 +159,13 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path.startswith("/addon-gallery/stream/"):
                 streams = [
                     {"name": "[TB+] Demo 4K DV", "title": "Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO\n\U0001f4be 58.2 GB",
-                     "url": host + "/cdn/film.ts", "behaviorHints": {"bingeGroup": "demo-4k"}},
+                     "url": host + "/cdn/film.ts?copy=1", "behaviorHints": {"bingeGroup": "demo-4k"}},
                     {"name": "[TB+] Demo 1080p", "title": "Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO\n\U0001f4be 4.8 GB",
-                     "url": host + "/cdn/film.ts"},
+                     "url": host + "/cdn/film.ts?copy=2"},
                     {"name": "\u23f3 [TB download] Demo 4K", "title": "Film.2024.2160p.WEB-DL.DV.HDR.HEVC.DDP5.1-DEMO\nUncached \u00b7 \U0001f4be 18.6 GB",
-                     "url": host + "/cdn/film.ts"},
+                     "url": host + "/cdn/film.ts?copy=3"},
                     {"name": "Demo 1080p", "title": "Film.2024.1080p.BluRay.x264.DTS-HD.MA.5.1-DEMO\n\U0001f4be 12.4 GB",
-                     "url": host + "/cdn/film.ts"},
+                     "url": host + "/cdn/film.ts?copy=4"},
                 ]
                 self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
             elif u.path.startswith("/cinemeta/catalog/"):
