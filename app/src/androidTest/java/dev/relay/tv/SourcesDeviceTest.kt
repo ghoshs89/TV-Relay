@@ -144,6 +144,8 @@ class SourcesDeviceTest {
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             instrumentation.waitForIdleSync()
             scenario.onActivity { a -> assertTrue("Back closes them", !a.optionsShownForTest) }
+            // The panel's window must really be gone, not just the player's flag for it.
+            compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Stats for nerds").fetchSemanticsNodes().isEmpty() }
 
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_INFO)
             Thread.sleep(1_500)

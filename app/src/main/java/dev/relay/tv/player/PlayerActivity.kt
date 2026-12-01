@@ -1622,7 +1622,9 @@ class PlayerActivity : ComponentActivity() {
 
     private fun closeOptions() {
         optionsOpen = false
-        optionsView.visibility = View.GONE
+        // Hidden only once the panel's window has been taken down: its dialog leaves with the next recomposition,
+        // and a view hidden in the same moment left the dialog on screen (the screenshots showed it).
+        handler.postDelayed({ if (!optionsOpen) optionsView.visibility = View.GONE }, 400)
         view.requestFocus()
     }
 

@@ -7,11 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,12 +124,13 @@ fun PlayerOptionsPanel(
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    TvDialog(onDismiss, width = 620.dp, scrollContent = false) {
+    // A plain, scrolling column: a stream has few tracks, and on a phone in landscape the buttons must stay reachable.
+    TvDialog(onDismiss, width = 620.dp) {
         Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
         else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(audio, key = { _, o -> "${o.group}:${o.track}" }) { i, o ->
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            audio.forEachIndexed { i, o ->
                 Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0) first else null) { f ->
                     Row(
                         Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -147,7 +145,6 @@ fun PlayerOptionsPanel(
                 }
             }
         }
-        Spacer(Modifier.width(1.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 if (statsOn) "Hide stats for nerds" else "Stats for nerds", onToggleStats, key = "opt:stats",

@@ -232,13 +232,8 @@ class DocumentationScreenshotsTest {
         scenario.onActivity { app.ui.tab = 2 }
         waitFor("Recently added")
         focusOn("Browse all categories")
-        // Down until a poster has focus, then open it.
-        repeat(4) {
-            if (dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") != true) {
-                device.pressDPadDown()
-                Thread.sleep(700)
-            }
-        }
+        // A poster: its "EN" language badge is part of the card, so that is a focusable card.
+        focusOn("EN", substring = false, settleMs = 1_500)
         step("poster focus: ${dev.relay.tv.ui.FocusProbe.lastKey}")
         assertTrue("A poster should have focus (focus: ${dev.relay.tv.ui.FocusProbe.lastKey})", dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") == true)
         device.pressDPadCenter()
