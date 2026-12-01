@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -253,25 +254,31 @@ class DocumentationScreenshotsTest {
                 it.boundsInRoot.left > 450f && it.boundsInRoot.top >= 600f
         }
         compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
-        // The film this poster opens gets an age certificate, so the film page shows its box (the demo films have none).
+        compose.onAllNodes(poster).onFirst().performClick()
+        step("poster clicked")
+        waitFor("Sources", substring = true)
+        // Give the film this page shows an age certificate (the demo films have none), then open it again so the page reads it.
         try {
             fun texts(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
                 (if (n.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text)) n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } else emptyList()) +
                     n.children.flatMap { texts(it) }
-            val seen = texts(compose.onAllNodes(poster).onFirst().fetchSemanticsNode())
-            val film = app.catalog.movies.firstOrNull { m -> dev.relay.tv.data.TitleParts.parse(m.name).title.let { t -> seen.any { it.equals(t, ignoreCase = true) } } }
+            val seen = texts(compose.onRoot().fetchSemanticsNode())
+            val titles = app.catalog.movies.associateBy { dev.relay.tv.data.TitleParts.parse(it.name).title.lowercase() }
+            val film = seen.firstNotNullOfOrNull { titles[it.lowercase()] }
             if (film != null) {
                 instrumentation.runOnMainSync {
                     app.catalog.learnTitleMeta("m:${film.id}", "en", cert = "PG-13", genres = listOf("Drama"), categoryName = app.catalog.vodCatName(film.categoryId))
                 }
-                step("certificate set for \"${film.name}\"")
+                step("certificate set for \"${film.name}\"; opening the page again")
+                device.pressBack()
+                Thread.sleep(1_500)
+                compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(poster).onFirst().performClick()
+                waitFor("Sources", substring = true)
             }
         } catch (e: Throwable) {
             android.util.Log.w("RelayTest", "certificate not set: $e")
         }
-        compose.onAllNodes(poster).onFirst().performClick()
-        step("poster clicked")
-        waitFor("Sources", substring = true)
         // The look-up asks the title catalogue, then the add-on (up to 20 s); the button says "Sources…" until done.
         try {
             compose.waitUntil(timeoutMillis = 40_000) { compose.onAllNodes(hasText("Sources (", substring = true)).fetchSemanticsNodes().isNotEmpty() }
@@ -327,7 +334,7 @@ class DocumentationScreenshotsTest {
             Thread.sleep(900)
             scenario.onActivity { app.ui.tab = 7 }
             waitFor("Ready to watch", substring = true)
-            focusOn(null)
+            focusOn("Ready to watch", settleMs = 1_500)
             capture(folder, "downloads", settleMs = 400)
         } catch (e: Throwable) {
             android.util.Log.w("RelayTest", "Downloads screenshot skipped: $e")
