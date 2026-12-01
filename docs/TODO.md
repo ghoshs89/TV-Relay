@@ -49,6 +49,8 @@ TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with y
 | Search line | With only TorBox signed in, open a film: the list says "Searched your IPTV and your TorBox downloads…", and the log line (detailed logging) reads `Sources m:…: IPTV 1 · My TorBox n · add-ons none …`. |
 | My TorBox | A film already in your TorBox account (torrent, Usenet or web download) shows as **My TorBox**; a Bengali or Hindi library title finds its English-named download. |
 | Add-on from the phone | **From my phone**: paste the address of a Stremio-style add-on you use with TorBox; the phone shows the add-on's name and host only. 4K copies then appear for films you don't own. |
+| IMDb from Cinemeta | With an add-on set, open a film whose page says "No confident match" in the log's Ratings line: its Sources log line ends `IMDb Cinemeta`, and add-on copies appear when Cinemeta has the exact title and year. |
+| Test sources | TorBox dialog → **Test sources**: lines for TorBox (plan, time), your downloads (searchable), and each add-on (name, host, types, time). |
 | Next copy | If a ready copy has dropped out of TorBox's cache, choosing it moves on to the next one with a short message, then to IPTV. |
 | A ready 4K copy | A film with a cached 4K copy: Play opens **Choose a source**, 4K at the top with ●, and it plays. **Sources** on the page shows the same list. |
 | IPTV is best | A title with no better copy: Play starts IPTV at once, as before. |

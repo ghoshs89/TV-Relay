@@ -24,6 +24,7 @@ import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.TorBoxClient
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * TorBox and add-ons in Settings: sign in to TorBox with a code (TorBox's device sign-in: scan or open the address,
@@ -39,6 +40,9 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
     var signingIn by remember { mutableStateOf(false) }
     var fromPhone by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<String?>(null) }
+    var probe by remember { mutableStateOf<List<String>?>(null) }
+    var probing by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(s.torboxKey) {
         plan = null
         if (s.torboxKey.isNotBlank()) {
@@ -86,9 +90,23 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
             } else s.addonUrls.joinToString(", ") { AddonClient.displayName("", it).removePrefix(" · ") },
             fontSize = Type.body, color = Palette.text,
         )
+        probe?.forEach { Text(it, fontSize = Type.small, color = Palette.dim) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(if (s.torboxKey.isBlank()) "Sign in to TorBox" else "Sign in again", { signingIn = true }, key = "tb:signin", focusRequester = first, primary = s.torboxKey.isBlank())
             PillButton("From my phone", { fromPhone = true }, key = "tb:phone")
+            if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
+                PillButton(if (probing) "Testing…" else "Test sources", {
+                    if (!probing) {
+                        probing = true
+                        scope.launch {
+                            val lines = app.sourcesLookup.probe(s.torboxKey, s.addonUrls)
+                            lines.forEach { AppLog.i("Sources", "Test: $it") }
+                            probe = lines
+                            probing = false
+                        }
+                    }
+                }, key = "tb:test")
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (s.torboxKey.isNotBlank()) {

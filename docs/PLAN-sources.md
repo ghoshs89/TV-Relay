@@ -34,6 +34,30 @@ A log from 1.0.198 on the TV showed 9 of 11 titles finding only the IPTV copy, e
 | `createtorrent` adds items to the dashboard | NuvioTV #2250 | Unchanged: Relay adds only when a copy is chosen, never ahead of time |
 | My TorBox matching | Our own review | Words in order at the start of a name or before its year or season; apostrophes; Bengali and Hindi vowel signs; TMDB titles; Usenet and web downloads |
 
+## Gemini's plan 5 review (1 Dec)
+
+Gemini's plan was written against 1.0.188; most of it was already in 1.0.200.
+
+| Taken | Why |
+|---|---|
+| Cinemeta IMDb fallback | Add-ons can't be asked without an IMDb number. Exact normalised title plus the same year; without a year, a single exact match only. Asked only when an add-on is set and TMDB has none. |
+| Test sources | Shows at once whether the key, the user's downloads and each add-on answer. |
+| Log names the words searched | "0 of yours searched" read as "nothing searched". |
+| Own downloads counted by having files | TorBox's docs: `download_state` isn't a completion signal; `files` is empty until finished. |
+| TMDB titles for older cached pages | Answers cached before 1.0.200 have no `titles`. |
+| Add-on answers kept 10 minutes | Reopening a page doesn't ask every add-on again. |
+
+| Not taken | Why |
+|---|---|
+| `fileIdx` as a file-pick fallback | TorBox lists files alphabetically, so `fileIdx` is what plays the wrong episode (NuvioMobile #1734). For an episode Relay says "not the right file" instead. |
+| SxxEyy before `videoSize` | An exact size is stronger: a pack can hold one episode in two qualities. |
+| Paging all of `/torrents/mylist` | TorBox's own search (`downloads/search`) covers all three download types server-side; paging full lists with files is heavy on a 2 GB TV (NuvioMobile #1216). |
+| "Cached"/"Uncached" text per row | The legend (● ◷ ▣) was the user's choice. |
+| Caching play links | Used once, right away; keeping them longer only keeps a secret in memory longer. |
+| Add-on toggles and ordering | Copies from all add-ons are ranked together; order changes nothing. |
+| Exponential back-off on 503 | One retry after 1.5 s; longer looks like a hang to someone holding a remote. |
+| Next episode by `bingeGroup` | Still to-do 23, as its own step after TV testing. |
+
 The reviewed plan follows as it was approved.
 
 ## The plan: TorBox and add-on sources for films and series

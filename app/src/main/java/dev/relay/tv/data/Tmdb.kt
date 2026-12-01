@@ -231,6 +231,31 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         }
     }
 
+    private val titleCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * TMDB's title and original title, for matching release names. Uses [Info.titles] when the lookup brought them;
+     * answers cached before 1.0.200 lack them, so those ask `/{type}/{id}` once (kept in memory).
+     */
+    suspend fun titles(key: String, tv: Boolean, info: Info?): List<String> {
+        info?.titles?.takeIf { it.isNotEmpty() }?.let { return it }
+        val id = validTmdbId(info?.id) ?: return emptyList()
+        if (key.isBlank()) return emptyList()
+        val type = if (tv) "tv" else "movie"
+        titleCache["$type:$id"]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val d = get("https://api.themoviedb.org/3/$type/$id".toHttpUrl(), key)
+                listOfNotNull(d.at("title").str() ?: d.at("name").str(), d.at("original_title").str() ?: d.at("original_name").str())
+                    .distinct().also { titleCache["$type:$id"] = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
     /**
      * Titles TMDB recommends for the title [tmdbId] (a film unless [tv]), at most 20, newest knowledge
      * first. Kept for 7 days. Empty without a key, on any failure, or when TMDB has none.

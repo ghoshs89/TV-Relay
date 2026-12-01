@@ -266,7 +266,7 @@ private fun searchedText(r: SourcesLookup.Report): String? {
         return if (r.minePart) "Searched your IPTV and your TorBox downloads. To find copies you don't have yet, add a Stremio-style add-on in Settings."
         else null
     }
-    if (!r.imdb) return "Add-ons need the title's IMDb number, which TMDB didn't give for this title."
+    if (!r.imdb) return "Add-ons need the title's IMDb number; neither TMDB nor Cinemeta had a sure match for this title."
     return null
 }
 

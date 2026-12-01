@@ -11,7 +11,12 @@ import java.util.concurrent.ConcurrentHashMap
  * TorBox key or an add-on, and only for titles the profile may open: the caller checks `Restrictions.allowsTitle`
  * first, so a kids profile makes no calls for titles it can't see.
  */
-class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonClient) {
+class SourcesLookup(
+    private val torbox: TorBoxClient,
+    private val addons: AddonClient,
+    /** Gives an IMDb number when TMDB has none, so add-ons can still be asked; null leaves it out. */
+    private val cinemeta: Cinemeta? = null,
+) {
 
     data class Query(
         val tv: Boolean,
@@ -38,27 +43,34 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         val mine: Int = 0,
         val mineSearched: Int = 0,
         val minePart: Boolean = false,
+        /** The words searched for in the user's TorBox (title words, not secret). */
+        val mineWords: String = "",
         val addons: Int = 0,
         val addonCopies: Int = 0,
         val hashes: Int = 0,
         val cached: Int = 0,
         val imdb: Boolean = false,
+        /** Where the IMDb number came from: "TMDB", "Cinemeta", or null when there is none. */
+        val imdbFrom: String? = null,
         val failures: List<String> = emptyList(),
         val ms: Long = 0,
     ) {
         fun logLine(id: String): String = buildString {
             append("Sources $id: IPTV 1")
             append(" · My TorBox $mine")
-            if (minePart) append(" ($mineSearched of yours searched)")
+            if (minePart) append(if (mineSearched == 0) " (no download named \"$mineWords\")" else " ($mineSearched named \"$mineWords\", none matched)".takeIf { mine == 0 } ?: "")
             append(" · add-ons ").append(if (addons == 0) "none" else "$addons gave $addonCopies")
             if (hashes > 0) append(" · TorBox ready $cached of $hashes")
-            append(" · IMDb ").append(if (imdb) "yes" else "no")
+            append(" · IMDb ").append(if (imdb) imdbFrom ?: "yes" else "no")
             if (failures.isNotEmpty()) append(" · failed: ").append(failures.joinToString(", "))
             append(" · $ms ms")
         }
     }
 
     private val addonNames = ConcurrentHashMap<String, String>()
+
+    /** Add-on answers per title for a few minutes, so leaving and reopening a page doesn't ask every add-on again. */
+    private val streamCache = ConcurrentHashMap<String, Pair<Long, List<Source>>>()
 
     /**
      * Every copy found, with the IPTV copy included. [onUpdate] gets the list as each part arrives (IPTV at once, then
@@ -74,19 +86,28 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         found += q.iptv
         onUpdate(found.toList())
         var mineSearched = 0
+        var mineWords = ""
         var addonCopies = 0
+        var imdbFrom = if (q.imdbId != null) "TMDB" else null
+        val imdb = q.imdbId ?: if (addonUrls.isEmpty() || cinemeta == null) null else
+            withTimeoutOrNull(6_000) { cinemeta.imdbId(q.tv, listOf(q.title) + q.altTitles, q.year) }?.also { imdbFrom = "Cinemeta" }
+        val qq = q.copy(imdbId = imdb)
         var hashCount = 0
         var cachedCount = 0
         coroutineScope {
             val mine = async {
                 if (key.isBlank()) emptyList()
-                else withTimeoutOrNull(8_000) { myTorBox(q, key, failures) { mineSearched = it } } ?: emptyList<Source>().also { failures += "My TorBox: timeout" }
+                else withTimeoutOrNull(8_000) { myTorBox(q, key, failures) { n, w -> mineSearched = n; mineWords = w } } ?: emptyList<Source>().also { failures += "My TorBox: timeout" }
             }
             val fromAddons = addonUrls.map { base ->
                 async {
-                    if (q.imdbId == null) return@async emptyList()
+                    val id = qq.imdbId ?: return@async emptyList()
                     val name = addonNames[base] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest?.name?.also { addonNames[base] = it } ?: "Add-on"
-                    withTimeoutOrNull(9_000) { addons.streams(base, name, q.tv, q.imdbId, q.season, q.episode) } ?: emptyList<Source>().also { failures += "$name: timeout" }
+                    val ck = "$base|${q.tv}|$id|${q.season}|${q.episode}"
+                    streamCache[ck]?.takeIf { System.currentTimeMillis() - it.first < STREAM_TTL_MS }?.let { return@async it.second }
+                    val got = withTimeoutOrNull(9_000) { addons.streams(base, name, q.tv, id, q.season, q.episode) }
+                    if (got == null) failures += "$name: timeout" else streamCache[ck] = System.currentTimeMillis() to got
+                    got.orEmpty()
                 }
             }
             mine.await().let { found += it; onUpdate(found.toList()) }
@@ -100,9 +121,9 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         }
         val list = dedupe(found)
         return list to Report(
-            mine = list.count { it.origin == Source.Origin.MY_TORBOX }, mineSearched = mineSearched, minePart = key.isNotBlank(),
+            mine = list.count { it.origin == Source.Origin.MY_TORBOX }, mineSearched = mineSearched, minePart = key.isNotBlank(), mineWords = mineWords,
             addons = addonUrls.size, addonCopies = addonCopies, hashes = hashCount, cached = cachedCount,
-            imdb = q.imdbId != null, failures = failures.toList(), ms = (System.nanoTime() - started) / 1_000_000,
+            imdb = imdb != null, imdbFrom = imdbFrom, failures = failures.toList(), ms = (System.nanoTime() - started) / 1_000_000,
         )
     }
 
@@ -130,7 +151,7 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
      * title's words in order and the year (or season and episode). Tries TMDB's other titles only when the library's
      * name finds nothing.
      */
-    private suspend fun myTorBox(q: Query, key: String, failures: MutableList<String>, searched: (Int) -> Unit): List<Source> {
+    private suspend fun myTorBox(q: Query, key: String, failures: MutableList<String>, searched: (Int, String) -> Unit): List<Source> {
         val titles = (listOf(q.title) + q.altTitles).map { TitleWords.of(it) }.filter { it.isNotEmpty() }.distinct().take(3)
         var total = 0
         for (words in titles) {
@@ -142,8 +163,10 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
                 }
             }
             total += items.size
-            searched(total)
-            val hits = items.filter { it.cached }.mapNotNull { d ->
+            searched(total, words.joinToString(" "))
+            // Finished downloads are the ones with files (TorBox leaves `files` empty until then); `download_state`
+            // isn't a reliable sign of completion, TorBox's docs say.
+            val hits = items.mapNotNull { d ->
                 val file = TorBoxClient.pickFile(d.files, null, q.season, q.episode) ?: return@mapNotNull null
                 val text = "${d.name} ${file.name}"
                 if (!TitleWords.matches(text, words, if (q.tv) null else q.year)) return@mapNotNull null
@@ -217,6 +240,40 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
     }
 
     /**
+     * "Test sources" in Settings: checks the TorBox key and plan, that searching the user's TorBox answers, and each
+     * add-on's manifest, with the time each took. Needs no title and adds nothing to TorBox. Lines hold names, hosts
+     * and TorBox's codes, never a key or an address.
+     */
+    suspend fun probe(key: String, addonUrls: List<String>): List<String> {
+        val out = ArrayList<String>()
+        fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
+        if (key.isBlank()) out += "TorBox: not signed in"
+        else {
+            var t0 = System.nanoTime()
+            when (val r = torbox.account(key)) {
+                is TorBoxClient.Result.Ok -> out += "TorBox: signed in, ${r.value.planName} plan (${ms(t0)} ms)"
+                is TorBoxClient.Result.Err -> out += "TorBox: ${messageFor(r.failure)} (${codeOf(r.failure)})"
+            }
+            t0 = System.nanoTime()
+            when (val r = torbox.searchMine(key, "1080p")) {
+                is TorBoxClient.Result.Ok -> out += "Your TorBox downloads: searchable, ${r.value.size} named 1080p (${ms(t0)} ms)"
+                is TorBoxClient.Result.Err -> out += "Your TorBox downloads: ${codeOf(r.failure)}"
+            }
+        }
+        if (addonUrls.isEmpty()) out += "Add-ons: none. Only your TorBox downloads are searched."
+        for (base in addonUrls) {
+            val host = runCatching { java.net.URI(base).host }.getOrNull() ?: "add-on"
+            val t0 = System.nanoTime()
+            out += when (val m = addons.manifest(base)) {
+                is AddonClient.ManifestCheck.Ok -> "${m.manifest.name} · $host: OK, ${m.manifest.types.joinToString("/").ifEmpty { "any" }} (${ms(t0)} ms)"
+                is AddonClient.ManifestCheck.Rejected -> "Add-on · $host: ${m.reason}"
+            }
+        }
+        if (cinemeta != null && addonUrls.isNotEmpty()) out += "IMDb numbers: from TMDB, else Cinemeta (exact title and year only)"
+        return out
+    }
+
+    /**
      * The chosen copy, or when it can't be resolved (gone from TorBox's cache, a limit, the right file missing), the
      * next ready copies after it that are no better than it, up to [maxTries] in all; null when none resolved, so the
      * caller plays IPTV. [onSkip] gets each failure's message as the next copy is tried.
@@ -242,6 +299,8 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
     }
 
     companion object {
+        const val STREAM_TTL_MS = 10 * 60_000L
+
         /** TorBox's error code, or the kind of failure, for the log. */
         fun codeOf(f: TorBoxClient.Failure): String = when (f) {
             TorBoxClient.Failure.BadKey -> "BAD_TOKEN"
