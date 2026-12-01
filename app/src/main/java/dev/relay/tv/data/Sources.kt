@@ -91,6 +91,9 @@ enum class VideoCodec { HEVC, AV1, H264, OTHER }
 
 enum class AudioCodec { TRUEHD, DTS_HD, DTS, EAC3, AC3, AAC, OPUS, OTHER }
 
+/** What a release was made from, as its name says. */
+enum class Medium { REMUX, BLURAY, WEB_DL, WEB_RIP, HDTV, DVD_RIP, DVD_SCR, CAM }
+
 /** What a release name and an add-on's hints say about a copy. Unknown parts are null. */
 data class MediaTraits(
     /** Vertical resolution: 2160, 1440, 1080, 720, 576, 480. */
@@ -108,6 +111,14 @@ data class MediaTraits(
     val remux: Boolean = false,
     /** Audio languages the release name gives ("ENG", "HIN", "MULTI"), for display only. */
     val languages: List<String> = emptyList(),
+    /** DTS:X, and DTS-HD Master Audio, when the name says so (both also count as [AudioCodec.DTS_HD]). */
+    val dtsX: Boolean = false,
+    val dtsMa: Boolean = false,
+    val imax: Boolean = false,
+    val imaxEnhanced: Boolean = false,
+    /** The name says plain "HDR", not "HDR10". */
+    val hdrPlain: Boolean = false,
+    val medium: Medium? = null,
 )
 
 /** Reads quality from release names such as "Movie.2019.2160p.UHD.BluRay.REMUX.DV.HDR10.TrueHD.7.1.Atmos-GRP". */
@@ -138,6 +149,19 @@ object SourceParser {
     private val ATMOS = Regex("(?i)\\batmos\\b")
     private val CH = Regex("(?<![0-9])([257])[ ._]([01])(?![0-9])")
     private val REMUX = Regex("(?i)\\bremux\\b")
+    private val DTSX = Regex("(?i)\\bdts[ ._:-]?x\\b")
+    private val DTSMA = Regex("(?i)\\bdts[ ._-]?(hd[ ._-]?)?ma\\b")
+    private val IMAX = Regex("(?i)\\bimax\\b")
+    private val IMAX_E = Regex("(?i)\\bimax[ ._-]?enhanced\\b")
+    private val HDR10_ANY = Regex("(?i)hdr10")
+    private val BLURAY = Regex("(?i)\\b(blu[ ._-]?ray|bd[ ._-]?rip|br[ ._-]?rip|bdmux)\\b")
+    private val WEBDL = Regex("(?i)\\bweb[ ._-]?dl\\b|\\bweb\\b")
+    private val WEBRIP = Regex("(?i)\\bweb[ ._-]?rip\\b")
+    private val HDTV = Regex("(?i)\\bhdtv\\b")
+    private val DVDRIP = Regex("(?i)\\bdvd[ ._-]?rip\\b")
+    private val DVDSCR = Regex("(?i)\\bdvd[ ._-]?scr(eener)?\\b")
+    /** "CAM" only in capitals: "Cam" is also a film title. */
+    private val CAM = Regex("\\bCAM\\b|(?i:\\b(hd[ ._-]?cam|cam[ ._-]?rip|telesync|hd[ ._-]?ts)\\b)")
     /**
      * Language tags in release names, two- and three-letter forms and the usual spellings ("iTALiAN", "TRUEFRENCH").
      * Three-letter codes matter: a parser that only knew two-letter ones dropped "ITA" and "ENG" (NuvioTV #4230).
@@ -188,6 +212,20 @@ object SourceParser {
             atmos = ATMOS.containsMatchIn(t), channels = channels,
             sizeBytes = sizeHint?.takeIf { it > 0 } ?: sizeIn(t), remux = REMUX.containsMatchIn(t),
             languages = languagesIn(t),
+            dtsX = DTSX.containsMatchIn(t), dtsMa = DTSMA.containsMatchIn(t),
+            imax = IMAX.containsMatchIn(t), imaxEnhanced = IMAX_E.containsMatchIn(t),
+            hdrPlain = hdr == Hdr.HDR10 && !HDR10_ANY.containsMatchIn(t),
+            medium = when {
+                REMUX.containsMatchIn(t) -> Medium.REMUX
+                CAM.containsMatchIn(t) -> Medium.CAM
+                DVDSCR.containsMatchIn(t) -> Medium.DVD_SCR
+                DVDRIP.containsMatchIn(t) -> Medium.DVD_RIP
+                WEBRIP.containsMatchIn(t) -> Medium.WEB_RIP
+                BLURAY.containsMatchIn(t) -> Medium.BLURAY
+                WEBDL.containsMatchIn(t) -> Medium.WEB_DL
+                HDTV.containsMatchIn(t) -> Medium.HDTV
+                else -> null
+            },
         )
     }
 

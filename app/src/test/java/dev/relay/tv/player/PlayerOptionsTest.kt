@@ -43,4 +43,15 @@ class PlayerOptionsTest {
         assertTrue(text, text.contains("AIOStreams · 4K  (cdn.example)"))
         assertEquals(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_AUDIO)
     }
+
+    @Test
+    fun streamBadgesComeFromTheRealFormats() {
+        val video = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(3840).setHeight(1600)
+            .setColorInfo(androidx.media3.common.ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_ST2084).build()).build()
+        val atmos = audio(MimeTypes.AUDIO_E_AC3_JOC, 6, "eng")
+        assertEquals(listOf("4k", "hdr10", "atmos", "51"), StreamBadges.of(video, atmos))
+        val dv = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setWidth(1920).setHeight(800).build()
+        assertEquals(listOf("1080p", "dv", "truehd", "71"), StreamBadges.of(dv, audio(MimeTypes.AUDIO_TRUEHD, 8, "eng")))
+        assertEquals(emptyList<String>(), StreamBadges.of(null, null))
+    }
 }

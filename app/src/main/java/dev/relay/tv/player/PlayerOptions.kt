@@ -72,6 +72,50 @@ object AudioTracks {
     }
 }
 
+/** Quality badge names (files in assets/badges/) for what is really playing, read from the stream's own formats. */
+object StreamBadges {
+    @OptIn(UnstableApi::class)
+    fun of(video: Format?, audio: Format?): List<String> = buildList {
+        if (video != null && video.width > 0) {
+            val w = video.width
+            add(
+                when {
+                    w >= 3400 -> "4k"
+                    w >= 2400 -> "1440p"
+                    w >= 1700 -> "1080p"
+                    w >= 1100 -> "720p"
+                    else -> "480p"
+                },
+            )
+            when {
+                video.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION -> add("dv")
+                video.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> add("hdr10")
+                video.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG -> add("hlg")
+            }
+        }
+        if (audio != null) {
+            when (audio.sampleMimeType) {
+                androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC -> add("atmos")
+                androidx.media3.common.MimeTypes.AUDIO_E_AC3 -> add("ddp")
+                androidx.media3.common.MimeTypes.AUDIO_AC3 -> add("dd")
+                androidx.media3.common.MimeTypes.AUDIO_TRUEHD -> add("truehd")
+                androidx.media3.common.MimeTypes.AUDIO_DTS_X -> add("dtsx")
+                androidx.media3.common.MimeTypes.AUDIO_DTS_HD -> add("dtshd")
+                androidx.media3.common.MimeTypes.AUDIO_DTS -> add("dts")
+                androidx.media3.common.MimeTypes.AUDIO_AAC -> add("aac")
+                androidx.media3.common.MimeTypes.AUDIO_OPUS -> add("opus")
+                androidx.media3.common.MimeTypes.AUDIO_AC4 -> add("ac4")
+            }
+            when (audio.channelCount) {
+                8 -> add("71")
+                6 -> add("51")
+                2 -> add("20")
+                1 -> add("10")
+            }
+        }
+    }
+}
+
 /** What the live "Stats for nerds" overlay shows, from one moment of playback. Pure, for tests. */
 object StatsLines {
     data class Snapshot(

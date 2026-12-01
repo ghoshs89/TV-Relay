@@ -37,10 +37,12 @@ import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -154,6 +156,8 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var optionsView: ComposeView
     private lateinit var optionsButton: TextView
     private lateinit var statsView: TextView
+    private lateinit var statsBadges: ComposeView
+    private var statsBadgeNames by androidx.compose.runtime.mutableStateOf(emptyList<String>())
     private var optionsOpen by mutableStateOf(false)
     private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
     private var statsOn by mutableStateOf(statsOnThisSession)
@@ -622,6 +626,17 @@ class PlayerActivity : ComponentActivity() {
             setBackgroundColor(0xCC000000.toInt())
             visibility = View.GONE
         }
+        statsBadges = ComposeView(this).apply {
+            setContent {
+                RelayTheme {
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+                        modifier = androidx.compose.ui.Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    ) { statsBadgeNames.forEach { dev.relay.tv.ui.QualityBadge(it, 16.dp) } }
+                }
+            }
+            visibility = View.GONE
+        }
         // The poster while loading sits in the player's overlay frame: above the video, below the controls.
         view.overlayFrameLayout?.addView(
             ComposeView(this).apply {
@@ -764,8 +779,13 @@ class PlayerActivity : ComponentActivity() {
             },
         )
         failure.addTo(root)
+        val statsBox = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(statsBadges, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(statsView, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         root.addView(
-            statsView,
+            statsBox,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1648,6 +1668,7 @@ class PlayerActivity : ComponentActivity() {
             handler.post(statsTick)
         } else {
             statsView.visibility = View.GONE
+            statsBadges.visibility = View.GONE
         }
     }
 
@@ -1674,6 +1695,8 @@ class PlayerActivity : ComponentActivity() {
         )
         statsView.text = StatsLines.build(snap).joinToString("\n")
         statsView.visibility = View.VISIBLE
+        statsBadgeNames = StreamBadges.of(player.videoFormat, player.audioFormat)
+        statsBadges.visibility = if (statsBadgeNames.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /** For device tests: what the options panel, the stats overlay and the loading poster are doing. */

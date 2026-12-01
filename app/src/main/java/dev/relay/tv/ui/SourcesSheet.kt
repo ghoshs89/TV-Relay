@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -33,8 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
-import dev.relay.tv.data.AudioCodec
 import dev.relay.tv.data.DeviceCaps
+import dev.relay.tv.data.QualityBadges
 import dev.relay.tv.data.Source
 import dev.relay.tv.data.SourceFacts
 import dev.relay.tv.data.SourceParser
@@ -260,6 +261,7 @@ private fun SourceDetails(s: Source, caps: DeviceCaps?, runtimeSec: Int?, onDism
             Spacer(Modifier.width(12.dp))
             StateChip(s.readiness)
         }
+        QualityBadgeRow(s.traits, height = 20.dp)
         for ((k, v) in SourceFacts.lines(s, caps, runtimeSec)) {
             Row {
                 Text(k, color = Palette.dim, fontSize = Type.small, modifier = Modifier.width(150.dp))
@@ -296,7 +298,6 @@ private fun StateChip(r: Source.Readiness, modifier: Modifier = Modifier) {
 private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequester: FocusRequester?, onInfo: () -> Unit, onClick: () -> Unit) {
     val t = s.traits
     val details = listOfNotNull(
-        audioText(t.audio, t.atmos, t.channels),
         t.languages.takeIf { it.isNotEmpty() }?.joinToString(" "),
         t.sizeBytes?.let { sizeText(it) },
         s.originName,
@@ -311,7 +312,12 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
             ) {
                 StateChip(s.readiness, Modifier.width(118.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(110.dp))
+                if (QualityBadges.of(t).isEmpty()) {
+                    Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(260.dp))
+                } else {
+                    Box(Modifier.width(260.dp).alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 16.dp) }
+                }
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -326,26 +332,6 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
             ) { Text("i", color = if (f) Color.Black else Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold) }
         }
     }
-}
-
-private fun audioText(a: AudioCodec?, atmos: Boolean, ch: Int?): String? {
-    val name = when (a) {
-        AudioCodec.TRUEHD -> "TrueHD"
-        AudioCodec.DTS_HD -> "DTS-HD"
-        AudioCodec.DTS -> "DTS"
-        AudioCodec.EAC3 -> "Dolby Digital+"
-        AudioCodec.AC3 -> "Dolby Digital"
-        AudioCodec.AAC -> "AAC"
-        AudioCodec.OPUS -> "Opus"
-        AudioCodec.OTHER, null -> return if (atmos) "Atmos" else null
-    }
-    val chs = when (ch) {
-        6 -> " 5.1"
-        8 -> " 7.1"
-        2 -> " 2.0"
-        else -> ""
-    }
-    return name + chs + if (atmos) " Atmos" else ""
 }
 
 /**
