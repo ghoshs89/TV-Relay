@@ -247,8 +247,12 @@ class DocumentationScreenshotsTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             android.util.Log.w("RelayTest", "the Sources button never showed a count")
         }
-        val label = compose.onAllNodes(hasText("Sources", substring = true)).onFirst().fetchSemanticsNode()
-            .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") ?: "?"
+        val label = try {
+            compose.onAllNodes(hasText("Sources", substring = true)).onFirst().fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("")
+        } catch (e: Throwable) {
+            "?"
+        }
         step("film page shown; Sources button says \"$label\"")
         Thread.sleep(800)
         capture(folder, "movie-detail")
