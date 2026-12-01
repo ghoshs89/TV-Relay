@@ -83,6 +83,21 @@ class DocumentationScreenshotsTest {
         }
         runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
         instrumentation.runOnMainSync {
+            // Made-up scores for the made-up demo films, saved as if MDBList had answered, so the ratings row shows
+            // without a key and without any request. The "key" is a placeholder that is never sent anywhere.
+            val saved = System.currentTimeMillis()
+            app.store.settings = app.store.settings.copy(ratingsKey = "demo-placeholder")
+            for (movie in app.catalog.movies.take(60)) {
+                app.ratings.cache.put(
+                    "m:${movie.id}",
+                    dev.relay.tv.data.Score(
+                        critics = 96, audience = 90, fetched = saved, year = 2019, imdb = 7.4,
+                        others = mapOf("tmdb" to 75, "trakt" to 75, "letterboxd" to 74, "metacritic" to 79),
+                    ),
+                )
+            }
+        }
+        instrumentation.runOnMainSync {
             val now = System.currentTimeMillis()
             for ((index, movie) in app.catalog.movies.take(3).withIndex()) {
                 app.store.record(
@@ -265,6 +280,36 @@ class DocumentationScreenshotsTest {
         capture(folder, "source-details", settleMs = 600)
         step("details shown")
         repeat(3) { device.pressBack(); Thread.sleep(500) } // details, the list, the film page
+        captureThumbsAndDownloads(scenario, folder)
+    }
+
+    /** The Rate choices on the film page, then a real download from the demo provider and the Downloads screen. */
+    private fun captureThumbsAndDownloads(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
+        try {
+            compose.onAllNodes(hasText("Rate")).onFirst().performClick()
+            waitFor("How was it?")
+            capture(folder, "thumbs", settleMs = 600)
+            step("thumbs shown")
+            device.pressBack()
+            Thread.sleep(600)
+        } catch (e: Throwable) {
+            android.util.Log.w("RelayTest", "Thumbs screenshot skipped: $e")
+        }
+        try {
+            compose.onAllNodes(hasText("Download")).onFirst().performClick()
+            step("download started")
+            compose.waitUntil(timeoutMillis = 60_000) { dev.relay.tv.data.DownloadCenter.list().any { it.done } }
+            step("download finished")
+            device.pressBack() // the film page
+            Thread.sleep(600)
+            scenario.onActivity { app.ui.tab = 7 }
+            waitFor("Ready to watch", substring = true)
+            focusOn(null)
+            capture(folder, "downloads", settleMs = 400)
+        } catch (e: Throwable) {
+            android.util.Log.w("RelayTest", "Downloads screenshot skipped: $e")
+            repeat(2) { device.pressBack(); Thread.sleep(400) }
+        }
     }
 
     /** The player's Audio · Info panel (two audio tracks), then Stats for nerds over the paused picture. */

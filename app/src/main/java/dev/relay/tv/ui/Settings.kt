@@ -826,6 +826,12 @@ fun SettingsTab() {
                 SettingsPage.ABOUT -> {
                     item { Info("Version", "Relay ${BuildConfig.VERSION_NAME}") }
                     item {
+                        Info(
+                            "Logos and badges",
+                            "Rating logos and quality badges are trademarks of their owners; Relay isn't affiliated with them. Credits are in docs/THIRD-PARTY-ASSETS.md in Relay's repository.",
+                        )
+                    }
+                    item {
                         Setting("Check for app updates", updateStatusText(), false) {
                             Updater.dialogOpen = true
                             if (Updater.pending == null && !Updater.busy) {
