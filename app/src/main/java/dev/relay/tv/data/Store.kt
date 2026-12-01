@@ -101,6 +101,8 @@ class Store(ctx: Context) {
         get() = read<List<Profile>>("profiles", emptyList())
         set(v) = write("profiles", v)
 
+    var onSourcesConfigChanged: (() -> Unit)? = null
+
     var settings: Settings
         get() = read("settings", Settings())
         set(v) {
@@ -111,6 +113,7 @@ class Store(ctx: Context) {
             val shared = updated !== stamps
             if (shared) write("settings_at", updated, sync = false)
             write("settings", v, sync = shared)
+            if (old.torboxKey != v.torboxKey || old.addonUrls != v.addonUrls) onSourcesConfigChanged?.invoke()
         }
 
     /** A random name for this screen in the sync file; made once and kept. */
@@ -547,6 +550,9 @@ class Store(ctx: Context) {
         val settingsChanged = if (mergedSettings != cur.settings) {
             // Not through the setter: a change that came from another screen is not a change made here.
             write("settings", mergedSettings)
+            if (cur.settings.torboxKey != mergedSettings.torboxKey || cur.settings.addonUrls != mergedSettings.addonUrls) {
+                onSourcesConfigChanged?.invoke()
+            }
             changes++
             true
         } else false

@@ -201,14 +201,14 @@ object StreamInfo {
         return listOf(v.joinToString("  ·  "), a.joinToString("  ·  ")).filter { it.isNotBlank() }.joinToString("\n")
     }
 
-    private fun hdr(f: Format): String = when {
+    internal fun hdr(f: Format): String = when {
         f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
         f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
         f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
         else -> "SDR"
     }
 
-    private fun codec(mime: String?): String? = when (mime) {
+    internal fun codec(mime: String?): String? = when (mime) {
         MimeTypes.VIDEO_H264 -> "H.264"
         MimeTypes.VIDEO_H265 -> "HEVC"
         MimeTypes.VIDEO_AV1 -> "AV1"
@@ -219,7 +219,7 @@ object StreamInfo {
         else -> mime.substringAfter('/').uppercase()
     }
 
-    private fun audioCodec(mime: String?): String? = when (mime) {
+    internal fun audioCodec(mime: String?): String? = when (mime) {
         MimeTypes.AUDIO_AC3 -> "Dolby Digital"
         MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
         MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"

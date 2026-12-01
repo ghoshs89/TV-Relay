@@ -21,6 +21,8 @@ data class Source(
     val label: String,
     /** Stremio `behaviorHints.bingeGroup`: the same release group for the next episode. */
     val bingeGroup: String? = null,
+    /** Why it has its [readiness] ("TorBox confirmed cached", "add-on marked ⚡", "add-on didn't say"), for the details panel. */
+    val why: String? = null,
 ) {
     enum class Origin { IPTV, MY_TORBOX, TORBOX, ADDON }
 
@@ -34,6 +36,12 @@ data class Source(
 
         /** A copy from the IPTV provider. */
         IPTV,
+
+        /**
+         * An add-on link that doesn't say whether TorBox has it (or TorBox couldn't be asked). It plays directly and
+         * falls back like any copy; it just isn't promised to start at once.
+         */
+        UNVERIFIED,
     }
 
     sealed interface Kind {
@@ -41,7 +49,12 @@ data class Source(
         data class Iptv(val streamId: String) : Kind
 
         /** An address to play as it is (add-ons that resolve debrid links themselves). Headers from `proxyHeaders`. */
-        data class DirectUrl(val url: String, val headers: Map<String, String> = emptyMap()) : Kind
+        data class DirectUrl(
+            val url: String,
+            val headers: Map<String, String> = emptyMap(),
+            /** The torrent behind the link when the add-on gives it (field or link path), so TorBox can be asked directly. */
+            val infoHash: String? = null,
+        ) : Kind
 
         /** A torrent TorBox may have cached; resolved to a link only when played. */
         data class TorBoxHash(
@@ -247,6 +260,21 @@ object SourceRank {
         return true
     }
 
+    /** Why this TV may not show the copy as it is, or null when it should. Same rules as [playable]. */
+    fun whyNotPlayable(t: MediaTraits, caps: DeviceCaps): String? {
+        if (t.video == VideoCodec.HEVC && !caps.hevc && !caps.dolbyVision) return "No HEVC decoder"
+        if (t.video == VideoCodec.AV1 && !caps.av1) return "No AV1 decoder"
+        if (t.hdr == Hdr.DOLBY_VISION && !caps.dolbyVision) {
+            if (t.dvProfile == 5) return "Dolby Vision profile 5 needs a Dolby Vision TV"
+            if (!caps.hevc) return "No HEVC decoder for the Dolby Vision base layer"
+        }
+        val a = t.audio
+        if (a != null && a in setOf(AudioCodec.TRUEHD, AudioCodec.DTS_HD, AudioCodec.DTS, AudioCodec.EAC3, AudioCodec.AC3) &&
+            a !in caps.passthrough && a !in caps.softwareAudio
+        ) return "Can't decode its audio"
+        return null
+    }
+
     /**
      * True when the copy's average bitrate would not keep up with the measured connection. Needs a measured speed,
      * a size and a running time; otherwise nothing is held against the copy (the first film of the night isn't
@@ -282,14 +310,15 @@ object SourceRank {
     }
 
     private fun readinessScore(r: Source.Readiness) = when (r) {
-        Source.Readiness.READY -> 2
-        Source.Readiness.IPTV -> 1
+        Source.Readiness.READY -> 3
+        Source.Readiness.IPTV -> 2
+        Source.Readiness.UNVERIFIED -> 1
         Source.Readiness.NEEDS_FETCH -> 0
     }
 
     /**
      * Best first: playable on this TV, then fits the connection, then resolution, then HDR, then ready over IPTV over
-     * needs-fetching at equal quality, then audio, then the smaller file.
+     * unverified over needs-fetching at equal quality, then audio, then the smaller file.
      */
     fun rank(sources: List<Source>, caps: DeviceCaps, runtimeSec: Int? = null): List<Source> =
         sources.sortedWith(
@@ -311,5 +340,85 @@ object SourceRank {
     sealed interface PlayDecision {
         data class PlayIptv(val source: Source) : PlayDecision
         data object ChooseSource : PlayDecision
+    }
+}
+
+/** The lines of a copy's details panel ("Stats for nerds" before playing), as label and value. Pure, for tests. */
+object SourceFacts {
+    fun lines(s: Source, caps: DeviceCaps?, runtimeSec: Int?): List<Pair<String, String>> {
+        val t = s.traits
+        val out = ArrayList<Pair<String, String>>()
+        out += "Release" to s.label.ifBlank { "-" }
+        out += "From" to when (s.origin) {
+            Source.Origin.IPTV -> "Your IPTV provider"
+            Source.Origin.MY_TORBOX -> "Your TorBox downloads"
+            Source.Origin.TORBOX -> "TorBox (found by ${s.originName.takeIf { it != "TorBox" } ?: "an add-on"})"
+            Source.Origin.ADDON -> "Add-on: ${s.originName}"
+        }
+        out += "State" to (s.why ?: when (s.readiness) {
+            Source.Readiness.IPTV -> "Plays from your provider"
+            Source.Readiness.READY -> "Plays at once"
+            Source.Readiness.NEEDS_FETCH -> "TorBox downloads it first"
+            Source.Readiness.UNVERIFIED -> "Not known whether it is cached"
+        })
+        when (val k = s.kind) {
+            is Source.Kind.TorBoxHash -> out += "Torrent" to k.infoHash.take(12) + "…"
+            is Source.Kind.DirectUrl -> {
+                k.infoHash?.let { out += "Torrent" to it.take(12) + "…" }
+                k.url.substringAfter("://").substringBefore('/').substringBefore(':').takeIf { it.isNotBlank() }?.let { out += "Host" to it }
+            }
+            else -> Unit
+        }
+        val video = listOfNotNull(
+            t.height?.let { if (it == 2160) "2160p (4K)" else "${it}p" },
+            when (t.hdr) {
+                Hdr.DOLBY_VISION -> "Dolby Vision" + (t.dvProfile?.let { " profile $it" } ?: "")
+                Hdr.HDR10_PLUS -> "HDR10+"
+                Hdr.HDR10 -> "HDR10"
+                Hdr.HLG -> "HLG"
+                Hdr.SDR -> null
+            },
+            when (t.video) {
+                VideoCodec.HEVC -> "HEVC"
+                VideoCodec.AV1 -> "AV1"
+                VideoCodec.H264 -> "H.264"
+                VideoCodec.OTHER, null -> null
+            },
+            if (t.remux) "Remux" else null,
+        )
+        out += "Video" to video.joinToString(" · ").ifEmpty { "Not stated" }
+        val audio = listOfNotNull(
+            when (t.audio) {
+                AudioCodec.TRUEHD -> "TrueHD"
+                AudioCodec.DTS_HD -> "DTS-HD"
+                AudioCodec.DTS -> "DTS"
+                AudioCodec.EAC3 -> "Dolby Digital+"
+                AudioCodec.AC3 -> "Dolby Digital"
+                AudioCodec.AAC -> "AAC"
+                AudioCodec.OPUS -> "Opus"
+                AudioCodec.OTHER, null -> null
+            },
+            when (t.channels) {
+                2 -> "2.0"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> null
+            },
+            if (t.atmos) "Atmos" else null,
+        )
+        out += "Audio" to audio.joinToString(" · ").ifEmpty { "Not stated" }
+        if (t.languages.isNotEmpty()) out += "Languages" to t.languages.joinToString(", ")
+        t.sizeBytes?.let { b ->
+            out += "Size" to (if (b >= 1_000_000_000L) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB")
+            runtimeSec?.takeIf { it > 60 }?.let { secs -> out += "Average bitrate" to "%.1f Mbps".format(b * 8.0 / secs / 1e6) }
+        }
+        if (caps != null) {
+            caps.bandwidthBps?.let { bw ->
+                out += "Your connection" to "%.0f Mbps measured".format(bw / 1e6) +
+                    if (SourceRank.tooBigFor(t, caps, runtimeSec)) " · this copy may not keep up" else ""
+            }
+            out += "On this TV" to (SourceRank.whyNotPlayable(t, caps) ?: "Should play")
+        }
+        return out
     }
 }

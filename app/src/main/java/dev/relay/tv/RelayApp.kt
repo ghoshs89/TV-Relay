@@ -41,7 +41,8 @@ class RelayApp : Application(), ImageLoaderFactory {
     val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
     val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
     val stremioImport: dev.relay.tv.data.StremioImport by lazy { dev.relay.tv.data.StremioImport(http) }
-    val sourcesLookup: dev.relay.tv.data.SourcesLookup by lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http)) }
+    private val sourcesLookupDelegate = lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http)) }
+    val sourcesLookup: dev.relay.tv.data.SourcesLookup by sourcesLookupDelegate
     lateinit var ratings: Ratings
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
     lateinit var sync: dev.relay.tv.sync.SyncRunner
@@ -80,6 +81,9 @@ class RelayApp : Application(), ImageLoaderFactory {
             .retryOnConnectionFailure(true)
             .build()
         store = Store(this)
+        store.onSourcesConfigChanged = {
+            if (sourcesLookupDelegate.isInitialized()) sourcesLookup.clearCache()
+        }
         registerActivityLifecycleCallbacks(dev.relay.tv.data.FlushOnStop(store))
         store.addWatchNextRows()
         store.settleKidsSetup()
@@ -275,6 +279,7 @@ class RelayApp : Application(), ImageLoaderFactory {
             level = level,
             clearCheap = {
                 if (::catalog.isInitialized) catalog.clearGuideCache()
+                if (sourcesLookupDelegate.isInitialized()) sourcesLookup.clearCache()
                 ui.homeLibraryRows.clear()
             },
             clearHeavy = {

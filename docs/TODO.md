@@ -49,6 +49,11 @@ TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with y
 | Search line | With only TorBox signed in, open a film: the list says "Searched your IPTV and your TorBox downloads…", and the log line (detailed logging) reads `Sources m:…: IPTV 1 · My TorBox n · add-ons none …`. |
 | My TorBox | A film already in your TorBox account (torrent, Usenet or web download) shows as **My TorBox**; a Bengali or Hindi library title finds its English-named download. |
 | Add-on from the phone | **From my phone**: paste the address of a Stremio-style add-on you use with TorBox; the phone shows the add-on's name and host only. 4K copies then appear for films you don't own. |
+| Source marks | Choose a source shows Ready / Download first / Unverified / IPTV chips that match what happens: Ready starts at once, Download first asks before adding, Unverified plays but may take a moment. With detailed logging on, each add-on copy has a line with its name, mark and reason; send one if a mark is wrong. |
+| i on a copy | Right from a row reaches **i**; it shows release, origin, reason, video, audio, size, bitrate and whether this TV plays it. |
+| Audio · Info | On a film with several audio tracks (a dubbed film), Menu or Up opens the list; choosing one switches the sound, and the next episode of a series keeps it. |
+| Stats for nerds | Info key (or Audio · Info → Stats for nerds): the overlay updates every second; buffer and connection numbers move; dropped frames count up on a struggling stream. |
+| Poster while loading | Starting a film or the next episode shows the poster and title until the picture appears. |
 | Add-ons, named | TorBox dialog → **Add add-on** → **Open AIOStreams** / **Open Duck-Tools** (or the phone page buttons). Set one up, paste its `manifest.json` link: it is added, not replacing others; **Remove** takes out just that one. Pasting the setup page itself is refused with a hint. |
 | Import from Stremio | Phone page or TV: Stremio email and password (or authKey) → stream add-ons appear in the list; the log says only that an import ran. |
 | Copy TorBox key | TV: the key is on the clipboard, then gone after 60 s. Phone page: **Copy saved TorBox key** pastes it. The log shows that it was copied, never the key. |

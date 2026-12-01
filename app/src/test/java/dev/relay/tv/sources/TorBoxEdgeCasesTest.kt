@@ -201,4 +201,47 @@ class SourcesLookupEdgeCasesTest {
         assertEquals("https://cdn.example/good.mkv", got.second.url)
         assertEquals(listOf(first.id), skipped)
     }
+
+    @Test fun multiFilmTorBoxPackMatchesSmallerRequestedFilmAndOmitsAmbiguousPacks() = runBlocking {
+        val packServer = MockWebServer()
+        packServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.path!!
+                if (!p.startsWith("/v1/api/downloads/search")) return MockResponse().setResponseCode(404)
+                return MockResponse().setBody(
+                    """{"success":true,"error":null,"detail":"ok","data":[
+                      {"download_type":"torrent","id":50,"name":"The.Matrix.1999.and.Inception.2010.Double.Feature","cached":true,"files":[
+                        {"id":1,"short_name":"The.Matrix.1999.1080p.mkv","name":"DoubleFeature/The.Matrix.1999.1080p.mkv","size":8000000000,"mimetype":"video/x-matroska"},
+                        {"id":2,"short_name":"Inception.2010.2160p.mkv","name":"DoubleFeature/Inception.2010.2160p.mkv","size":25000000000,"mimetype":"video/x-matroska"}
+                      ]},
+                      {"download_type":"torrent","id":51,"name":"The.Matrix.1999.Collection","cached":true,"files":[
+                        {"id":10,"short_name":"Disc1.mkv","name":"The.Matrix.1999.Collection/Disc1.mkv","size":8000000000,"mimetype":"video/x-matroska"},
+                        {"id":11,"short_name":"Disc2.mkv","name":"The.Matrix.1999.Collection/Disc2.mkv","size":25000000000,"mimetype":"video/x-matroska"}
+                      ]},
+                      {"download_type":"torrent","id":52,"name":"Matrix.Trilogy","cached":true,"files":[
+                        {"id":20,"short_name":"The.Matrix.1999.mkv","name":"Matrix.Trilogy/The.Matrix.1999.mkv","size":10000000000,"mimetype":"video/x-matroska"},
+                        {"id":21,"short_name":"The.Matrix.Reloaded.2003.mkv","name":"Matrix.Trilogy/The.Matrix.Reloaded.2003.mkv","size":12000000000,"mimetype":"video/x-matroska"}
+                      ]}
+                    ]}""",
+                )
+            }
+        }
+        packServer.start()
+        try {
+            val l = SourcesLookup(TorBoxClient(OkHttpClient(), packServer.url("/")), AddonClient(OkHttpClient()))
+            // 1. With year 1999: double feature matches smaller file (id=1, 1080p), Trilogy matches 1999 only (id=20), ambiguous Disc1/Disc2 pack omitted.
+            val qWithYear = SourcesLookup.Query(tv = false, title = "The Matrix", year = "1999", imdbId = "tt0133093", iptv = iptv)
+            val withYear = l.find(qWithYear, "key", emptyList()).filter { it.origin == Source.Origin.MY_TORBOX }
+            val pickedIds = withYear.map { (it.kind as Source.Kind.TorBoxFile).let { f -> f.torrentId to f.fileId } }.toSet()
+            assertEquals(setOf(50L to 1L, 52L to 20L), pickedIds)
+            assertTrue(withYear.none { (it.kind as Source.Kind.TorBoxFile).torrentId == 51L })
+
+            // 2. Without a year: Trilogy matches both Matrix 1999 and Matrix Reloaded 2003 ambiguously -> pack 52 must be omitted!
+            val qNoYear = SourcesLookup.Query(tv = false, title = "The Matrix", year = null, imdbId = "tt0133093", iptv = iptv)
+            val noYear = l.find(qNoYear, "key", emptyList()).filter { it.origin == Source.Origin.MY_TORBOX }
+            assertEquals(setOf(50L to 1L), noYear.map { (it.kind as Source.Kind.TorBoxFile).let { f -> f.torrentId to f.fileId } }.toSet())
+        } finally {
+            packServer.shutdown()
+        }
+    }
 }

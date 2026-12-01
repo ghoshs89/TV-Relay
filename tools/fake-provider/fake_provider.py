@@ -12,6 +12,7 @@ import argparse
 import base64
 import json
 import random
+import re
 import struct
 import threading
 import time
@@ -146,14 +147,43 @@ class Handler(BaseHTTPRequestHandler):
                                             "resources": ["stream"]}).encode(), "application/json")
             elif u.path.startswith("/addon/stream/"):
                 streams = [
-                    {"name": "Fake 4K", "title": "Film.2160p.WEB-DL.HEVC.DDP5.1", "url": host + "/cdn/film.ts",
+                    {"name": "[TB+] Fake 4K", "title": "Film.2160p.WEB-DL.HEVC.DDP5.1", "url": host + "/cdn/film.ts",
                      "behaviorHints": {"bingeGroup": "fake-4k"}},
                     {"name": "Broken 4K", "title": "Film.2160p.HDR.HEVC", "url": host + "/cdn/missing.ts"},
                 ]
                 self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
-            elif u.path == "/cdn/film.ts":
+            elif u.path == "/addon-alt/manifest.json":
+                # Second configuration sharing the exact same display name to cover Compose picker key uniqueness.
+                self.send_bytes(json.dumps({"id": "relay.fake.alt", "name": "Fake add-on", "types": ["movie", "series"],
+                                            "resources": ["stream"]}).encode(), "application/json")
+            elif u.path.startswith("/addon-alt/stream/"):
+                streams = [
+                    {"name": "Fake Alt 4K", "title": "Film.2160p.BluRay.HEVC.Atmos", "url": host + "/cdn/alt-film.ts",
+                     "behaviorHints": {"bingeGroup": "fake-alt-4k"}},
+                ]
+                self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
+            elif self.hls_dir and u.path.startswith("/addon-hls/"):
+                if self.headers.get("X-Relay-Auth") != "relay-secret-token":
+                    return self.send_error(403)
+                if u.path == "/addon-hls/master.m3u8":
+                    body = b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/addon-hls/variant.m3u8\n"
+                    self.send_bytes(body, "application/vnd.apple.mpegurl")
+                elif u.path == "/addon-hls/variant.m3u8":
+                    variant = re.sub(r"(?m)^(?=segment)", "/addon-hls/", (self.hls_dir / "index.m3u8").read_text())
+                    self.send_bytes(variant.encode(), "application/vnd.apple.mpegurl")
+                elif u.path.startswith("/addon-hls/segment") and u.path.endswith(".ts"):
+                    segment = self.hls_dir / Path(u.path).name
+                    if segment.is_file():
+                        self.send_bytes(segment.read_bytes(), "video/mp2t")
+                    else:
+                        self.send_error(404)
+                else:
+                    self.send_error(404)
+            elif u.path in ("/cdn/film.ts", "/cdn/alt-film.ts"):
                 self.stream()
             elif u.path.split("/")[1] in ("live", "movie", "series", "timeshift"):
+                if self.headers.get("X-Relay-Auth"):
+                    return self.send_error(403)
                 self.stream()
             else:
                 self.send_error(404)

@@ -161,4 +161,73 @@ class SourcesLookupTest {
             sampleServer.shutdown()
         }
     }
+
+    @Test fun identicallyNamedAddonsReturnDistinctIdsAtIndexZero() = runBlocking {
+        fun serverWith(url: String): MockWebServer = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/manifest.json" -> MockResponse().setBody("""{"id":"aio","name":"AIOStreams","resources":["stream"],"types":["movie"]}""")
+                    "/stream/movie/tt0111161.json" -> MockResponse().setBody("""{"streams":[{"name":"4K","title":"Film.1994.2160p.mkv","url":"$url"}]}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            start()
+        }
+        val a = serverWith("https://cdn.example/one.mkv")
+        val b = serverWith("https://cdn.example/two.mkv")
+        try {
+            val found = lookup().find(
+                q,
+                "",
+                listOf(a.url("/").toString().trimEnd('/'), b.url("/").toString().trimEnd('/')),
+            )
+            val addonSources = found.filter { it.origin == Source.Origin.ADDON }
+            assertEquals(2, addonSources.size)
+            assertEquals("both direct streams survive dedupe with distinct IDs", 3, found.map { it.id }.distinct().size)
+        } finally {
+            a.shutdown()
+            b.shutdown()
+        }
+    }
+
+    @Test fun streamCacheEnforcesBoundExpiresStaleEntriesAndClears() = runBlocking {
+        var now = 1_000_000L
+        val bounded = SourcesLookup(
+            TorBoxClient(OkHttpClient(), server.url("/")),
+            AddonClient(OkHttpClient()),
+            maxCacheEntries = 3,
+            clock = { now },
+        )
+        val multiServer = MockWebServer()
+        multiServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/manifest.json" -> MockResponse().setBody("""{"id":"aio","name":"AIOStreams","resources":["stream"],"types":["movie"]}""")
+                request.path!!.startsWith("/stream/movie/") -> MockResponse().setBody(
+                    """{"streams":[{"name":"1080p","title":"Film.1080p.mkv","url":"https://cdn.example/${request.path}"}]}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        multiServer.start()
+        try {
+            val base = multiServer.url("/").toString().trimEnd('/')
+            for (i in 1..5) {
+                val qi = q.copy(imdbId = "tt000000$i")
+                bounded.find(qi, "", listOf(base))
+                assertTrue("cache size ${bounded.cacheSize()} must stay <= 3", bounded.cacheSize() <= 3)
+            }
+            assertEquals(3, bounded.cacheSize())
+
+            // Advance past TTL: expired entries are evicted on lookup/size check.
+            now += SourcesLookup.STREAM_TTL_MS + 1L
+            assertEquals(0, bounded.cacheSize())
+
+            bounded.find(q.copy(imdbId = "tt0000009"), "", listOf(base))
+            assertEquals(1, bounded.cacheSize())
+            bounded.clearCache()
+            assertEquals(0, bounded.cacheSize())
+        } finally {
+            multiServer.shutdown()
+        }
+    }
 }

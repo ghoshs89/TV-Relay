@@ -150,6 +150,24 @@ class PlayerActivity : ComponentActivity() {
 
     private var channelOverlayOpen by mutableStateOf(false)
 
+    // Player options (audio tracks, Stats for nerds), the stats overlay and the poster shown while loading.
+    private lateinit var optionsView: ComposeView
+    private lateinit var optionsButton: TextView
+    private lateinit var statsView: TextView
+    private var optionsOpen by mutableStateOf(false)
+    private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
+    private var statsOn by mutableStateOf(statsOnThisSession)
+    @Volatile private var droppedFrames = 0L
+    private var backdropOn by mutableStateOf(false)
+    private var backdropItem by mutableStateOf<PlayItem?>(null)
+    private val statsTick = object : Runnable {
+        override fun run() {
+            if (!statsOn) return
+            updateStats()
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
     // Pause and rewind for live TV.
     private var timeshift: TimeshiftBuffer? = null
     private var tsOffset = 0L
@@ -157,6 +175,7 @@ class PlayerActivity : ComponentActivity() {
     private val playlistSources = mutableSetOf<String>()
     private var liveUrls = emptyList<String>()
     @Volatile private var probeLiveUrl: String? = null
+    @Volatile private var activeHeaderScope: SourceHeaders.Scope? = null
 
     private class LivePlaylist : IOException("Live source returned an HLS playlist")
     private var stoppedInBackground = false
@@ -363,11 +382,13 @@ class PlayerActivity : ComponentActivity() {
             }
             .build()
         val httpSource = OkHttpDataSource.Factory(streamHttp).setUserAgent(s.userAgent.ifBlank { "RelayTV/1.0" })
-        // Headers an add-on asked for apply to its own address only; IPTV requests are left as they are.
-        val sourceHeaders = req.items.flatMap { it.urlHeaders.entries }.associate { it.key to it.value }
-        val dataSource: androidx.media3.datasource.DataSource.Factory = if (sourceHeaders.isEmpty()) httpSource
+        // Scope add-on headers strictly to the active external source and its trusted origin (covering HLS
+        // variant playlists, keys, and segments) so IPTV fallbacks and cross-origin hosts never receive them.
+        val hasSourceHeaders = req.items.any { it.urlHeaders.values.any { h -> h.isNotEmpty() } }
+        val dataSource: androidx.media3.datasource.DataSource.Factory = if (!hasSourceHeaders) httpSource
         else androidx.media3.datasource.ResolvingDataSource.Factory(httpSource) { spec ->
-            sourceHeaders[spec.uri.toString()]?.let { spec.withAdditionalHeaders(it) } ?: spec
+            val hdrs = SourceHeaders.headersForRequest(activeHeaderScope, spec.uri.toString())
+            if (hdrs.isEmpty()) spec else spec.withAdditionalHeaders(hdrs)
         }
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
@@ -458,6 +479,10 @@ class PlayerActivity : ComponentActivity() {
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
             ) { videoDecoder = decoderName }
+
+            override fun onDroppedVideoFrames(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long,
+            ) { this@PlayerActivity.droppedFrames += droppedFrames }
 
             override fun onAudioDecoderInitialized(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
@@ -573,6 +598,51 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
+        optionsView = ComposeView(this).apply {
+            visibility = View.GONE
+            setContent {
+                RelayTheme {
+                    if (optionsOpen) {
+                        PlayerOptionsPanel(
+                            audio = audioOptions,
+                            statsOn = statsOn,
+                            onPickAudio = ::pickAudio,
+                            onToggleStats = ::toggleStats,
+                            onDismiss = ::closeOptions,
+                        )
+                    }
+                }
+            }
+        }
+        statsView = TextView(this).apply {
+            setTextColor(0xFFE8EEF7.toInt())
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding(tvPx(20), tvPx(14), tvPx(20), tvPx(14))
+            setBackgroundColor(0xCC000000.toInt())
+            visibility = View.GONE
+        }
+        // The poster while loading sits in the player's overlay frame: above the video, below the controls.
+        view.overlayFrameLayout?.addView(
+            ComposeView(this).apply {
+                setContent {
+                    val item = backdropItem
+                    if (backdropOn && item != null) {
+                        RelayTheme {
+                            LoadingBackdrop(
+                                image = item.image, title = item.title, subtitle = item.subtitle,
+                                live = item.kind == "live",
+                            )
+                        }
+                    }
+                }
+            },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        optionsButton = topButton("Audio · Info") {
+            view.hideController()
+            openOptions()
+        }
         channelsButton = topButton("☰  Channels") {
             view.hideController()
             openChannelOverlay()
@@ -589,6 +659,7 @@ class PlayerActivity : ComponentActivity() {
                 favButton.visibility = channelsButton.visibility
                 if (favButton.visibility == View.VISIBLE) favButton.text = Favourites.buttonLabel(isFavourite())
                 playOnTvButton.visibility = if (visibility == View.VISIBLE && canPlayOnTv()) View.VISIBLE else View.GONE
+                optionsButton.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
                 linkTopButtons()
             },
         )
@@ -644,7 +715,12 @@ class PlayerActivity : ComponentActivity() {
         )
         val topButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(playOnTvButton)
+            addView(optionsButton)
+            addView(
+                playOnTvButton,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { leftMargin = tvPx(16) },
+            )
             addView(
                 favButton,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -688,8 +764,18 @@ class PlayerActivity : ComponentActivity() {
             },
         )
         failure.addTo(root)
+        root.addView(
+            statsView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            ).apply { setMargins(tvPx(48), tvPx(120), tvPx(48), 0) },
+        )
         root.addView(channelsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(optionsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        if (statsOn) handler.post(statsTick)
         fillScreen(root)
         view.requestFocus()
     }
@@ -800,6 +886,8 @@ class PlayerActivity : ComponentActivity() {
         }
         hostAttempt = 0
         vodStalls = 0
+        activeHeaderScope = SourceHeaders.scopeFor(item, 0)
+        if (!req.live) showBackdrop(item)
         val idx = player.currentMediaItemIndex
         player.replaceMediaItem(idx, mediaItem(item, 0))
         player.seekTo(idx, failPos)
@@ -847,6 +935,8 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         hostAttempt = if (urls.isEmpty()) 0 else (hostAttempt + 1) % urls.size
+        activeHeaderScope = SourceHeaders.scopeFor(item, hostAttempt)
+        if (!req.live) showBackdrop(item)
         val idx = player.currentMediaItemIndex
         val pos = player.currentPosition
         player.replaceMediaItem(idx, mediaItem(item, hostAttempt))
@@ -877,6 +967,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun setDirectLiveSource(item: PlayItem, attempt: Int) {
+        activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
+        showBackdrop(item)
         val mi = mediaItem(item, attempt)
         if (mi.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
             player.setMediaSource(hlsSource.createMediaSource(mi))
@@ -888,6 +980,8 @@ class PlayerActivity : ComponentActivity() {
     private fun startVod() {
         tuneStartedAt = SystemClock.elapsedRealtime()
         val start = req.index.coerceIn(0, req.items.lastIndex)
+        activeHeaderScope = SourceHeaders.scopeFor(req.items[start], 0)
+        showBackdrop(req.items[start])
         trackPrefs.apply(player, req.items[start])
         player.setMediaItems(req.items.map { mediaItem(it, 0) }, start, req.items[start].resumeMs.coerceAtLeast(0))
         player.pauseAtEndOfMediaItems = !app.store.settings.autoNext
@@ -1112,6 +1206,8 @@ class PlayerActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (req.live) return
             hostAttempt = 0
+            activeHeaderScope = SourceHeaders.scopeFor(currentItem(), 0)
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) showBackdrop(currentItem())
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration) }
             }
@@ -1178,6 +1274,12 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onTracksChanged(tracks: Tracks) {
             trackPrefs.onTracksChanged(currentItem(), tracks)
+            if (optionsOpen) audioOptions = AudioTracks.options(tracks)
+        }
+
+        // The poster gives way to the picture.
+        override fun onRenderedFirstFrame() {
+            backdropOn = false
         }
     }
 
@@ -1267,6 +1369,8 @@ class PlayerActivity : ComponentActivity() {
         behindLiveRetries = 0
         if (hostAttempt + 1 < urls.size) {
             hostAttempt++
+            activeHeaderScope = SourceHeaders.scopeFor(item, hostAttempt)
+            if (!req.live) showBackdrop(item)
             if (req.live) {
                 setDirectLiveSource(item, hostAttempt)
             } else {
@@ -1417,6 +1521,10 @@ class PlayerActivity : ComponentActivity() {
             closeChannelOverlay()
             return
         }
+        if (optionsOpen) {
+            closeOptions()
+            return
+        }
         // The controls close before the Up next card, so leaving during the last 30 s takes the usual presses.
         if (view.isControllerFullyVisible) {
             view.hideController()
@@ -1477,7 +1585,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Up from Media3's controls goes to the first visible top button; Down from a top button goes back. */
     private fun linkTopButtons() {
-        val visible = listOf(playOnTvButton, favButton, channelsButton).filter { it.visibility == View.VISIBLE }
+        val visible = listOf(optionsButton, playOnTvButton, favButton, channelsButton).filter { it.visibility == View.VISIBLE }
         val up = visible.lastOrNull()?.id ?: View.NO_ID
         val controls = listOf(
             androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_progress,
@@ -1501,6 +1609,86 @@ class PlayerActivity : ComponentActivity() {
         val added = Favourites.toggleChannel(app.store, req.profileId, id, ch?.name ?: item.title, ch?.logo ?: item.image)
         favButton.text = Favourites.buttonLabel(added)
         Toast.makeText(this, Favourites.message(added), Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------- Player options: audio and Stats for nerds ----------
+
+    private fun openOptions() {
+        audioOptions = AudioTracks.options(player.currentTracks)
+        optionsOpen = true
+        optionsView.visibility = View.VISIBLE
+        optionsView.requestFocus()
+    }
+
+    private fun closeOptions() {
+        optionsOpen = false
+        optionsView.visibility = View.GONE
+        view.requestFocus()
+    }
+
+    /** Plays the chosen audio track; [PlayerTracks] then remembers it for the series like any viewer choice. */
+    private fun pickAudio(o: AudioTracks.Option) {
+        val group = player.currentTracks.groups.getOrNull(o.group) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, o.track))
+            .build()
+        AppLog.i("Player", "Audio track chosen: ${o.label}")
+        closeOptions()
+    }
+
+    private fun toggleStats() {
+        statsOn = !statsOn
+        statsOnThisSession = statsOn
+        handler.removeCallbacks(statsTick)
+        if (statsOn) {
+            statsView.visibility = View.VISIBLE
+            handler.post(statsTick)
+        } else {
+            statsView.visibility = View.GONE
+        }
+    }
+
+    private fun updateStats() {
+        val item = currentItem()
+        val external = item != null && item.externalUrls > hostAttempt
+        val url = item?.urls?.getOrNull(hostAttempt)
+        val snap = StatsLines.Snapshot(
+            video = player.videoFormat, audio = player.audioFormat,
+            videoDecoder = videoDecoder?.let { "$it (${kindWord(decoderKind(it))})" },
+            audioDecoder = audioDecoder?.let { "$it (${kindWord(decoderKind(it))})" },
+            networkBps = if (::bandwidth.isInitialized) bandwidth.bitrateEstimate else 0,
+            bufferAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0),
+            droppedFrames = droppedFrames,
+            source = if (external) item?.sourceLabel ?: "Other copy" else "IPTV",
+            // The host only: links can carry account keys.
+            host = url?.substringAfter("://")?.substringBefore('/')?.substringBefore('@')?.substringBefore(':'),
+            state = when (player.playbackState) {
+                Player.STATE_BUFFERING -> "buffering"
+                Player.STATE_READY -> if (player.isPlaying) "playing" else "paused"
+                Player.STATE_ENDED -> "ended"
+                else -> "idle"
+            },
+        )
+        statsView.text = StatsLines.build(snap).joinToString("\n")
+        statsView.visibility = View.VISIBLE
+    }
+
+    /** For device tests: what the options panel, the stats overlay and the loading poster are doing. */
+    @androidx.annotation.VisibleForTesting internal val optionsShownForTest get() = optionsOpen
+    @androidx.annotation.VisibleForTesting internal val audioOptionsForTest get() = audioOptions
+    @androidx.annotation.VisibleForTesting internal val backdropShownForTest get() = backdropOn
+    @androidx.annotation.VisibleForTesting internal val statsTextForTest: String get() = if (statsView.visibility == View.VISIBLE) statsView.text.toString() else ""
+
+    private fun kindWord(k: DecoderLabel.Kind) = when (k) {
+        DecoderLabel.Kind.HARDWARE -> "hardware"
+        DecoderLabel.Kind.SOFTWARE -> "software"
+        DecoderLabel.Kind.UNKNOWN -> "?"
+    }
+
+    private fun showBackdrop(item: PlayItem?) {
+        backdropItem = item
+        backdropOn = item != null
     }
 
     // ---------- Channel list overlay ----------
@@ -1563,9 +1751,26 @@ class PlayerActivity : ComponentActivity() {
             // Retry / Next channel buttons take the remote while the failure panel is up.
             return super.dispatchKeyEvent(event)
         }
-        if (channelOverlayOpen) {
+        if (channelOverlayOpen || optionsOpen) {
             // The overlay handles navigation; Back is routed through onBack().
             return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                // The remote's Info key: Stats for nerds on and off.
+                KeyEvent.KEYCODE_INFO -> {
+                    toggleStats(); return true
+                }
+                // Menu: audio tracks and Stats for nerds.
+                KeyEvent.KEYCODE_MENU -> {
+                    view.hideController()
+                    openOptions(); return true
+                }
+                // Up on a film or episode, with the controls hidden, opens the same options.
+                KeyEvent.KEYCODE_DPAD_UP -> if (!req.live && !view.isControllerFullyVisible && !(::upNext.isInitialized && upNext.shown)) {
+                    openOptions(); return true
+                }
+            }
         }
         val r = reminder.shown
         if (r != null && event.action == KeyEvent.ACTION_DOWN &&
@@ -1807,6 +2012,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Stats for nerds stays on for the rest of the session once turned on. */
+        @Volatile var statsOnThisSession = false
         private val TOP_IDLE = 0xCC1E2B45.toInt()
         private val TOP_FOCUSED = 0xFF3DDC97.toInt()
 

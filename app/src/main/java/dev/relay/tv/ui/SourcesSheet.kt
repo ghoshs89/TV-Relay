@@ -3,6 +3,7 @@ package dev.relay.tv.ui
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +36,7 @@ import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.AudioCodec
 import dev.relay.tv.data.DeviceCaps
 import dev.relay.tv.data.Source
+import dev.relay.tv.data.SourceFacts
 import dev.relay.tv.data.SourceParser
 import dev.relay.tv.data.SourceRank
 import dev.relay.tv.data.SourcesLookup
@@ -52,6 +54,8 @@ class SourcesState {
     var caps by mutableStateOf<DeviceCaps?>(null)
     var open by mutableStateOf(false)
     var report by mutableStateOf<SourcesLookup.Report?>(null)
+    /** The title's running time, for the estimated bitrate in a copy's details. */
+    var runtimeSec: Int? = null
 }
 
 /** Whether this household looks for other copies at all (a TorBox key or an add-on). */
@@ -66,6 +70,7 @@ fun rememberSources(key: Any?, runtimeSec: Int?, query: suspend () -> SourcesLoo
     val app = RelayApp.instance
     val ctx = LocalContext.current
     val state = remember(key) { SourcesState() }
+    state.runtimeSec = runtimeSec
     val s = app.store.settings
     LaunchedEffect(key, s.torboxKey, s.addonUrls) {
         if (key == null || !sourcesEnabled()) return@LaunchedEffect
@@ -126,19 +131,31 @@ fun SourcesSheet(
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Source?>(null) }
+    var details by remember { mutableStateOf<Source?>(null) }
     val caps = state.caps
     val first = remember { FocusRequester() }
     InitialFocus(first)
     val close = { state.open = false }
     TvDialog(close, width = 720.dp, scrollContent = false) {
         Text("Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Text("$MARK_READY Ready   $MARK_FETCH Needs fetching (TorBox downloads it first)   $MARK_IPTV Your IPTV", fontSize = Type.small, color = Palette.dim)
+        // The legend uses the same chips as the rows.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            StateChip(Source.Readiness.READY)
+            StateChip(Source.Readiness.NEEDS_FETCH)
+            StateChip(Source.Readiness.UNVERIFIED)
+            StateChip(Source.Readiness.IPTV)
+            Text("i: details", fontSize = Type.caption, color = Palette.dim)
+        }
+        Text(
+            "Ready plays at once · Download first: TorBox fetches it first · Unverified: the add-on didn't say, it may take a moment",
+            fontSize = Type.caption, color = Palette.dim,
+        )
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(state.ranked, key = { _, s -> s.id }) { i, s ->
                 val playable = caps == null || SourceRank.playable(s.traits, caps)
-                SourceRow(s, playable, busy == s.id, if (i == 0) first else null) {
+                SourceRow(s, playable, busy == s.id, if (i == 0) first else null, onInfo = { details = s }) {
                     when {
                         busy != null -> Unit
                         s.origin == Source.Origin.IPTV -> {
@@ -174,6 +191,7 @@ fun SourcesSheet(
         }
         PillButton("Close", close, key = "src:close")
     }
+    details?.let { s -> SourceDetails(s, caps, state.runtimeSec) { details = null } }
     confirm?.let { s ->
         val isDirect = s.kind is Source.Kind.DirectUrl
         TvDialog({ confirm = null }, width = 560.dp) {
@@ -228,17 +246,54 @@ fun SourcesSheet(
     }
 }
 
-private const val MARK_READY = "●"
-private const val MARK_FETCH = "◷"
-private const val MARK_IPTV = "▣"
+/**
+ * "Stats for nerds" for one copy: everything Relay knows about it before playing. Names, hosts and a short torrent
+ * hash only, never a link (links can carry keys).
+ */
+@Composable
+private fun SourceDetails(s: Source, caps: DeviceCaps?, runtimeSec: Int?, onDismiss: () -> Unit) {
+    val back = remember { FocusRequester() }
+    InitialFocus(back)
+    TvDialog(onDismiss, width = 640.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${SourceParser.badge(s.traits)} · ${s.originName}", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            Spacer(Modifier.width(12.dp))
+            StateChip(s.readiness)
+        }
+        for ((k, v) in SourceFacts.lines(s, caps, runtimeSec)) {
+            Row {
+                Text(k, color = Palette.dim, fontSize = Type.small, modifier = Modifier.width(150.dp))
+                Text(v, color = Palette.text, fontSize = Type.small)
+            }
+        }
+        PillButton("Back", onDismiss, key = "src:details:back", focusRequester = back)
+    }
+}
+
+/** Words and colours for each state, used by the rows and the legend alike. */
+internal fun stateLabel(r: Source.Readiness): String = when (r) {
+    Source.Readiness.READY -> "Ready"
+    Source.Readiness.NEEDS_FETCH -> "Download first"
+    Source.Readiness.UNVERIFIED -> "Unverified"
+    Source.Readiness.IPTV -> "IPTV"
+}
+
+private fun stateColor(r: Source.Readiness): Color = when (r) {
+    Source.Readiness.READY -> Color(0xFF2E9E6A)
+    Source.Readiness.NEEDS_FETCH -> Color(0xFFB7791F)
+    Source.Readiness.UNVERIFIED -> Color(0xFF5A6475)
+    Source.Readiness.IPTV -> Color(0xFF3B6EA8)
+}
 
 @Composable
-private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
-    val mark = when (s.readiness) {
-        Source.Readiness.READY -> MARK_READY
-        Source.Readiness.NEEDS_FETCH -> MARK_FETCH
-        Source.Readiness.IPTV -> MARK_IPTV
+private fun StateChip(r: Source.Readiness, modifier: Modifier = Modifier) {
+    Box(modifier.background(stateColor(r), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+        Text(stateLabel(r), color = Color.White, fontSize = Type.caption, fontWeight = FontWeight.Bold, maxLines = 1)
     }
+}
+
+@Composable
+private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequester: FocusRequester?, onInfo: () -> Unit, onClick: () -> Unit) {
     val t = s.traits
     val details = listOfNotNull(
         audioText(t.audio, t.atmos, t.channels),
@@ -248,18 +303,27 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
         if (!playable) "may not play on this TV" else null,
         if (busy) "getting the link…" else null,
     ).joinToString(" · ")
-    Focusable(onClick, Modifier.fillMaxWidth(), key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f) { f ->
-        Row(
-            Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(mark, color = if (s.readiness == Source.Readiness.NEEDS_FETCH) Palette.dim else Palette.accent, fontSize = Type.body)
-            Spacer(Modifier.width(10.dp))
-            Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(110.dp))
-            Column(Modifier.weight(1f)) {
-                Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Focusable(onClick, Modifier.weight(1f), key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f) { f ->
+            Row(
+                Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StateChip(s.readiness, Modifier.width(118.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(110.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+        }
+        Spacer(Modifier.width(6.dp))
+        Focusable(onInfo, Modifier, key = "src:i:${s.id}", shape = RoundedCornerShape(16.dp)) { f ->
+            Box(
+                Modifier.background(if (f) Palette.accent2 else Palette.surface2, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("i", color = if (f) Color.Black else Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold) }
         }
     }
 }

@@ -89,7 +89,7 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 onSignedIn = {},
                 title = "TorBox and add-ons from your phone",
                 subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\" to open AIOStreams or " +
-                    "Duck-Tools, copy your TorBox key, paste a manifest.json URL, or import your Stremio add-ons.",
+                    "Duck-Tools and paste or manage your manifest.json links. Use this screen directly for TorBox sign-in or Stremio import.",
                 scope = dev.relay.tv.companion.CompanionScope.KEYS,
             )
             return

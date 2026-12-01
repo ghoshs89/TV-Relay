@@ -91,8 +91,9 @@ object SourcesIntake {
                 lines += "Removed add-on · $host"
             }
             form.addons.isNotBlank() -> {
+                val planned = if (form.replaceAddons) ArrayList<String>() else form.existingAddons.toMutableList()
                 val kept = ArrayList<String>()
-                for (raw in form.addons.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(AddonClient.MAX_ADDONS)) {
+                for (raw in form.addons.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
                     val hint = AddonClient.configurePageHint(raw)
                     if (hint != null) {
                         lines += hint
@@ -104,17 +105,25 @@ object SourcesIntake {
                         continue
                     }
                     val host = base.toHttpUrlOrNull()?.host ?: "add-on"
+                    if (base in planned) {
+                        lines += "Already saved: $host"
+                        continue
+                    }
+                    if (planned.size >= AddonClient.MAX_ADDONS) {
+                        lines += "Skipped $host: limit of ${AddonClient.MAX_ADDONS} add-ons reached (remove one first)"
+                        continue
+                    }
                     when (val c = checkAddon(base)) {
                         is AddonCheck.Ok -> {
+                            planned += base
                             kept += base
                             lines += "Add-on saved: ${c.name} · $host"
                         }
                         is AddonCheck.Rejected -> lines += "Skipped $host: ${c.reason}"
                     }
                 }
-                if (kept.isNotEmpty()) {
-                    newAddons = if (form.replaceAddons) kept
-                    else (form.existingAddons + kept).distinct().take(AddonClient.MAX_ADDONS)
+                if ((kept.isNotEmpty() || form.replaceAddons) && planned != form.existingAddons) {
+                    if (kept.isNotEmpty()) newAddons = planned
                 }
             }
         }
@@ -125,7 +134,7 @@ object SourcesIntake {
         return KeysResult(lines, changed = true)
     }
 
-    /** Validates and appends stream-capable add-ons imported from a Stremio account. */
+    /** Validates and appends stream-capable add-ons imported from a Stremio account, respecting the add-on limit. */
     suspend fun mergeImported(
         existingAddons: List<String>,
         imported: List<StremioImport.ImportedAddon>,
@@ -136,25 +145,30 @@ object SourcesIntake {
             return KeysResult(listOf("No stream add-ons found in that Stremio account."), changed = false)
         }
         val lines = ArrayList<String>()
+        val planned = existingAddons.toMutableList()
         val kept = ArrayList<String>()
-        for (item in imported.take(AddonClient.MAX_ADDONS)) {
-            if (item.baseUrl in existingAddons) {
+        for (item in imported) {
+            if (item.baseUrl in planned) {
                 lines += "Already saved: ${item.name} · ${item.host}"
+                continue
+            }
+            if (planned.size >= AddonClient.MAX_ADDONS) {
+                lines += "Skipped ${item.name} · ${item.host}: limit of ${AddonClient.MAX_ADDONS} add-ons reached"
                 continue
             }
             when (val c = checkAddon(item.baseUrl)) {
                 is AddonCheck.Ok -> {
+                    planned += item.baseUrl
                     kept += item.baseUrl
                     lines += "Imported: ${c.name} · ${item.host}"
                 }
                 is AddonCheck.Rejected -> lines += "Skipped ${item.host}: ${c.reason}"
             }
         }
-        if (kept.isEmpty()) {
+        if (kept.isEmpty() || planned == existingAddons) {
             return KeysResult(lines.ifEmpty { listOf("No new add-ons were added.") }, changed = false)
         }
-        val merged = (existingAddons + kept).distinct().take(AddonClient.MAX_ADDONS)
-        apply(merged)
+        apply(planned)
         return KeysResult(lines, changed = true)
     }
 }

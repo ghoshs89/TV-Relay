@@ -111,4 +111,46 @@ class SourcesIntakeTest {
         assertTrue(merged.changed)
         assertEquals(listOf(b, "https://duck.example/cfg3"), saved)
     }
+
+    @Test fun manualAddAndStremioImportAccountForTenAddonLimit() = runBlocking {
+        val ten = (1..10).map { "https://addon-$it.example/cfg$it" }
+        var manualApplied = false
+        val fullManual = SourcesIntake.process(
+            SourcesForm(addons = "https://extra.example/cfg11/manifest.json", existingAddons = ten),
+            checkTorbox = okAccount,
+            checkAddon = { SourcesIntake.AddonCheck.Ok("Extra") },
+            apply = { _, _ -> manualApplied = true },
+        )
+        assertFalse(manualApplied)
+        assertFalse(fullManual.changed)
+        assertTrue(fullManual.lines.single().contains("limit of 10"))
+
+        var importApplied = false
+        val fullImport = SourcesIntake.mergeImported(
+            existingAddons = ten,
+            imported = listOf(dev.relay.tv.data.StremioImport.ImportedAddon("Extra", "https://extra.example/cfg11", "extra.example")),
+            checkAddon = { SourcesIntake.AddonCheck.Ok("Extra") },
+            apply = { importApplied = true },
+        )
+        assertFalse(importApplied)
+        assertFalse(fullImport.changed)
+        assertTrue(fullImport.lines.single().contains("limit of 10"))
+
+        // With 9 existing slots, adding 2 keeps only the first and accurately lists 1 saved + 1 skipped.
+        var partialSaved: List<String>? = null
+        val nine = ten.take(9)
+        val partialImport = SourcesIntake.mergeImported(
+            existingAddons = nine,
+            imported = listOf(
+                dev.relay.tv.data.StremioImport.ImportedAddon("Slot10", "https://slot10.example/cfg", "slot10.example"),
+                dev.relay.tv.data.StremioImport.ImportedAddon("Slot11", "https://slot11.example/cfg", "slot11.example"),
+            ),
+            checkAddon = { SourcesIntake.AddonCheck.Ok("Added") },
+            apply = { partialSaved = it },
+        )
+        assertTrue(partialImport.changed)
+        assertEquals(10, partialSaved?.size)
+        assertTrue(partialImport.lines.any { it.startsWith("Imported:") && it.contains("slot10.example") })
+        assertTrue(partialImport.lines.any { it.startsWith("Skipped") && it.contains("limit of 10") })
+    }
 }

@@ -42,7 +42,8 @@ class AddonClientTest {
         val list = AddonClient.parseStreams(Jsons.json.parseToJsonElement(json), "Example")
         assertEquals(2, list.size)
         val direct = list[0]
-        assertEquals(Source.Readiness.READY, direct.readiness)
+        // "TorBox 4K" says nothing about caching: unverified, not guessed as ready.
+        assertEquals(Source.Readiness.UNVERIFIED, direct.readiness)
         assertEquals(2160, direct.traits.height)
         assertEquals("grp-4k", direct.bingeGroup)
         val k = direct.kind as Source.Kind.DirectUrl
@@ -92,8 +93,9 @@ class AddonClientTest {
         assertEquals(2, list.size)
         assertEquals(2160, list[0].traits.height)
         assertEquals(dev.relay.tv.data.Hdr.DOLBY_VISION, list[0].traits.hdr)
-        assertEquals(Source.Readiness.READY, list[0].readiness)
+        // A bare "[TB]" tag doesn't say whether TorBox has it.
+        assertEquals(Source.Readiness.UNVERIFIED, list[0].readiness)
         assertEquals(1080, list[1].traits.height)
-        assertEquals(Source.Readiness.READY, list[1].readiness)
+        assertEquals(Source.Readiness.UNVERIFIED, list[1].readiness)
     }
 }

@@ -53,4 +53,20 @@ class CompanionScopeTest {
         val f = CompanionScope.FULL
         assertTrue(f.showsLogin && f.showsKeys && f.showsSync && f.showsRest)
     }
+
+    @Test
+    fun plainHttpCompanionDoesNotServeCredentialImportOrKeyExport() {
+        for (removed in listOf("POST" to "sources-stremio", "GET" to "sources-stremio", "POST" to "torbox-key", "GET" to "torbox-key")) {
+            assertFalse("KEYS must refuse $removed", CompanionScope.KEYS.allows(removed.first, removed.second))
+        }
+        val html = CompanionServer.buildSourcesSectionHtml("tok123", torboxSet = true, hosts = listOf("addon.example"))
+        assertFalse(html.contains("sources-stremio"))
+        assertFalse(html.contains("torbox-key"))
+        assertFalse(html.contains("stremio_pass"))
+        assertFalse(html.contains("stremio_key"))
+        assertFalse(html.contains("Copy saved TorBox key"))
+        assertTrue(html.contains("Open AIOStreams Configure"))
+        assertTrue(html.contains("Open Duck-Tools"))
+        assertTrue(html.contains("/tok123/sources-remove"))
+    }
 }

@@ -34,6 +34,21 @@ A log from 1.0.198 on the TV showed 9 of 11 titles finding only the IPTV copy, e
 | `createtorrent` adds items to the dashboard | NuvioTV #2250 | Unchanged: Relay adds only when a copy is chosen, never ahead of time |
 | My TorBox matching | Our own review | Words in order at the start of a name or before its year or season; apostrophes; Bengali and Hindi vowel signs; TMDB titles; Usenet and web downloads |
 
+## Marks, audio, Stats for nerds, poster, and Gemini's second zip (1 Dec)
+
+The user found the marks wrong both ways and hard to tell apart. Causes: an add-on link with no cache mark defaulted to Ready; `TB+` followed by a space wasn't matched; a failed TorBox cache check left torrent copies as needs-fetching. Now:
+
+| Change | Detail |
+|---|---|
+| Unverified state | Add-on links that don't say, mixed marks, or TorBox couldn't be asked. Ranked Ready > IPTV > Unverified > Download first at equal quality; plays directly with fallback |
+| Marker reading | Cached: `[TB+]`, `TB+`, `[TB⚡]`, `⚡`, "Instant", "Cached". Not cached: `[TB download]`, `[TB⏳]`, `⏳`, `⌛`, `⬇`, "Uncached", "Not cached". A bare `[TB]` says nothing (Torrentio writes `[TB+]`/`[TB download]`, AIOStreams `[TB⚡]`/`[TB⏳]`) |
+| TorBox asked directly | When a link names its torrent (`infoHash`, or a 40-hex path segment as in Torrentio and MediaFusion links), TorBox's answer wins |
+| Reasons and log | Each copy carries why it has its mark; one detailed log line per add-on copy (name, mark, reason; never the link) |
+| Chips | Ready (green), Download first (amber), Unverified (grey), IPTV (blue); the legend uses the same chips |
+| i on each copy | `SourceFacts`: release, origin, reason, short hash and host, video, audio, languages, size, average bitrate, connection fit, playability and why |
+
+Gemini's second zip (on 1.0.202), taken: phone page without key export or Stremio credentials; `SourceHeaders` origin-scoped add-on headers; add-on identity hash for IDs; bounded, clearable add-on cache; 10-add-on limit for manual adds and imports; per-file matching of film packs. Not taken: its README (an older copy) and AI Studio files.
+
 ## Gemini's add-on update (1 Dec)
 
 A zip built on `91300d0` (1.0.201). Decisions by the user: name and link AIOStreams and Duck-Tools; keep Import from Stremio as written (email and password or authKey, phone page and TV).

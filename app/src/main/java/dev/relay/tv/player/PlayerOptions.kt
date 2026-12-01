@@ -1,0 +1,159 @@
+package dev.relay.tv.player
+
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import dev.relay.tv.ui.Focusable
+import dev.relay.tv.ui.InitialFocus
+import dev.relay.tv.ui.Palette
+import dev.relay.tv.ui.PillButton
+import dev.relay.tv.ui.TvDialog
+import dev.relay.tv.ui.Type
+import java.util.Locale
+
+/** The audio tracks of what is playing, as the viewer sees them: language · format · channels. */
+@OptIn(UnstableApi::class)
+object AudioTracks {
+    data class Option(val group: Int, val track: Int, val label: String, val selected: Boolean, val supported: Boolean)
+
+    fun options(tracks: Tracks): List<Option> {
+        val out = ArrayList<Option>()
+        tracks.groups.forEachIndexed { gi, g ->
+            if (g.type != C.TRACK_TYPE_AUDIO) return@forEachIndexed
+            for (i in 0 until g.length) {
+                out += Option(gi, i, label(g.getTrackFormat(i)), g.isTrackSelected(i), g.isTrackSupported(i))
+            }
+        }
+        return out
+    }
+
+    /** "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1 · Commentary". */
+    fun label(f: Format): String {
+        val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { code ->
+            Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).takeIf { it.isNotBlank() && !it.equals(code, true) } ?: code.uppercase()
+        } ?: "Unknown language"
+        val atmos = f.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC || f.codecs?.contains("joc", ignoreCase = true) == true
+        val codec = when (f.sampleMimeType) {
+            MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital+"
+            else -> StreamInfo.audioCodec(f.sampleMimeType)
+        }
+        val ch = when (f.channelCount) {
+            1 -> "mono"
+            2 -> "2.0"
+            6 -> "5.1"
+            8 -> "7.1"
+            Format.NO_VALUE, 0 -> null
+            else -> "${f.channelCount} ch"
+        }
+        val format = listOfNotNull(codec, if (atmos) "Atmos" else null, ch).joinToString(" ").ifBlank { null }
+        val name = f.label?.takeIf { it.isNotBlank() && !it.equals(lang, true) }
+        return listOfNotNull(lang, format, name).joinToString(" · ")
+    }
+}
+
+/** What the live "Stats for nerds" overlay shows, from one moment of playback. Pure, for tests. */
+object StatsLines {
+    data class Snapshot(
+        val video: Format?,
+        val audio: Format?,
+        val videoDecoder: String?,
+        val audioDecoder: String?,
+        val networkBps: Long,
+        val bufferAheadMs: Long,
+        val droppedFrames: Long,
+        val source: String,
+        val host: String?,
+        val state: String,
+    )
+
+    @OptIn(UnstableApi::class)
+    fun build(s: Snapshot): List<String> {
+        val out = ArrayList<String>()
+        out += "Source       ${s.source}" + (s.host?.let { "  ($it)" } ?: "")
+        s.video?.let { v ->
+            val res = if (v.width > 0 && v.height > 0) "${v.width}×${v.height}" else "?"
+            val fps = if (v.frameRate > 0f) "@%.3g".format(v.frameRate) else ""
+            out += "Video        $res$fps  ${StreamInfo.codec(v.sampleMimeType) ?: "?"}  ${StreamInfo.hdr(v)}"
+        } ?: run { out += "Video        none" }
+        out += "Video codec  ${s.videoDecoder ?: "-"}"
+        s.audio?.let { a -> out += "Audio        ${AudioTracks.label(a)}" + (if (a.sampleRate > 0) "  ${a.sampleRate / 1000.0} kHz" else "") }
+            ?: run { out += "Audio        none" }
+        out += "Audio codec  ${s.audioDecoder ?: "passthrough / -"}"
+        val bitrate = listOfNotNull(s.video?.bitrate, s.audio?.bitrate).filter { it > 0 }.sum()
+        out += "Bitrate      " + (if (bitrate > 0) "%.1f Mbps".format(bitrate / 1e6) else "not stated")
+        out += "Connection   " + (if (s.networkBps > 0) "%.1f Mbps".format(s.networkBps / 1e6) else "measuring…")
+        out += "Buffer       %.1f s".format(s.bufferAheadMs / 1000.0)
+        out += "Dropped      ${s.droppedFrames} frames"
+        out += "State        ${s.state}"
+        return out
+    }
+}
+
+/**
+ * The player's options: the stream's audio tracks to choose from, and Stats for nerds. Opened with Menu (or Up
+ * while the controls are hidden) on a TV, and the "Audio · Info" button on a phone.
+ */
+@Composable
+fun PlayerOptionsPanel(
+    audio: List<AudioTracks.Option>,
+    statsOn: Boolean,
+    onPickAudio: (AudioTracks.Option) -> Unit,
+    onToggleStats: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    TvDialog(onDismiss, width = 620.dp, scrollContent = false) {
+        Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
+        else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(audio, key = { _, o -> "${o.group}:${o.track}" }) { i, o ->
+                Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0) first else null) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (o.selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
+                            if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(1.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillButton(
+                if (statsOn) "Hide stats for nerds" else "Stats for nerds", onToggleStats, key = "opt:stats",
+                focusRequester = if (audio.isEmpty()) first else null,
+            )
+            PillButton("Close", onDismiss, key = "opt:close")
+        }
+    }
+}

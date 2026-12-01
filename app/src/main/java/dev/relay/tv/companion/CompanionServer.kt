@@ -230,31 +230,6 @@ class CompanionServer(
                 respond(sock, 200, "text/html; charset=utf-8", message("TorBox and add-ons", result.lines.joinToString("<br>") { escape(it) }).toByteArray())
             }
 
-            method == "POST" && action == "sources-stremio" -> {
-                val f = parseForm(String(body, Charsets.UTF_8))
-                val result = receiveStremioImport(
-                    email = f["stremio_email"].orEmpty(),
-                    password = f["stremio_pass"].orEmpty(),
-                    authKey = f["stremio_key"].orEmpty(),
-                )
-                AppLog.i("Companion", "Stremio add-on import run from phone")
-                respond(sock, 200, "text/html; charset=utf-8", message("Import from Stremio", result.lines.joinToString("<br>") { escape(it) }).toByteArray())
-            }
-
-            method == "POST" && action == "torbox-key" -> {
-                val key = onMain { RelayApp.instance.store.settings.torboxKey }
-                if (key.isBlank()) {
-                    respond(sock, 404, "text/plain; charset=utf-8", "No TorBox key saved on this TV.".toByteArray())
-                } else {
-                    // The key itself is never logged; only that it was handed to the phone.
-                    AppLog.i("Companion", "TorBox key sent to the phone page for copying")
-                    respond(
-                        sock, 200, "text/plain; charset=utf-8", key.toByteArray(),
-                        extra = "Cache-Control: no-store\r\n",
-                    )
-                }
-            }
-
             method == "POST" && action == "sync" -> {
                 val f = parseForm(String(body, Charsets.UTF_8))
                 val text = receiveSync(f["repo"].orEmpty(), f["token"].orEmpty())
@@ -348,36 +323,6 @@ class CompanionServer(
                     }
                 },
             )
-        }
-        main.post { Toast.makeText(app, result.lines.joinToString("\n"), Toast.LENGTH_LONG).show() }
-        return result
-    }
-
-    /** One-shot Stremio add-on import from the phone page. Credentials are never logged or saved. */
-    private fun receiveStremioImport(email: String, password: String, authKey: String): KeysResult {
-        val app = RelayApp.instance
-        val result = runBlocking {
-            val fetched = if (authKey.isNotBlank()) app.stremioImport.importWithAuthKey(authKey)
-            else app.stremioImport.importWithLogin(email, password)
-            when (fetched) {
-                is dev.relay.tv.data.StremioImport.ImportResult.Failed -> KeysResult(listOf(fetched.message), changed = false)
-                is dev.relay.tv.data.StremioImport.ImportResult.Ok -> {
-                    val existing = onMain { app.store.settings.addonUrls }
-                    dev.relay.tv.data.SourcesIntake.mergeImported(
-                        existingAddons = existing,
-                        imported = fetched.addons,
-                        checkAddon = { base ->
-                            when (val m = app.addons.manifest(base)) {
-                                is dev.relay.tv.data.AddonClient.ManifestCheck.Ok -> dev.relay.tv.data.SourcesIntake.AddonCheck.Ok(m.manifest.name)
-                                is dev.relay.tv.data.AddonClient.ManifestCheck.Rejected -> dev.relay.tv.data.SourcesIntake.AddonCheck.Rejected(m.reason)
-                            }
-                        },
-                        apply = { merged ->
-                            onMain { app.store.settings = app.store.settings.copy(addonUrls = merged) }
-                        },
-                    )
-                }
-            }
         }
         main.post { Toast.makeText(app, result.lines.joinToString("\n"), Toast.LENGTH_LONG).show() }
         return result
@@ -533,75 +478,8 @@ class CompanionServer(
         </form></section>
     """
 
-    private fun sourcesSection(torboxSet: Boolean, hosts: List<String>): String {
-        val savedRows = if (hosts.isEmpty()) "" else buildString {
-            append("<div style=\"margin:10px 0\">")
-            hosts.forEachIndexed { idx, host ->
-                append(
-                    "<form method=\"post\" action=\"/$token/sources-remove\" style=\"display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0\">" +
-                        "<input type=\"hidden\" name=\"index\" value=\"$idx\">" +
-                        "<span>${escape(host)}</span>" +
-                        "<button type=\"submit\" style=\"padding:6px 12px;margin:0;background:#3a2228;color:#ff8a8a\">Remove</button>" +
-                        "</form>",
-                )
-            }
-            append("</div>")
-        }
-        val copyBtn = if (!torboxSet) "" else """
-          <p style="margin:8px 0">
-            <button id="copy-tb" type="button" style="background:#1e2b45;color:#e8eef7">Copy saved TorBox key</button>
-            <span id="copy-tb-msg" class="hint" style="margin-left:8px"></span>
-          </p>
-          <script>
-          (function(){
-            var b = document.getElementById('copy-tb'), m = document.getElementById('copy-tb-msg');
-            if (!b) return;
-            b.onclick = function() {
-              fetch('/$token/torbox-key', { method: 'POST' })
-                .then(function(r){ if (!r.ok) throw new Error(); return r.text(); })
-                .then(function(k){
-                  if (navigator.clipboard && navigator.clipboard.writeText) {
-                    return navigator.clipboard.writeText(k).then(function(){ m.textContent = 'Copied! Paste it in AIOStreams or Duck-Tools.'; });
-                  }
-                  var ta = document.createElement('textarea'); ta.value = k; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-                  m.textContent = 'Copied! Paste it in AIOStreams or Duck-Tools.';
-                })
-                .catch(function(){ m.textContent = 'Could not copy key.'; });
-            };
-          })();
-          </script>
-        """.trimIndent()
-        return """
-        <section><h2>TorBox and add-ons</h2>
-        <p class="hint">With only a TorBox key, Relay can only check files already downloaded to your TorBox profile. To find 4K/HDR streams for any film or series, connect a Stremio-style add-on configured with your TorBox key—such as <b>AIOStreams</b> or <b>Duck-Tools</b>.</p>
-        <p style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
-          <a class="button" href="${dev.relay.tv.data.AddonClient.AIOSTREAMS_CONFIGURE_URL}" target="_blank" rel="noopener">Open AIOStreams Configure</a>
-          <a class="button" href="${dev.relay.tv.data.AddonClient.DUCK_TOOLS_URL}" target="_blank" rel="noopener">Open Duck-Tools</a>
-        </p>
-        $copyBtn
-        <p class="hint">In AIOStreams or Duck-Tools: add your TorBox API key, finish setup, copy the generated <b>Install / Manifest URL</b> (ending in <code>/manifest.json</code>), and paste it below—or use <b>Import from Stremio</b> if you used Duck-Tools QuickStart.</p>
-        $savedRows
-        <form method="post" action="/$token/sources">
-          <label>TorBox API key <b class="state">${if (torboxSet) "Set" else "Not set"}</b>
-            <input name="torbox" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste TorBox API key"></label>
-          <label class="check"><input type="checkbox" name="rm_torbox" value="1"> Remove the saved TorBox key</label>
-          <label>Add Stremio add-on URLs <b class="state">${if (hosts.isEmpty()) "None" else "${hosts.size} saved"}</b>
-            <textarea name="addons" rows="3" autocapitalize="off" spellcheck="false" placeholder="Paste manifest.json or stremio:// URL (one per line, keeps existing)"></textarea></label>
-          <label class="check"><input type="checkbox" name="replace_addons" value="1"> Replace existing add-ons instead of adding</label>
-          <label class="check"><input type="checkbox" name="rm_addons" value="1"> Remove all add-ons</label>
-          <button type="submit">Save TorBox &amp; add-ons</button>
-        </form>
-        <hr style="border:none;border-top:1px solid #26344f;margin:18px 0">
-        <h3>Import add-ons from Stremio (Duck-Tools QuickStart)</h3>
-        <p class="hint">Already pushed Duck Streams or AIOStreams to your Stremio account? Sign in once (or paste a Stremio authKey) to import stream add-ons into Relay. Your Stremio login is never saved or logged.</p>
-        <form method="post" action="/$token/sources-stremio">
-          <label>Stremio email<input name="stremio_email" type="email" autocomplete="off" autocapitalize="off" placeholder="you@example.com"></label>
-          <label>Stremio password<input name="stremio_pass" type="password" autocomplete="off" placeholder="Password"></label>
-          <label>Or Stremio authKey (for Google/Apple Stremio logins)<input name="stremio_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Optional authKey"></label>
-          <button type="submit">Import stream add-ons</button>
-        </form></section>
-        """.trimIndent()
-    }
+    private fun sourcesSection(torboxSet: Boolean, hosts: List<String>): String =
+        buildSourcesSectionHtml(token, torboxSet, hosts)
 
     private fun restSections() = """
         <section><h2>Edit your library</h2>
@@ -675,6 +553,49 @@ class CompanionServer(
                 ?.hostAddress
         } catch (_: Exception) {
             null
+        }
+
+        /**
+         * Renders the Sources section for the plain-HTTP phone companion without exporting the TV's saved TorBox
+         * key or accepting Stremio account credentials over unencrypted LAN HTTP.
+         */
+        internal fun buildSourcesSectionHtml(token: String, torboxSet: Boolean, hosts: List<String>): String {
+            val esc: (String) -> String = { s ->
+                s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+            }
+            val savedRows = if (hosts.isEmpty()) "" else buildString {
+                append("<div style=\"margin:10px 0\">")
+                hosts.forEachIndexed { idx, host ->
+                    append(
+                        "<form method=\"post\" action=\"/$token/sources-remove\" style=\"display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0\">" +
+                            "<input type=\"hidden\" name=\"index\" value=\"$idx\">" +
+                            "<span>${esc(host)}</span>" +
+                            "<button type=\"submit\" style=\"padding:6px 12px;margin:0;background:#3a2228;color:#ff8a8a\">Remove</button>" +
+                            "</form>",
+                    )
+                }
+                append("</div>")
+            }
+            return """
+            <section><h2>TorBox and add-ons</h2>
+            <p class="hint">With only a TorBox key, Relay can only check files already downloaded to your TorBox profile. To find 4K/HDR streams for any film or series, connect a Stremio-style add-on configured with your TorBox key—such as <b>AIOStreams</b> or <b>Duck-Tools</b>.</p>
+            <p style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+              <a class="button" href="${dev.relay.tv.data.AddonClient.AIOSTREAMS_CONFIGURE_URL}" target="_blank" rel="noopener">Open AIOStreams Configure</a>
+              <a class="button" href="${dev.relay.tv.data.AddonClient.DUCK_TOOLS_URL}" target="_blank" rel="noopener">Open Duck-Tools</a>
+            </p>
+            <p class="hint">In AIOStreams or Duck-Tools: add your TorBox API key, finish setup, copy the generated <b>Install / Manifest URL</b> (ending in <code>/manifest.json</code>), and paste it below. To sign in to TorBox or import from a Stremio account without sending credentials over local Wi-Fi HTTP, use <b>Settings &rarr; TorBox and add-ons</b> directly on the device.</p>
+            $savedRows
+            <form method="post" action="/$token/sources">
+              <label>TorBox API key <b class="state">${if (torboxSet) "Set" else "Not set"}</b>
+                <input name="torbox" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste TorBox API key"></label>
+              <label class="check"><input type="checkbox" name="rm_torbox" value="1"> Remove the saved TorBox key</label>
+              <label>Add Stremio add-on URLs <b class="state">${if (hosts.isEmpty()) "None" else "${hosts.size} saved"}</b>
+                <textarea name="addons" rows="3" autocapitalize="off" spellcheck="false" placeholder="Paste manifest.json or stremio:// URL (one per line, keeps existing)"></textarea></label>
+              <label class="check"><input type="checkbox" name="replace_addons" value="1"> Replace existing add-ons instead of adding</label>
+              <label class="check"><input type="checkbox" name="rm_addons" value="1"> Remove all add-ons</label>
+              <button type="submit">Save TorBox &amp; add-ons</button>
+            </form></section>
+            """.trimIndent()
         }
     }
 }

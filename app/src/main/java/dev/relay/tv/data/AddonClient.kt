@@ -95,6 +95,7 @@ class AddonClient(client: OkHttpClient) {
         imdbId: String,
         season: Int? = null,
         episode: Int? = null,
+        addonId: String = addonIdentity(base),
     ): StreamResult = withContext(Dispatchers.IO) {
         if (!IMDB.matches(imdbId)) return@withContext StreamResult.Ok(emptyList())
         val id = if (series && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
@@ -104,7 +105,7 @@ class AddonClient(client: OkHttpClient) {
             is FetchResult.Ok -> {
                 val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull()
                     ?: return@withContext StreamResult.Failed("bad response")
-                StreamResult.Ok(parseStreams(parsed, addonName))
+                StreamResult.Ok(parseStreams(parsed, addonName, addonId))
             }
         }
     }
@@ -153,8 +154,14 @@ class AddonClient(client: OkHttpClient) {
         const val DUCK_TOOLS_URL = "https://duck-tools.pages.dev/"
 
         private val MANIFEST_SUFFIX = Regex("(?i)/manifest\\.json$")
-        private val UNCACHED_MARKERS = Regex("(?i)⏳|⌛|\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:tb|torbox)\\s+download\\s*\\]|\\bdownload\\s+to\\s+torbox\\b|\\bneeds?\\s+download\\b")
-        private val CACHED_MARKERS = Regex("(?i)⚡|\\[\\s*tb\\+\\s*\\]|\\btb\\+\\b|\\binstant\\b|\\bcached\\b")
+        // Debrid service short names add-ons put in their stream names.
+        private const val SERVICES = "tb|trb|torbox|rd|ad|pm|dl|ed|oc|pkp|eb"
+        /** Not yet cached: `[TB download]`, `[TB⏳]`, `⏳`, `⬇`, "Uncached", "Not cached", "Download to TorBox". */
+        private val UNCACHED_MARKERS = Regex("(?i)⏳|⌛|⬇|📥|\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:$SERVICES)\\s*(?:download|dl|⏳|⬇)[^\\]]*\\]|\\bdownload\\s+to\\b|\\bneeds?\\s+download\\b")
+        /** Cached: `[TB+]`, `TB+`, `[TB⚡]`, `⚡`, "Instant", "Cached". */
+        private val CACHED_MARKERS = Regex("(?i)⚡|\\[\\s*(?:$SERVICES)\\s*(?:\\+|⚡)\\s*\\]|(?<![a-z])(?:$SERVICES)\\+|\\binstant\\b|(?<!un)(?<!not )(?<!not-)(?<!not_)(?<!not\\.)\\bcached\\b")
+        /** A 40-hex torrent hash as its own path segment of a link (Torrentio, MediaFusion resolve links). */
+        private val HASH_IN_PATH = Regex("(?i)(?:^|/)([0-9a-f]{40})(?:/|$)")
 
         /**
          * Detects when a user pasted an add-on's configuration web page (such as AIOStreams `/configure` or
@@ -228,20 +235,40 @@ class AddonClient(client: OkHttpClient) {
         }
 
         /**
-         * Direct/redirect URLs returned by AIOStreams or debrid add-ons can represent either cached instant streams
-         * (`⚡`, `[TB+]`) or uncached download-on-click triggers (`⏳`, `Uncached`, `[TB Download]`).
+         * Whether an add-on's link is cached on TorBox, from what the add-on writes in the stream's name and title,
+         * with the reason. A link that says neither is [Source.Readiness.UNVERIFIED], never guessed as ready; so is
+         * one that says both. TorBox's own answer overrides this when the link's torrent hash is known.
          */
-        fun directReadiness(name: String, title: String): Source.Readiness {
-            val combined = "$name\n$title"
-            if (UNCACHED_MARKERS.containsMatchIn(combined)) {
-                // Only treat as uncached when no explicit instant/cached marker overrides it.
-                val withoutUncached = combined.replace(Regex("(?i)uncached|not[ ._-]?cached"), "")
-                if (!CACHED_MARKERS.containsMatchIn(withoutUncached)) return Source.Readiness.NEEDS_FETCH
+        fun directState(name: String, title: String): Pair<Source.Readiness, String> {
+            val text = "$name\n$title"
+            val unc = UNCACHED_MARKERS.find(text)?.value?.trim()
+            val cac = CACHED_MARKERS.find(text)?.value?.trim()
+            return when {
+                unc != null && cac == null -> Source.Readiness.NEEDS_FETCH to "add-on marked it not cached ($unc)"
+                cac != null && unc == null -> Source.Readiness.READY to "add-on marked it cached ($cac)"
+                unc != null -> Source.Readiness.UNVERIFIED to "add-on gave mixed marks ($cac, $unc)"
+                else -> Source.Readiness.UNVERIFIED to "add-on didn't say whether it is cached"
             }
-            return Source.Readiness.READY
         }
 
-        fun parseStreams(e: JsonElement, addonName: String): List<Source> {
+        fun directReadiness(name: String, title: String): Source.Readiness = directState(name, title).first
+
+        /** The torrent hash behind a link, when the add-on gives it as `infoHash` or in the link's path. */
+        fun hashOf(infoHash: String?, url: String): String? =
+            infoHash?.lowercase()?.takeIf { HASH.matches(it) }
+                ?: url.toHttpUrlOrNull()?.encodedPath?.let { HASH_IN_PATH.find(it)?.groupValues?.get(1)?.lowercase() }
+
+        /**
+         * Stable, secret-free 12-hex identifier for one configured add-on address so two configurations sharing
+         * the same manifest name (such as two AIOStreams URLs) never collide on stream IDs or Compose row keys.
+         */
+        fun addonIdentity(base: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(base.trim().trimEnd('/').toByteArray(Charsets.UTF_8))
+            return digest.take(6).joinToString("") { "%02x".format(it) }
+        }
+
+        fun parseStreams(e: JsonElement, addonName: String, addonId: String = addonName): List<Source> {
             val list = e.at("streams").arr() ?: return emptyList()
             return list.mapIndexedNotNull { i, s ->
                 val o = s as? JsonObject ?: return@mapIndexedNotNull null
@@ -256,11 +283,12 @@ class AddonClient(client: OkHttpClient) {
                 val binge = hints?.get("bingeGroup").str()
                 val url = o["url"].str()
                 val hash = o["infoHash"].str()?.lowercase()?.takeIf { HASH.matches(it) }
+                val direct = directState(name, title)
                 when {
                     url != null && (url.startsWith("https://") || url.startsWith("http://")) -> Source(
-                        id = "addon:$addonName:$i", origin = Source.Origin.ADDON, originName = addonName,
-                        kind = Source.Kind.DirectUrl(url, headersOf(hints)), traits = traits,
-                        readiness = directReadiness(name, title), label = label, bingeGroup = binge,
+                        id = "addon:$addonId:$i", origin = Source.Origin.ADDON, originName = addonName,
+                        kind = Source.Kind.DirectUrl(url, headersOf(hints), hashOf(o["infoHash"].str(), url)), traits = traits,
+                        readiness = direct.first, label = label, bingeGroup = binge, why = direct.second,
                     )
                     hash != null -> Source(
                         id = "hash:$hash:${o["fileIdx"].int() ?: -1}", origin = Source.Origin.ADDON, originName = addonName,
