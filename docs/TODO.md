@@ -41,6 +41,22 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 
 ## Check on a device
 
+Ratings, quality badges, watched marks and thumbs, and downloads (pre-release after 1.0.203, [PLAN-ratings-downloads-marks.md](PLAN-ratings-downloads-marks.md)), on the TV with your MDBList key; the phone for the second half:
+
+| Item | What to look for |
+|---|---|
+| Ratings row | A film page shows a row of logos with scores (IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes, Metacritic where MDBList has them) and the age certificate in a box; Relay's own "x.x/10" is gone. Check each logo draws (the TMDB, Trakt and IMDb ones are the likeliest to look wrong). The first time after updating, titles you saw before fetch their other scores. |
+| No key | Remove the MDBList key: the row shows only TMDB's score with the TMDB logo. |
+| Quality badges | Choose a source: each row shows badges (4K, Dolby Vision, Atmos, Remux ...) instead of text; **i** on a copy shows them larger; Stats for nerds in the player shows badges for what is really playing. |
+| Mark watched | **Mark watched** on a film moves it out of Continue watching; on a series, the series, a season and one episode (hold OK on an episode) each mark the right episodes; the card says **Watched**. A second screen shows the same after sync. |
+| Rate | **Rate** → Not for me / I like this / Love this; the button then shows your answer; taking it back clears it. A Not for me title sinks in Recommended for you. |
+| MDBList sync | Settings → Library & guide → **Send watched and thumbs to MDBList**: pick your grown-up profile. Mark a film watched and give it **Love this**; a few seconds later mdblist.com shows it watched and rated 10. Rate another **Not for me** (3) and take one back (removed on MDBList). A kids profile is never offered. |
+| Download a film | Settings → Library & guide → Downloads: pick this device or a USB drive. On a film page choose **Download**: the button counts up, a notification shows, and the file appears under `Android/data/dev.relay.tv/files/Relay/Movies/`. Turn the network off: **Downloads** in the sidebar plays it, and so does the film page. |
+| Season and episode | **Download season** queues every episode of the open season; they run one at a time; downloaded episodes play on in order. Pause, resume and remove from the list. Restart Relay mid-download: it carries on from where it stopped. |
+| Pause while watching | With **Pause downloads while watching** on, a running download stops while a film plays and carries on after. |
+| Full drive | Choose a drive with little space: the download fails at once with "Not enough space: needs … MB, has … MB". |
+| Kids | A kids profile has no Download buttons and sees only downloads of titles it may open. |
+
 TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with your TorBox account:
 
 | Item | What to look for |

@@ -73,7 +73,11 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
   <tr><td><b>Reliability</b></td><td>One entry per channel with automatic fallback to its other versions, backup servers (the ones meant for use with or without a VPN tried first to match), stalled streams reconnect on their own, failures explained in plain words, a library refresh that can't wipe your saved lists, and a ready-to-use copy of the library so channels appear within seconds after a restart</td></tr>
   <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it (profiles 4 and 8; a Profile 5 film needs a Dolby Vision TV), a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start (including which decoders play it: hardware or software, FFmpeg, or passthrough to the receiver)</td></tr>
   <tr><td><b>Several screens</b></td><td>Optional sync keeps profiles, favourites, watch history, kids' viewing time and shared settings the same on every TV and phone you own, through a private GitHub repository of your own, encrypted before it leaves the screen. <b>Play on TV</b> hands what the phone is playing (a channel, a film, an episode, catch-up or Start over) to a TV at home</td></tr>
-  <tr><td><b>Extras</b></td><td>Rotten Tomatoes scores (IMDb when there's none), TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), API keys sent from your phone, programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
+  <tr><td><b>Ratings</b></td><td>Film and series pages show a row of every score MDBList has, each with its logo (IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes critics and audience, Metacritic, and more), and the age certificate in a box. Without an MDBList key the row shows TMDB's score *(pre-release)*</td></tr>
+  <tr><td><b>Quality badges</b></td><td>Choose a source rows, a copy's details and Stats for nerds show badges for resolution, HDR, Dolby Vision, Atmos, DTS, channels, Remux and IMAX instead of a line of text *(pre-release)*</td></tr>
+  <tr><td><b>Watched and thumbs</b></td><td><b>Mark watched</b> on a film, a series, a season or one episode, and <b>Rate</b> with Netflix's three answers (Not for me, I like this, Love this). They sync between your screens, nudge Recommended for you, and can be sent to your MDBList account *(pre-release)*</td></tr>
+  <tr><td><b>Downloads</b></td><td>Save a film, an episode or a whole season on the device for watching later, with or without a connection. Choose once in Settings where they go (this device or a USB drive or SD card) *(pre-release)*</td></tr>
+  <tr><td><b>Extras</b></td><td>TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), API keys sent from your phone, programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
 </table>
 
 ## Install
@@ -175,6 +179,8 @@ When you put Relay in the background, a movie or episode you paused stays paused
 
 **On a movie or series page:**
 
+- **Mark watched** / **Mark unwatched** and **Rate** are in the second row of buttons. **Rate** offers **Not for me**, **I like this** and **Love this** (and takes your answer back). On a series page the watched button covers the whole series, with another for the open season; hold OK on an episode for **Mark watched**, **Rate**, **Download** and **Play on TV**. Marking something watched finishes it in Continue watching and Up next *(pre-release)*.
+- **Download** (film), **Download season** and **Download** in an episode's menu save them for later; the button then shows the progress, and pressing it again offers pause, resume or remove. Kids profiles don't get these buttons *(pre-release)*.
 - **Trailer** appears when your provider or TMDB knows a trailer (a TMDB key finds more, including trailers in the film's own language, for example Hindi or Bengali). When none is known, **Find a trailer** looks for one on YouTube instead.
 - Both open the trailer in the first of these that is installed: **SmartTube**, **Morphe**, **ReVanced** (or RVX), then **YouTube**. Back returns to the same page. Browsers are never used. With none of them installed, a **QR code** appears instead: scan it with your phone and the trailer plays there. Relay never plays YouTube itself.
 - Neither button appears on kids profiles, because YouTube is outside Relay's kids limits and parent PIN.
@@ -292,7 +298,7 @@ Both the phone companion page and the Play on TV receiver answer only requests a
 
 - **Search** shows an *On TV* row: programmes on now (OK to watch) and later (OK sets a reminder). By default it covers channels whose guide Relay has already loaded. **Search the whole TV guide** downloads your provider's full guide for your languages and favourite channels (up to 1,500) every 12 hours. An external XMLTV guide, if set, is searched instead.
 - **Start over** in the channel panel plays the current programme from its beginning on channels with catch-up.
-- **How Watch next chooses:** it starts from the films you finished, the series you finished an episode of, and your My list, most recent first. With a TMDB key it asks TMDB for recommendations for the last five of them (kept for a week) and keeps only titles your provider has, matched by TMDB number or by title and year. Without a key it ranks your library by the same type (Sports, Kids, Documentary and so on), category, language and years, then rating and how recently it was added. With an MDBList key, saved scores nudge the order: up for Rotten Tomatoes 80% or more (or IMDb 7.5 or more), down below 40%. It never offers anything this profile has watched or started (in any copy), anything a kids profile's age or hidden category rules out, or anything marked Not interested. Each profile has its own; "Not interested" and Up next choices sync between screens. Nothing about it leaves the screen except the TMDB question, which carries only TMDB's number for the title.
+- **How Watch next chooses:** it starts from the films you finished, the series you finished an episode of, and your My list, most recent first. With a TMDB key it asks TMDB for recommendations for the last five of them (kept for a week) and keeps only titles your provider has, matched by TMDB number or by title and year. Without a key it ranks your library by the same type (Sports, Kids, Documentary and so on), category, language and years, then rating and how recently it was added. With an MDBList key, saved scores nudge the order: up for Rotten Tomatoes 80% or more (or IMDb 7.5 or more), down below 40%. It never offers anything this profile has watched or started (in any copy), anything a kids profile's age or hidden category rules out, or anything marked Not interested. Titles you rated **Not for me** sink in the list and ones you rated **I like this** or **Love this** rise. Each profile has its own; "Not interested" and Up next choices sync between screens. Nothing about it leaves the screen except the TMDB question, which carries only TMDB's number for the title.
 - **Continue watching on the home screen** (Google TV and Android TV): movies and episodes you're partway through appear on the TV's own home screen. Choosing one opens Relay and resumes it on the same profile. Kids profiles and adult categories never appear there.
 
 </details>
@@ -346,6 +352,7 @@ If your Wi-Fi stops the screens from finding each other (some routers block this
 |---|---|
 | Watch history and positions, per profile | The later entry for each title wins. Removing a card on one screen doesn't come back from another |
 | Favourites, per profile | Each add or remove counts separately; the later one wins |
+| Watched marks and thumbs, per profile *(pre-release)* | One item per title or episode; the later change wins |
 | Profiles: name, colour, kids flag and year of birth, limits, languages, Home rows, **profile PINs and the parent PIN** | The later change wins, per profile. A deleted profile stays deleted |
 | A kids profile's year of birth, approved titles and allowed Live TV channels | Kept as one item per profile (since 1.0.188); the later change wins, and a screen still on 1.0.144 can't erase it |
 | Kids' viewing time today, and "Allow 30 more minutes" | Added up across screens, so 60 minutes a day means 60 minutes in the whole house |
@@ -357,6 +364,7 @@ If your Wi-Fi stops the screens from finding each other (some routers block this
 |---|---|
 | Lip-sync, refresh-rate matching, audio output, night mode, volume boost, Dolby Vision, hardware tunneling, stream info, subtitle size, colour and background, theme, keyboard, pause buffer, start screen, start on last channel, sleep timer, live stream format, user agent, update channel, anonymous usage stats, detailed logs | They depend on the TV and the screen |
 | The playlist itself, images, logs, last channel, scroll positions | Each screen downloads and keeps its own |
+| Downloads: the files, the queue and where they are saved *(pre-release)* | They live on one device's storage |
 
 Two households never mix: the file is tied to the provider account, and a screen signed in to a different account refuses to merge and says so.
 
@@ -460,15 +468,35 @@ With a [TorBox](https://torbox.app) account, films and series that are **already
 </details>
 
 <details>
-<summary><b>Rotten Tomatoes scores</b></summary>
+<summary><b>Ratings, and watched marks and thumbs for MDBList</b></summary>
 
-Settings → Library & guide → Rotten Tomatoes scores. Add a free MDBList key (mdblist.com: sign in, then Preferences → API Access). Choose **Send from my phone**, scan the code and paste the key on the page; a key is checked before it is saved and you see the result on both screens. Or choose **Type it here**. Movie and series pages then show the critics and audience scores when Rotten Tomatoes has them; titles without a score show nothing extra.
+Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList key (mdblist.com: sign in, then Preferences → API). Choose **Send from my phone**, scan the code and paste the key on the page; a key is checked before it is saved and you see the result on both screens. Or choose **Type it here**.
+
+**The ratings row.** Film and series pages show every score MDBList has for the title, each with its logo and the score as that site writes it: IMDb 7.4, TMDB 75%, Trakt 75%, Letterboxd 3.7, Rotten Tomatoes critics (a tomato, or a splat below 60%) and audience (popcorn), Metacritic 79, and Metacritic users, Roger Ebert and MyAnimeList where MDBList has them as small lettered chips. Only sources that have a score appear. The Home picture shows IMDb and Rotten Tomatoes. Without an MDBList key the row shows TMDB's score (from your TMDB key) so pages are not empty. Relay's own "x.x/10" is gone. Certified Fresh and Verified Hot are not in MDBList's data, so they are not shown.
 
 - Lookups happen only when you open a title, after the page appears, and never delay Play.
-- Scores are saved and checked again after a day for this year's releases, a week for older titles, and three days for titles with no score.
-- The free key allows 1,000 lookups a day. Relay stops at 900 and shows saved scores until the next day.
-- **Scores on posters** (on by default) shows the critics score on posters of titles you've already opened. It never makes extra lookups.
+- Scores are saved and checked again after a day for this year's releases, a week for older titles, and three days for titles with no score. Scores saved by an older version are fetched once more so the other sources appear.
+- The free key allows 1,000 requests a day. Relay stops at 900 and shows saved scores until the next day. Sending marks to MDBList counts against the same budget.
+- **Scores on posters** (on by default) shows the Rotten Tomatoes critics score on posters of titles you've already opened. It never makes extra lookups.
 - Titles are matched by their TMDB ID. Without one, Relay searches by title and year and shows a score only when there's exactly one match.
+
+**Watched and thumbs.** They are kept per profile and shared between your screens like favourites. With an MDBList key, **Send watched and thumbs to MDBList** (Settings, below the key) picks one grown-up profile whose marks go to your MDBList account, so a household's viewing doesn't mix in one account; **Off** stops it, and a kids profile never sends anything. What is sent is only the TMDB number, the time and, for a thumb, the number 3 (Not for me), 8 (I like this) or 10 (Love this). Changes are sent a few seconds later in one batch and tried again if the connection fails; a change made offline goes when Relay next starts. Taking a thumb back removes the rating from MDBList. Marks from MDBList are not read back into Relay.
+
+</details>
+
+<details>
+<summary><b>Downloads</b> <i>(pre-release)</i></summary>
+
+Settings → Library & guide → Downloads.
+
+- **Where downloads are saved:** this device's storage, or any USB drive or SD card Android gives Relay a folder on; select the row to switch, and it shows the free space. The folder is chosen here once, not per download. It is inside Relay's own folder, so no storage permission is needed, and Android removes it if Relay is uninstalled.
+- **Pause downloads while watching** (on): a download holds still while a film or channel plays and carries on afterwards. **Download on Wi-Fi only**: waits while the connection is metered, for phones on mobile data. **Delete a download after I've watched it** (off).
+- Downloads run **one at a time**, because IPTV providers limit how many connections an account may use. They carry on in the background with a notification, pick up where they stopped after a dropped connection or a restart, and are refused up front when the drive hasn't room (they keep 100 MB free).
+- Files are named `Relay/Movies/Title (Year).mkv` and `Relay/Series/Show/Season 01/S01E02 Title.mkv` inside the chosen folder.
+- **Downloads** in the sidebar (More on a phone) lists them with progress; OK plays a finished one, and downloaded episodes of the same show play on in order. Playing a title from its page uses the downloaded file first, so it works offline.
+- What is saved is the library's own copy from your provider. Links to the provider carry your login, so they are built when a download starts and never written down or logged. Copies from TorBox and add-ons can't be downloaded yet.
+- Kids profiles can't start downloads and see only downloads of titles they may open. Downloads are per device and are not synced or backed up.
+- Android 15 limits how long this kind of background service may run in a day; when the limit is reached, downloads wait and carry on the next time Relay is opened.
 
 </details>
 
@@ -785,6 +813,6 @@ Built by [Soumalya Ghosh](https://github.com/ghoshs89) with contributions from [
 
 Built with Jetpack Compose, Media3 ExoPlayer, the Jellyfin FFmpeg audio decoder for Dolby and DTS (GPL-3.0), OkHttp, Coil and kotlinx.serialization. The wordmark uses Space Grotesk (SIL Open Font License).
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Rotten Tomatoes scores are provided through MDBList; Rotten Tomatoes is a trademark of its owner.
+This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings are provided through MDBList. The rating logos (IMDb, Rotten Tomatoes, Metacritic, Trakt, Letterboxd, TMDB) and the quality badges (from [player-badges](https://github.com/skoruppa/player-badges)) are trademarks or artwork of their owners; Relay is not affiliated with them. Where each file came from and its licence status is in [docs/THIRD-PARTY-ASSETS.md](docs/THIRD-PARTY-ASSETS.md).
 
 Relay is for personal use and comes with no licence to redistribute.
