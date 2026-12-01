@@ -43,8 +43,8 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
     <td width="50%"><a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Series in rows, with a hero for the focused title"></a><br><sub><b>Series</b> · rows with See all and Browse all categories</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/movie-detail.jpg"><img src="docs/screenshots/movie-detail.jpg" alt="A film page with Play, Sources, trailer and My list"></a><br><sub><b>Film page</b> · Play, <b>Sources</b> when TorBox or an add-on is set, trailer and My list</sub></td>
-    <td width="50%"><a href="docs/screenshots/sources.jpg"><img src="docs/screenshots/sources.jpg" alt="Choose a source: Ready, Download first, Unverified and IPTV copies"></a><br><sub><b>Choose a source</b> · each copy marked <i>Ready</i>, <i>Download first</i>, <i>Unverified</i> or <i>IPTV</i>, best first</sub></td>
+    <td width="50%"><a href="docs/screenshots/movie-detail.jpg"><img src="docs/screenshots/movie-detail.jpg" alt="A film page with the ratings row, the age certificate, and buttons for Play, Sources, Mark watched, Rate and Download"></a><br><sub><b>Film page</b> · the ratings row with each source's logo, the age certificate, Play, <b>Sources</b> when TorBox or an add-on is set, <b>Mark watched</b>, <b>Rate</b> and <b>Download</b></sub></td>
+    <td width="50%"><a href="docs/screenshots/sources.jpg"><img src="docs/screenshots/sources.jpg" alt="Choose a source: copies with quality badges and Ready, Download first, Unverified and IPTV marks"></a><br><sub><b>Choose a source</b> · each copy marked <i>Ready</i>, <i>Download first</i>, <i>Unverified</i> or <i>IPTV</i>, with badges for its resolution, HDR, audio and channels</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/source-details.jpg"><img src="docs/screenshots/source-details.jpg" alt="One copy's details: release, origin, video, audio, size and bitrate"></a><br><sub><b>i on a copy</b> · release, why it has its mark, video, audio, size, bitrate and whether this TV plays it</sub></td>
@@ -55,12 +55,16 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
     <td width="50%"><a href="docs/screenshots/player-paused.jpg"><img src="docs/screenshots/player-paused.jpg" alt="The title and release year above the video"></a><br><sub><b>Paused on TV</b> · the title and release year above the video</sub></td>
   </tr>
   <tr>
+    <td width="50%"><a href="docs/screenshots/thumbs.jpg"><img src="docs/screenshots/thumbs.jpg" alt="Rate: Not for me, I like this, Love this"></a><br><sub><b>Rate</b> · Netflix's three answers; they sync between your screens and can go to MDBList</sub></td>
+    <td width="50%"><a href="docs/screenshots/downloads.jpg"><img src="docs/screenshots/downloads.jpg" alt="The Downloads screen with a finished download"></a><br><sub><b>Downloads</b> · saved on the device for watching later, with or without a connection</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><a href="docs/screenshots/phone-paused.jpg"><img src="docs/screenshots/phone-paused.jpg" alt="The title and touch controls in landscape"></a><br><sub><b>Paused on phone</b> · the title and touch controls in landscape</sub></td>
     <td width="50%"><a href="docs/screenshots/phone-audio-info.jpg"><img src="docs/screenshots/phone-audio-info.jpg" alt="Audio · Info on a phone in landscape"></a><br><sub><b>Audio · Info on phone</b> · the same panel, scrolling on a short screen</sub></td>
   </tr>
 </table>
 
-<sub>Captured on Android TV and Android phone emulators with a demo playlist and a made-up add-on, so no real titles or accounts appear. The sidebar, Sources, Audio · Info and Stats for nerds are in the current pre-release.</sub>
+<sub>Captured on Android TV and Android phone emulators with a demo playlist and a made-up add-on, so no real titles or accounts appear. The scores are made up for the demo films. The sidebar, Sources, Audio · Info, Stats for nerds, the ratings row, badges, Rate and Downloads are in the current pre-release.</sub>
 
 ## Features
 
