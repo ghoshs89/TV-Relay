@@ -11,7 +11,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +35,7 @@ import dev.relay.tv.player.Playback
 import dev.relay.tv.player.PlayerActivity
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,7 +67,11 @@ class DocumentationScreenshotsTest {
         instrumentation.runOnMainSync {
             app.store.account = signIn
             app.api.account = signIn
-            app.store.settings = app.store.settings.copy(setupDone = true, startScreen = "home", startOnLastChannel = false)
+            // One demo add-on (and a title catalogue on the same fake server), for the film page and Sources screens.
+            app.cinemetaBase = "$provider/cinemeta/".toHttpUrl()
+            app.store.settings = app.store.settings.copy(
+                setupDone = true, startScreen = "home", startOnLastChannel = false, addonUrls = listOf("$provider/addon-gallery"),
+            )
             app.store.profiles = listOf(profile)
             app.store.lastProfileId = profile.id
             app.store.parentPin = null
@@ -94,23 +103,36 @@ class DocumentationScreenshotsTest {
         if (layout == "tv") {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Continue watching")
+                leaveSidebar()
                 capture(folder, "home")
                 scenario.onActivity { app.ui.tab = 1 }
                 // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
                 waitFor("All channels")
+                leaveSidebar()
                 capture(folder, "live-tv")
                 scenario.onActivity { app.ui.liveGrid = true }
                 waitFor("Programme ", substring = true)
+                leaveSidebar()
                 capture(folder, "guide")
                 scenario.onActivity { app.ui.tab = 2 }
                 waitFor("Recently added")
+                leaveSidebar()
                 capture(folder, "movies")
                 scenario.onActivity { app.ui.tab = 3 }
                 waitFor("Recently added")
+                leaveSidebar()
                 capture(folder, "series")
                 scenario.onActivity { app.ui.tab = 5 }
                 waitFor("About & diagnostics")
+                leaveSidebar()
                 capture(folder, "settings")
+                // The film page and Sources screens are extras: if one fails, the rest of the gallery still gets made.
+                try {
+                    captureSources(scenario, folder)
+                } catch (e: Throwable) {
+                    android.util.Log.w("RelayTest", "Sources screenshots skipped: $e")
+                    repeat(3) { device.pressBack(); Thread.sleep(400) }
+                }
                 captureKidsGallery(scenario, folder)
             }
         }
@@ -122,10 +144,11 @@ class DocumentationScreenshotsTest {
         }
         ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
             var paused = false
-            for (tryNumber in 0 until 100) {
+            for (tryNumber in 0 until 150) {
                 scenario.onActivity { activity ->
                     val view = checkNotNull(findPlayer(activity.window.decorView))
-                    if (view.player?.isPlaying == true && (view.player?.currentPosition ?: 0) >= 2_000L) {
+                    // After the stream info that flashes at the start has gone, so the controls are clear.
+                    if (view.player?.isPlaying == true && (view.player?.currentPosition ?: 0) >= 7_000L) {
                         view.player?.pause()
                         view.showController()
                         paused = true
@@ -137,7 +160,50 @@ class DocumentationScreenshotsTest {
             assertTrue("The demo movie must play", paused)
             assertTrue("The paused title should appear", device.wait(Until.hasObject(By.textStartsWith(demoTitle)), 5_000))
             capture(folder, if (layout == "tv") "player-paused" else "phone-paused", settleMs = 400)
+            try {
+                captureAudioAndStats(layout.orEmpty(), folder)
+            } catch (e: Throwable) {
+                android.util.Log.w("RelayTest", "Audio and stats screenshots skipped: $e")
+            }
         }
+    }
+
+    /** Moves focus out of the expanded sidebar into the page, so the page isn't covered when captured. */
+    private fun leaveSidebar() {
+        device.pressDPadRight()
+        Thread.sleep(1_300)
+    }
+
+    /** A film page with its Sources button, Choose a source, and one copy's details (the "i"). */
+    private fun captureSources(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
+        scenario.onActivity { app.ui.tab = 2 }
+        waitFor("Recently added")
+        leaveSidebar()
+        device.pressDPadDown() // onto a poster whether focus began on the chips or on the first row
+        Thread.sleep(700)
+        device.pressDPadCenter()
+        waitFor("Sources (5)") // the add-on's four copies and the library's own
+        capture(folder, "movie-detail")
+        compose.onNodeWithText("Sources (5)").performClick()
+        waitFor("Choose a source")
+        capture(folder, "sources", settleMs = 900)
+        compose.onAllNodesWithText("i").onFirst().performClick()
+        waitFor("Release")
+        capture(folder, "source-details", settleMs = 600)
+        repeat(3) { device.pressBack(); Thread.sleep(500) } // details, the list, the film page
+    }
+
+    /** The player's Audio · Info panel (two audio tracks), then Stats for nerds over the paused picture. */
+    private fun captureAudioAndStats(layout: String, folder: java.io.File) {
+        val tv = layout == "tv"
+        if (tv) device.pressMenu() else device.findObject(By.text("Audio · Info"))?.click()
+        assertTrue("The options panel should open", device.wait(Until.hasObject(By.text("Stats for nerds")), 6_000))
+        capture(folder, if (tv) "audio-info" else "phone-audio-info", settleMs = 600)
+        device.findObject(By.text("Stats for nerds"))?.click()
+        Thread.sleep(600)
+        device.pressBack() // closes the panel; the stats stay on
+        Thread.sleep(1_800)
+        capture(folder, if (tv) "stats-for-nerds" else "phone-stats-for-nerds", settleMs = 300)
     }
 
     private fun captureKidsGallery(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {

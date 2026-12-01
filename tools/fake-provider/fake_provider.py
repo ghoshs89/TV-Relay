@@ -19,7 +19,7 @@ import time
 import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 COUNTRIES = ["US", "UK", "IN", "BD", "CA", "ES", "FR", "DE", "PK", "AU"]
 LANGS = ["EN", "HI", "BN", "TA", "ES", "FR", "DE", "UR"]
@@ -152,6 +152,31 @@ class Handler(BaseHTTPRequestHandler):
                     {"name": "Broken 4K", "title": "Film.2160p.HDR.HEVC", "url": host + "/cdn/missing.ts"},
                 ]
                 self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
+            elif u.path == "/addon-gallery/manifest.json":
+                # For the README screenshots: one add-on whose copies show every mark.
+                self.send_bytes(json.dumps({"id": "relay.fake.gallery", "name": "Demo add-on", "types": ["movie", "series"],
+                                            "resources": ["stream"]}).encode(), "application/json")
+            elif u.path.startswith("/addon-gallery/stream/"):
+                streams = [
+                    {"name": "[TB+] Demo 4K DV", "title": "Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO\n\U0001f4be 58.2 GB",
+                     "url": host + "/cdn/film.ts", "behaviorHints": {"bingeGroup": "demo-4k"}},
+                    {"name": "[TB+] Demo 1080p", "title": "Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO\n\U0001f4be 4.8 GB",
+                     "url": host + "/cdn/film.ts"},
+                    {"name": "\u23f3 [TB download] Demo 4K", "title": "Film.2024.2160p.WEB-DL.DV.HDR.HEVC.DDP5.1-DEMO\nUncached \u00b7 \U0001f4be 18.6 GB",
+                     "url": host + "/cdn/film.ts"},
+                    {"name": "Demo 1080p", "title": "Film.2024.1080p.BluRay.x264.DTS-HD.MA.5.1-DEMO\n\U0001f4be 12.4 GB",
+                     "url": host + "/cdn/film.ts"},
+                ]
+                self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
+            elif u.path.startswith("/cinemeta/catalog/"):
+                # A made-up title catalogue that knows every title in every year, so a title with no TMDB number
+                # still gets an IMDb number (the real one is matched by exact title and year).
+                parts = unquote(u.path).split("/")
+                kind = parts[3] if len(parts) > 3 else "movie"
+                words = parts[5].removeprefix("search=").removesuffix(".json") if len(parts) > 5 else ""
+                metas = [{"id": "tt%d001" % y, "imdb_id": "tt%d001" % y, "type": kind, "name": words, "releaseInfo": str(y)}
+                         for y in range(1950, 2031)]
+                self.send_bytes(json.dumps({"metas": metas}).encode(), "application/json")
             elif u.path == "/addon-alt/manifest.json":
                 # Second configuration sharing the exact same display name to cover Compose picker key uniqueness.
                 self.send_bytes(json.dumps({"id": "relay.fake.alt", "name": "Fake add-on", "types": ["movie", "series"],

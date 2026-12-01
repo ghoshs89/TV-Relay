@@ -14,9 +14,12 @@ case "$layout" in
   *) exit 2 ;;
 esac
 fixture=$(mktemp -d)
+# Two audio tracks (English and Hindi), so the player's Audio panel has something to choose from.
 ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 \
-  -f lavfi -i sine=frequency=440 -t 20 -c:v libx264 -preset ultrafast \
-  -pix_fmt yuv420p -c:a aac -f mpegts "$fixture/demo.ts"
+  -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=660 -t 20 \
+  -map 0:v -map 1:a -map 2:a -c:v libx264 -preset ultrafast \
+  -pix_fmt yuv420p -c:a aac -ac 2 -metadata:s:a:0 language=eng -metadata:s:a:1 language=hin \
+  -f mpegts "$fixture/demo.ts"
 python3 tools/fake-provider/fake_provider.py --port 8099 --ts "$fixture/demo.ts" \
   --channels 200 --movies 100 --series 100 > "$fixture/provider.log" 2>&1 &
 provider=$!

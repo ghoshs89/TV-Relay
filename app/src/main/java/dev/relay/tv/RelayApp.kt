@@ -41,7 +41,10 @@ class RelayApp : Application(), ImageLoaderFactory {
     val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
     val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
     val stremioImport: dev.relay.tv.data.StremioImport by lazy { dev.relay.tv.data.StremioImport(http) }
-    private val sourcesLookupDelegate = lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http)) }
+    /** Where title numbers come from when TMDB has none. Device tests point it at the fake provider, before first use. */
+    @androidx.annotation.VisibleForTesting
+    var cinemetaBase: okhttp3.HttpUrl = dev.relay.tv.data.Cinemeta.DEFAULT_BASE
+    private val sourcesLookupDelegate = lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http, cinemetaBase)) }
     val sourcesLookup: dev.relay.tv.data.SourcesLookup by sourcesLookupDelegate
     lateinit var ratings: Ratings
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
