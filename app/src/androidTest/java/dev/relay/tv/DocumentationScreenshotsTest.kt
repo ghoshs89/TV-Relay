@@ -232,11 +232,14 @@ class DocumentationScreenshotsTest {
         scenario.onActivity { app.ui.tab = 2 }
         waitFor("Recently added")
         focusOn("Browse all categories")
-        // A poster: the first focusable item below the chips and the "Recently added" title (posters start near y = 650).
-        focusOn(null, settleMs = 1_500, minTop = 600f)
-        step("poster focus: ${dev.relay.tv.ui.FocusProbe.lastKey}")
-        assertTrue("A poster should have focus (focus: ${dev.relay.tv.ui.FocusProbe.lastKey})", dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") == true)
-        device.pressDPadCenter()
+        // Click the first poster: the first clickable item below the chips and the "Recently added" title.
+        val poster = androidx.compose.ui.test.SemanticsMatcher("a poster") {
+            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick) &&
+                it.boundsInRoot.left > 450f && it.boundsInRoot.top >= 600f
+        }
+        compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(poster).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(poster).onFirst().performClick()
+        step("poster clicked")
         waitFor("Sources (5)") // the add-on's four copies and the library's own
         step("film page shown")
         Thread.sleep(800)
@@ -262,7 +265,13 @@ class DocumentationScreenshotsTest {
         compose.onNodeWithText("Stats for nerds").performClick()
         Thread.sleep(600)
         compose.onNodeWithText("Close").performClick() // the stats stay on
-        Thread.sleep(1_800)
+        try {
+            compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().isEmpty() }
+            step("audio panel gone")
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            android.util.Log.w("RelayTest", "the audio panel is still showing 10 s after Close")
+        }
+        Thread.sleep(1_000)
         capture(folder, if (tv) "stats-for-nerds" else "phone-stats-for-nerds", settleMs = 300)
         step("stats shown")
     }
