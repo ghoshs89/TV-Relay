@@ -15,6 +15,8 @@ object MdbList {
             val language: String? = null,
             val country: String? = null,
             val genres: List<String> = emptyList(),
+            /** Every other source MDBList had, as 0 to 100 keyed by [RatingSource.key]. */
+            val others: Map<String, Int> = emptyMap(),
         ) : Reply
         data object NotFound : Reply
         data object LimitReached : Reply
@@ -45,16 +47,20 @@ object MdbList {
         var critics: Int? = null
         var audience: Int? = null
         var imdb: Double? = null
+        val others = LinkedHashMap<String, Int>()
         for (r in ratings) {
+            val source = RatingSource.of(r.at("source").str()) ?: continue
             val raw = r.at("value").dbl()
-            val v = raw?.toInt()?.takeIf { it in 1..100 }
-            when (r.at("source").str()?.lowercase()) {
-                "tomatoes" -> critics = critics ?: v
-                "popcorn", "tomatoesaudience" -> audience = audience ?: v
-                "imdb" -> imdb = imdb ?: raw?.takeIf { it > 0.0 && it <= 10.0 }
+            when (source) {
+                RatingSource.Tomatoes -> critics = critics ?: raw?.toInt()?.takeIf { it in 1..100 }
+                RatingSource.Popcorn -> audience = audience ?: raw?.toInt()?.takeIf { it in 1..100 }
+                RatingSource.Imdb -> imdb = imdb ?: raw?.takeIf { it > 0.0 && it <= 10.0 }
+                else -> if (source.key !in others) {
+                    RatingSource.percent(source, raw, r.at("score").dbl())?.let { others[source.key] = it }
+                }
             }
         }
-        return Reply.Found(critics, audience, imdb, certification, language, country, genres)
+        return Reply.Found(critics, audience, imdb, certification, language, country, genres, others)
     }
 
     /**

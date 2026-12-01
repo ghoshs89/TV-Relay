@@ -159,12 +159,19 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean) {
         cert,
         if (isDub) "Hindi dubbed" else null,
         info?.genres?.take(3)?.joinToString(", ")?.takeIf { it.isNotBlank() },
-        (info?.rating ?: r?.rating?.takeIf { it > 0 })?.let { "★ %.1f".format(it) },
         r?.lang?.let { Langs.label(it) },
         parts.tag,
     ).joinToString("  ·  ")
     if (f.subtitle != null) Text(f.subtitle.clip(200), color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (meta.isNotEmpty()) Text(meta, color = Palette.dim, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (r != null && app.store.settings.ratingsKey.isNotBlank()) {
+        // Scores already saved for this title: IMDb and Rotten Tomatoes only, and never a lookup from here.
+        val saved = app.ratings.saved((if (r.tv) "s:" else "m:") + r.id)
+        if (saved != null && saved.shown.any { it.first == dev.relay.tv.data.RatingSource.Imdb || it.first == dev.relay.tv.data.RatingSource.Tomatoes }) {
+            Spacer(Modifier.height(4.dp))
+            RatingsRow(saved, null, compact = true)
+        }
+    }
     f.reason?.let { Text(it, color = Palette.accent, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }?.clip(600)
     if (plot != null && !compact) {

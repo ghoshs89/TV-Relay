@@ -62,6 +62,68 @@ class RatingsTest {
         assertTrue(MdbList.parseItem(200, null) is MdbList.Reply.Failed)
     }
 
+    @Test
+    fun everySourceMdbListHasIsKept() {
+        val r = MdbList.parseItem(200, json(
+            """{"ratings":[
+                {"source":"imdb","value":7.4,"score":74,"votes":1000},
+                {"source":"tmdb","value":75,"score":75},
+                {"source":"trakt","value":75,"score":75},
+                {"source":"letterboxd","value":3.7,"score":74},
+                {"source":"tomatoes","value":96,"score":96},
+                {"source":"popcorn","value":90,"score":90},
+                {"source":"metacritic","value":79,"score":79},
+                {"source":"metacriticuser","value":8.1,"score":81},
+                {"source":"rogerebert","value":3.5,"score":88},
+                {"source":"myanimelist","value":8.6,"score":86}]}""",
+        )) as MdbList.Reply.Found
+        assertEquals(96, r.critics)
+        assertEquals(90, r.audience)
+        assertEquals(7.4, r.imdb!!, 0.001)
+        assertEquals(
+            mapOf("tmdb" to 75, "trakt" to 75, "letterboxd" to 74, "metacritic" to 79, "metacriticuser" to 81, "rogerebert" to 88, "myanimelist" to 86),
+            r.others,
+        )
+    }
+
+    @Test
+    fun sourcesAreReadInTheirOwnRangeOrAsPercentages() {
+        val r = MdbList.parseItem(200, json(
+            """{"ratings":[{"source":"letterboxd","value":74},{"source":"metacriticuser","value":81},
+               {"source":"rogerebert","value":null,"score":75},{"source":"trakt","value":0},{"source":"unknownsite","value":50}]}""",
+        )) as MdbList.Reply.Found
+        assertEquals(mapOf("letterboxd" to 74, "metacriticuser" to 81, "rogerebert" to 75), r.others)
+    }
+
+    @Test
+    fun scoresShowInTheOrderTheRowIsDrawnAndInTheSourcesOwnStyle() {
+        val s = Score(96, 90, 0L, 2024, 7.4, mapOf("tmdb" to 75, "letterboxd" to 74, "metacritic" to 79, "trakt" to 75), )
+        assertEquals(
+            listOf(RatingSource.Imdb, RatingSource.Tmdb, RatingSource.Trakt, RatingSource.Letterboxd, RatingSource.Tomatoes, RatingSource.Popcorn, RatingSource.Metacritic),
+            s.shown.map { it.first },
+        )
+        val text = s.shown.associate { (src, pct) -> src to src.text(pct) }
+        assertEquals("7.4", text[RatingSource.Imdb])
+        assertEquals("75%", text[RatingSource.Tmdb])
+        assertEquals("3.7", text[RatingSource.Letterboxd])
+        assertEquals("96%", text[RatingSource.Tomatoes])
+        assertEquals("90%", text[RatingSource.Popcorn])
+        assertEquals("79", text[RatingSource.Metacritic])
+    }
+
+    @Test
+    fun scoresSavedByAnOlderVersionLoadAndAreFetchedAgainOnce() {
+        val f = tmp.newFile("old-ratings.json")
+        f.writeText("""{"entries":{"m:1":{"critics":93,"audience":88,"fetched":$now,"year":2001,"imdb":7.9}},"day":0,"used":0}""")
+        val c = RatingsCache(f, { now })
+        val old = c.get("m:1")!!
+        assertEquals(93, old.critics)
+        assertNull(old.others)
+        assertFalse(c.isFresh(old))
+        c.put("m:1", old.copy(others = emptyMap()))
+        assertTrue(c.isFresh(c.get("m:1")!!))
+    }
+
     // ---------- Matching by title and year ----------
 
     @Test
@@ -88,9 +150,9 @@ class RatingsTest {
     @Test
     fun recentReleasesRefreshAfterADayOlderAfterAWeekMissingAfterThree() {
         val c = RatingsCache(null, { now })
-        val recent = Score(90, 80, fetched = now, year = 2026)
-        val older = Score(90, 80, fetched = now, year = 2001)
-        val none = Score(fetched = now, year = 2001)
+        val recent = Score(90, 80, fetched = now, year = 2026, others = emptyMap())
+        val older = Score(90, 80, fetched = now, year = 2001, others = emptyMap())
+        val none = Score(fetched = now, year = 2001, others = emptyMap())
         now += day - 1
         assertTrue(c.isFresh(recent))
         now += 1

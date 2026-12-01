@@ -26,9 +26,26 @@ data class Score(
     val year: Int? = null,
     /** IMDb rating out of 10, shown when Rotten Tomatoes has no score (common for Indian films). */
     val imdb: Double? = null,
+    /**
+     * Every other source (TMDB, Trakt, Letterboxd, Metacritic ...) from 0 to 100, keyed by
+     * [RatingSource.key]. Null on scores saved before these were read, so they are fetched again once.
+     */
+    val others: Map<String, Int>? = null,
 ) {
-    val none: Boolean get() = critics == null && audience == null && imdb == null
+    val none: Boolean get() = critics == null && audience == null && imdb == null && others.isNullOrEmpty()
     val fresh: Boolean get() = (critics ?: 0) >= 60
+
+    /** Whatever MDBList had for [source], as 0 to 100. */
+    fun percent(source: RatingSource): Int? = when (source) {
+        RatingSource.Tomatoes -> critics
+        RatingSource.Popcorn -> audience
+        RatingSource.Imdb -> imdb?.let { (it * 10).toInt().coerceIn(1, 100) }
+        else -> others?.get(source.key)
+    }
+
+    /** Sources that have a score, in the order they are drawn. */
+    val shown: List<Pair<RatingSource, Int>>
+        get() = RatingSource.entries.mapNotNull { s -> percent(s)?.let { s to it } }
 }
 
 /**
@@ -59,6 +76,7 @@ class RatingsCache(private val file: File?, private val clock: () -> Long, priva
     fun get(key: String): Score? = synchronized(lock) { data.entries[key] }
 
     fun isFresh(s: Score): Boolean {
+        if (s.others == null) return false
         val age = clock() - s.fetched
         val maxAge = when {
             s.none -> 3 * DAY
@@ -179,7 +197,7 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
                 }
                 if (id == null) {
                     AppLog.d("Ratings", "No confident match for $key")
-                    return@withContext keep(key, Score(fetched = clock(), year = y))
+                    return@withContext keep(key, Score(fetched = clock(), year = y, others = emptyMap()))
                 }
                 if (!cache.spend()) {
                     AppLog.i("Ratings", "Daily request budget used; showing saved scores until tomorrow")
@@ -190,9 +208,9 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
                     is MdbList.Reply.Found -> {
                         AppLog.d("Ratings", "$key (tmdb $type $id): critics ${r.critics ?: "-"}, audience ${r.audience ?: "-"}, imdb ${r.imdb ?: "-"}")
                         onMeta?.invoke(key, r)
-                        keep(key, Score(r.critics, r.audience, clock(), y, r.imdb))
+                        keep(key, Score(r.critics, r.audience, clock(), y, r.imdb, r.others))
                     }
-                    MdbList.Reply.NotFound -> keep(key, Score(fetched = clock(), year = y))
+                    MdbList.Reply.NotFound -> keep(key, Score(fetched = clock(), year = y, others = emptyMap()))
                     MdbList.Reply.LimitReached -> {
                         AppLog.w("Ratings", "MDBList limit reached; pausing until tomorrow")
                         cache.pauseToday()

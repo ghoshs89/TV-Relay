@@ -167,19 +167,18 @@ fun MovieDetailScreen(m: Movie) {
     val trailerId = remember(info, tmdb) { Trailers.pick(info?.trailer, tmdb?.videos.orEmpty(), tmdb?.language) }
     val trailerAllowed = app.session.profile?.kids != true
 
-    val rating = tmdb?.rating ?: info?.rating ?: m.rating.takeIf { it > 0 }
     val tp = remember(m.name) { TitleParts.parse(m.name) }
     val cert = tmdb?.certification ?: app.catalog.movieMeta(m.id)?.cert
     val isDub = app.catalog.isDubbedMovie(m)
     val meta = listOfNotNull(
         tmdb?.year ?: info?.year ?: m.year,
-        cert,
         if (isDub) "Hindi dubbed" else null,
         tp.tag, tp.region,
         info?.durationSecs?.takeIf { it > 0 }?.let { fmtDuration(it * 1000L) },
-        rating?.let { "%.1f/10".format(it) },
         tmdb?.genres?.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(", ") ?: info?.genre,
     )
+    val shownScore = if (store.settings.ratingsKey.isNotBlank()) score else null
+    val hasRatings = ratingsToShow(shownScore, tmdb?.rating).isNotEmpty()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Phones in landscape are short: smaller title, everything scrolls.
@@ -190,10 +189,10 @@ fun MovieDetailScreen(m: Movie) {
             Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
                 TitleOrLogo(m.name, tmdb?.logo, compact)
                 Spacer(Modifier.height(10.dp))
-                if (meta.isNotEmpty()) Text(meta.joinToString("   ·   "), color = Palette.dim, fontSize = Type.body)
-                if (store.settings.ratingsKey.isNotBlank() && score?.none == false) {
-                    Spacer(Modifier.height(8.dp))
-                    RtScores(score)
+                MetaLine(meta, cert)
+                if (hasRatings) {
+                    Spacer(Modifier.height(10.dp))
+                    RatingsRow(shownScore, tmdb?.rating)
                 }
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -361,19 +360,18 @@ fun SeriesDetailScreen(s: Series) {
     val trailerId = remember(info, tmdb) { Trailers.pick(info?.trailer, tmdb?.videos.orEmpty(), tmdb?.language) }
     val trailerAllowed = app.session.profile?.kids != true
 
-    val rating = tmdb?.rating ?: info?.rating ?: s.rating.takeIf { it > 0 }
     val tp = remember(s.name) { TitleParts.parse(s.name) }
     val cert = tmdb?.certification ?: app.catalog.seriesMeta(s.id)?.cert
     val isDub = app.catalog.isDubbedSeries(s)
     val meta = listOfNotNull(
         tmdb?.year ?: info?.year ?: s.year,
-        cert,
         if (isDub) "Hindi dubbed" else null,
         tp.tag, tp.region,
         if (seasonKeys.isNotEmpty()) "${seasonKeys.size} season${if (seasonKeys.size == 1) "" else "s"}" else null,
-        rating?.let { "%.1f/10".format(it) },
         tmdb?.genres?.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(", ") ?: info?.genre,
     )
+    val shownScore = if (store.settings.ratingsKey.isNotBlank()) score else null
+    val hasRatings = ratingsToShow(shownScore, tmdb?.rating).isNotEmpty()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 480.dp
@@ -383,10 +381,10 @@ fun SeriesDetailScreen(s: Series) {
             Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
                 TitleOrLogo(s.name, tmdb?.logo, compact)
                 Spacer(Modifier.height(10.dp))
-                if (meta.isNotEmpty()) Text(meta.joinToString("   ·   "), color = Palette.dim, fontSize = Type.body)
-                if (store.settings.ratingsKey.isNotBlank() && score?.none == false) {
-                    Spacer(Modifier.height(8.dp))
-                    RtScores(score)
+                MetaLine(meta, cert)
+                if (hasRatings) {
+                    Spacer(Modifier.height(10.dp))
+                    RatingsRow(shownScore, tmdb?.rating)
                 }
                 Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

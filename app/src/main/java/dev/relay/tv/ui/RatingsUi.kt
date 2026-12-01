@@ -1,7 +1,13 @@
 package dev.relay.tv.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
@@ -10,10 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import dev.relay.tv.data.RatingSource
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
@@ -22,60 +34,101 @@ import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Score
 
-/** Relay's own simple marks, not Rotten Tomatoes' logos. */
+/** Colours for poster badges, and the tipped popcorn tub (no spilled-popcorn logo file was available). */
 val RtRed = Color(0xFFE5482D)
 val RtGreen = Color(0xFF5BB85D)
 private val Popcorn = Color(0xFFF5C451)
-private val ImdbYellow = Color(0xFFF5C518)
 
-/** "Critics 93%   Audience 88%   Rotten Tomatoes" under a title. Shows nothing without a score. */
+/**
+ * A picture bundled in the app's assets folder (logos and badges ship as SVG files there so one
+ * folder can be swapped without touching code). Draws nothing until it has loaded.
+ */
 @Composable
-fun RtScores(score: Score?) {
-    if (score == null || score.none) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        score.critics?.let { c ->
-            TomatoMark(fresh = c >= 60)
-            Spacer(Modifier.width(6.dp))
-            Text("Critics $c%", color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(18.dp))
-        }
-        score.audience?.let { a ->
-            PopcornMark(full = a >= 60)
-            Spacer(Modifier.width(6.dp))
-            Text("Audience $a%", color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(18.dp))
-        }
-        if (score.critics != null || score.audience != null) {
-            Text("Rotten Tomatoes", color = Palette.dim, fontSize = Type.label)
-        } else {
-            score.imdb?.let { i ->
-                // No Rotten Tomatoes score (common for Hindi and Bengali films): show IMDb instead.
-                Text(
-                    "IMDb", Modifier.background(ImdbYellow, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
-                    color = Color.Black, fontSize = Type.label, fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("%.1f".format(i), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold)
-            }
-        }
+fun AssetSvg(path: String, modifier: Modifier, contentDescription: String? = null) {
+    val ctx = LocalContext.current
+    val request = remember(path) {
+        ImageRequest.Builder(ctx).data("file:///android_asset/$path").decoderFactory(SvgDecoder.Factory()).crossfade(false).build()
+    }
+    AsyncImage(model = request, contentDescription = contentDescription, modifier = modifier, contentScale = ContentScale.Fit)
+}
+
+/** Everything the page should show: MDBList's scores, plus TMDB's own when MDBList has no TMDB entry. */
+fun ratingsToShow(score: Score?, tmdbRating: Double?): List<Pair<RatingSource, Int>> {
+    val have = score?.shown.orEmpty()
+    val tmdb = tmdbRating?.takeIf { it > 0.0 && it <= 10.0 && have.none { (s, _) -> s == RatingSource.Tmdb } }
+        ?.let { RatingSource.Tmdb to (it * 10).toInt().coerceIn(1, 100) }
+    return if (tmdb == null) have else (have + tmdb).sortedBy { it.first.ordinal }
+}
+
+/**
+ * The row under a film or series title: each source's logo, then its score in that source's own
+ * style (IMDb 7.4, Letterboxd 3.7, Metacritic 79, Rotten Tomatoes 96%). Only sources that have a
+ * score are drawn. [compact] is for the Home picture: IMDb and Rotten Tomatoes only.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RatingsRow(score: Score?, tmdbRating: Double?, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val all = ratingsToShow(score, tmdbRating)
+    val shown = if (compact) all.filter { it.first in compactSources } else all
+    if (shown.isEmpty()) return
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { (source, pct) -> RatingEntry(source, pct) }
     }
 }
 
-/** A red tomato for 60% or higher, a green splat below. */
+private val compactSources = setOf(RatingSource.Imdb, RatingSource.Tomatoes)
+
 @Composable
-private fun TomatoMark(fresh: Boolean) {
-    Canvas(Modifier.size(18.dp)) {
-        val r = size.minDimension / 2
-        val c = Offset(size.width / 2, size.height / 2 + r * 0.08f)
-        if (fresh) {
-            drawCircle(RtRed, r * 0.86f, c)
-            drawOval(RtGreen, Offset(c.x - r * 0.45f, c.y - r * 1.02f), Size(r * 0.9f, r * 0.36f))
-        } else {
-            drawCircle(RtGreen, r * 0.55f, c)
-            for (i in 0 until 6) {
-                val a = Math.toRadians(i * 60.0 + 15)
-                drawCircle(RtGreen, r * 0.26f, Offset(c.x + (r * 0.66f * Math.cos(a)).toFloat(), c.y + (r * 0.66f * Math.sin(a)).toFloat()))
-            }
+private fun RatingEntry(source: RatingSource, pct: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RatingLogo(source, pct)
+        Spacer(Modifier.width(7.dp))
+        Text(source.text(pct), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The source's logo at a common height; sources without a logo file get a small lettered chip. */
+@Composable
+private fun RatingLogo(source: RatingSource, pct: Int) {
+    val h = 22.dp
+    when (source) {
+        RatingSource.Imdb -> AssetSvg("logos/imdb.svg", Modifier.height(18.dp).width(36.dp), "IMDb")
+        RatingSource.Tmdb -> AssetSvg("logos/tmdb.svg", Modifier.height(h).width(31.dp), "TMDB")
+        RatingSource.Trakt -> AssetSvg("logos/trakt.svg", Modifier.size(h), "Trakt")
+        RatingSource.Letterboxd -> AssetSvg("logos/letterboxd.svg", Modifier.height(18.dp).width(38.dp), "Letterboxd")
+        RatingSource.Tomatoes ->
+            AssetSvg(if (pct >= 60) "logos/tomato-fresh.svg" else "logos/tomato-rotten.svg", Modifier.size(h), "Rotten Tomatoes critics")
+        RatingSource.Popcorn ->
+            if (pct >= 60) AssetSvg("logos/popcorn-full.svg", Modifier.height(h).width(17.dp), "Rotten Tomatoes audience")
+            else PopcornMark(full = false)
+        RatingSource.Metacritic -> AssetSvg("logos/metacritic.svg", Modifier.size(h), "Metacritic")
+        RatingSource.MetacriticUser -> NameChip("MC users")
+        RatingSource.RogerEbert -> NameChip("Ebert")
+        RatingSource.MyAnimeList -> NameChip("MAL")
+    }
+}
+
+@Composable
+private fun NameChip(name: String) {
+    Text(
+        name, Modifier.border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.Bold,
+    )
+}
+
+/** The year, length and genres line, with the age certificate in an outlined box as on streaming apps. */
+@Composable
+fun MetaLine(parts: List<String>, certificate: String?) {
+    if (parts.isEmpty() && certificate == null) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (parts.isNotEmpty()) Text(parts.joinToString("   ·   "), color = Palette.dim, fontSize = Type.body)
+        if (certificate != null) {
+            if (parts.isNotEmpty()) Spacer(Modifier.width(12.dp))
+            Text(
+                certificate,
+                Modifier.border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
