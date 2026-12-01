@@ -11,7 +11,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,28 +105,28 @@ class DocumentationScreenshotsTest {
         if (layout == "tv") {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Continue watching")
-                leaveSidebar()
+                focusOn(dev.relay.tv.data.TitleParts.parse(app.catalog.movies.first().name).title, substring = false)
                 capture(folder, "home")
                 scenario.onActivity { app.ui.tab = 1 }
                 // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
                 waitFor("All channels")
-                leaveSidebar()
+                focusOn("All channels", substring = false)
                 capture(folder, "live-tv")
                 scenario.onActivity { app.ui.liveGrid = true }
                 waitFor("Programme ", substring = true)
-                leaveSidebar()
+                focusOn("Programme ")
                 capture(folder, "guide")
                 scenario.onActivity { app.ui.tab = 2 }
                 waitFor("Recently added")
-                leaveSidebar()
+                focusOn("Browse all categories")
                 capture(folder, "movies")
                 scenario.onActivity { app.ui.tab = 3 }
                 waitFor("Recently added")
-                leaveSidebar()
+                focusOn("Browse all categories")
                 capture(folder, "series")
                 scenario.onActivity { app.ui.tab = 5 }
                 waitFor("About & diagnostics")
-                leaveSidebar()
+                focusOn("Playback & subtitles")
                 capture(folder, "settings")
                 // The film page and Sources screens are extras: if one fails, the rest of the gallery still gets made.
                 try {
@@ -168,7 +170,27 @@ class DocumentationScreenshotsTest {
         }
     }
 
-    /** Moves focus out of the expanded sidebar into the page, so the page isn't covered when captured. */
+    private fun step(message: String) {
+        android.util.Log.i("RelayTest", message)
+    }
+
+    /**
+     * Puts focus on the first item showing [label], so the sidebar folds away and the page isn't covered when
+     * captured. Falls back to the remote's keys when the item can't take focus that way.
+     */
+    private fun focusOn(label: String, substring: Boolean = true) {
+        try {
+            compose.onAllNodes(hasText(label, substring = substring)).onFirst()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
+            step("focused \"$label\"")
+        } catch (e: Throwable) {
+            android.util.Log.w("RelayTest", "focusOn(\"$label\") used the keys instead: $e")
+            leaveSidebar()
+        }
+        Thread.sleep(1_200)
+    }
+
+    /** Moves focus out of the expanded sidebar into the page with the remote's keys (the fallback). */
     private fun leaveSidebar() {
         repeat(3) {
             // Left reaches the sidebar's current item (FocusProbe then has no key); Right goes into the page.
@@ -186,40 +208,42 @@ class DocumentationScreenshotsTest {
 
     /** A film page with its Sources button, Choose a source, and one copy's details (the "i"). */
     private fun captureSources(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
-        scenario.onActivity { app.ui.tab = 2 }
-        waitFor("Recently added")
-        leaveSidebar()
-        // Down until a poster has focus (focus may begin on the chips), then open it.
-        repeat(4) {
-            if (dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") != true) {
-                device.pressDPadDown()
-                Thread.sleep(600)
-            }
+        // "See all" shows a title and "year · rating" under each poster, so a poster can be found and opened.
+        scenario.onActivity { app.ui.tab = 2; app.ui.movieSeeAll = true }
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(hasText(" · ", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue("A poster should have focus (focus: ${dev.relay.tv.ui.FocusProbe.lastKey})", dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") == true)
-        device.pressDPadCenter()
+        step("film grid shown")
+        compose.onAllNodes(hasText(" · ", substring = true) and hasClickAction()).onFirst().performClick()
         waitFor("Sources (5)") // the add-on's four copies and the library's own
+        step("film page shown")
+        Thread.sleep(800)
         capture(folder, "movie-detail")
         compose.onNodeWithText("Sources (5)").performClick()
         waitFor("Choose a source")
         capture(folder, "sources", settleMs = 900)
+        step("sources shown")
         compose.onAllNodesWithText("i").onFirst().performClick()
         waitFor("Release")
         capture(folder, "source-details", settleMs = 600)
+        step("details shown")
         repeat(3) { device.pressBack(); Thread.sleep(500) } // details, the list, the film page
+        scenario.onActivity { app.ui.movieSeeAll = false }
     }
 
     /** The player's Audio · Info panel (two audio tracks), then Stats for nerds over the paused picture. */
     private fun captureAudioAndStats(layout: String, folder: java.io.File) {
         val tv = layout == "tv"
         if (tv) device.pressMenu() else device.findObject(By.text("Audio · Info"))?.click()
-        assertTrue("The options panel should open", device.wait(Until.hasObject(By.text("Stats for nerds")), 6_000))
+        waitFor("Stats for nerds")
+        step("audio panel shown")
         capture(folder, if (tv) "audio-info" else "phone-audio-info", settleMs = 600)
-        device.findObject(By.text("Stats for nerds"))?.click()
+        compose.onNodeWithText("Stats for nerds").performClick()
         Thread.sleep(600)
         device.pressBack() // closes the panel; the stats stay on
         Thread.sleep(1_800)
         capture(folder, if (tv) "stats-for-nerds" else "phone-stats-for-nerds", settleMs = 300)
+        step("stats shown")
     }
 
     private fun captureKidsGallery(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {

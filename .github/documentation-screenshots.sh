@@ -37,7 +37,7 @@ gallery_ok=0
 grep -qF 'OK (1 test)' "$fixture/instrumentation.log" && gallery_ok=1
 # Extra captures are best effort: say which were skipped and why.
 echo "::group::Screenshots skipped by the gallery test"
-adb logcat -d -s RelayTest:W | tail -20 || true
+adb logcat -d -s RelayTest:I | tail -40 || true
 echo "::endgroup::"
 
 mkdir -p "gallery-$layout"
