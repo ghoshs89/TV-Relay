@@ -20,6 +20,8 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
 ## Documentation
 
 - [Getting started](https://github.com/ghoshs89/TV-Relay/wiki/Getting-Started) covers installation, provider sign-in, and navigation.
+- [The player](https://github.com/ghoshs89/TV-Relay/wiki/The-Player) *(pre-release)* covers choosing audio, Stats for nerds and the loading poster.
+- [TorBox and add-ons](https://github.com/ghoshs89/TV-Relay/wiki/TorBox-and-Add-ons) *(pre-release)* covers better copies of your films and series and the mark on each.
 - [Architecture and data flow](https://github.com/ghoshs89/TV-Relay/wiki/Architecture-and-Data-Flow) follows the catalog, guide, playback, and viewing state.
 - [Authentication and privacy](https://github.com/ghoshs89/TV-Relay/wiki/Authentication-and-Privacy) explains provider credentials, PINs, the phone companion, and optional services.
 - [Household sync and Play on TV](https://github.com/ghoshs89/TV-Relay/wiki/Household-Sync-and-Play-on-TV) covers pairing, encrypted sync, and playback handoff.
