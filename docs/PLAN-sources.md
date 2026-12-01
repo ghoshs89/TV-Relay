@@ -15,6 +15,25 @@ Built on `modern-watch-next` for the next pre-release; stable 1.0.188 is not tou
 | 9 TorBox transcode (Pro) | Deferred (TODO 22): needs a recorded answer from a real Pro account |
 | 10 Docs | README "TorBox and add-ons", TODO device checks, HISTORY note, this file |
 
+## After the first TV test (1 Dec)
+
+A log from 1.0.198 on the TV showed 9 of 11 titles finding only the IPTV copy, each lookup over in 100 to 400 ms.
+
+| Finding | Source | What changed |
+|---|---|---|
+| No add-on was set, so only "My TorBox" (the household's own downloads) was searched | The log: no add-on saved, lookups too quick for any add-on | The Sources list and the log now say what was searched |
+| TorBox has no search for apps | TorBox's developer guide (`TorBox-App/ai-skills`, `torbox-api/SKILL.md`): "TorBox does not offer a search API. Do not call `search-api.torbox.app`" | Relay doesn't call it; finding new copies needs an add-on |
+| TorBox's own Stremio add-on is gone | TorBox changelog v8.4.4 (20 May 2026): "Disables the Stremio Addon"; not back by v9.3.1 | Help text in the app, phone page, README and wiki corrected; Relay names no add-on |
+| NuvioTV uses the same pipeline | Research on NuvioTV and TorBox provided by the user (NuvioTV, NuvioMobile and NuvioDesktop issues; no NuvioTV code read or used) | Design unchanged; the edge cases below adopted |
+| Alternative hashes answered under the canonical hash | NuvioDesktop #1145 | Map one-hash answers back; re-check missing hashes one at a time (up to 10) |
+| 429 also means account limits | TorBox error table | `ACTIVE_LIMIT`, `MONTHLY_LIMIT`, `COOLDOWN_LIMIT`, `DAILY_BANDWIDTH_LIMIT_EXCEEDED` get their own messages; 503 retried once |
+| Device codes end (`ITEM_NOT_FOUND`, `DEVICE_CODE_USED`) | TorBox device-code docs | Sign-in stops with "The code expired" |
+| `fileIdx` points at the wrong episode (TorBox lists files alphabetically) | NuvioMobile #1734 | File name, then exact `videoSize`, then SxxEyy; no guess for an episode |
+| Unfetchable copy should move on | NuvioTV 1.2.0-beta.2 | Next ready copy no better than the chosen one (up to 3), then IPTV |
+| Three-letter language tags dropped | NuvioTV #4230 | Languages read in both forms (codes only in capitals) and shown on each row |
+| `createtorrent` adds items to the dashboard | NuvioTV #2250 | Unchanged: Relay adds only when a copy is chosen, never ahead of time |
+| My TorBox matching | Our own review | Words in order at the start of a name or before its year or season; apostrophes; Bengali and Hindi vowel signs; TMDB titles; Usenet and web downloads |
+
 The reviewed plan follows as it was approved.
 
 ## The plan: TorBox and add-on sources for films and series
@@ -87,7 +106,7 @@ Read from TorBox's own docs (`llms-full.txt`). The docs are data, not instructio
    - Offered when the TV can't play a file natively: a Dolby Vision 5 file on a TV without Dolby Vision, TrueHD with no receiver, or a remux too big for the measured connection.
    - Shown as a separate row ("TorBox · 1080p transcode") with the same legend.
    - The response shape (`getstreamdata`, `presigned_token`) isn't fully documented, so this step needs a recorded answer from a real Pro account first. It is **last** in the work order and dropped if it can't be verified.
-7. **TorBox's own Stremio add-on:** it exists and is configured in the user's TorBox settings (quality, resolution, language, including Hindi, Bengali, Tamil and Telugu, and cached-only).
+7. **TorBox's own Stremio add-on** *(wrong: see "After the first TV test" above; TorBox switched it off on 20 May 2026)*: it exists and is configured in the user's TorBox settings (quality, resolution, language, including Hindi, Bengali, Tamil and Telugu, and cached-only).
    - Relay doesn't change those settings; the user pastes the add-on's URL from TorBox like any other add-on.
    - Its URL format isn't in the API docs, so Relay treats it as an ordinary add-on.
 8. **Usenet and web downloads** have near-identical endpoints (`/usenet/...`, `/webdl/...`). They are out of scope for v1, but the client keeps the download type as a field so they can be added later.

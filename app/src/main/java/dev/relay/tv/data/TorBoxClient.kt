@@ -42,7 +42,10 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         data class RateLimited(val retryAfterSec: Int) : Failure
         /** `404 DOWNLOAD_NOT_CACHED` for a cached-only add. */
         data object NotCached : Failure
-        /** `ACTIVE_LIMIT`, `DOWNLOAD_TOO_LARGE` and other refusals, with TorBox's own words. */
+        /**
+         * `ACTIVE_LIMIT`, `MONTHLY_LIMIT`, `COOLDOWN_LIMIT`, `DAILY_BANDWIDTH_LIMIT_EXCEEDED` (all 429, but not "wait N
+         * seconds"), `DOWNLOAD_TOO_LARGE` and other refusals, with TorBox's own words.
+         */
         data class Refused(val code: String?, val detail: String) : Failure
         data object Unreachable : Failure
     }
@@ -66,7 +69,13 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
 
     data class TbFile(val id: Long, val name: String, val size: Long, val mimetype: String?)
     data class CachedTorrent(val hash: String, val name: String, val size: Long, val files: List<TbFile>)
-    data class MyDownload(val id: Long, val name: String, val cached: Boolean, val files: List<TbFile>)
+    data class MyDownload(
+        val id: Long,
+        val name: String,
+        val cached: Boolean,
+        val files: List<TbFile>,
+        val type: Source.DownloadType = Source.DownloadType.TORRENT,
+    )
     data class DeviceStart(val deviceCode: String, val code: String, val verificationUrl: String, val friendlyUrl: String?, val intervalSec: Int, val expiresInSec: Int)
 
     // ---------- Calls ----------
@@ -75,21 +84,41 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
 
     /**
      * Which of [hashes] TorBox has cached, with the files inside each (`POST /torrents/checkcached`,
-     * `list_files=true`). Hashes are lower case; a hash missing from the answer isn't cached.
+     * `list_files=true`), keyed by the hash asked about (lower case); a hash missing from the result isn't cached.
+     *
+     * TorBox matches a torrent through its alternative hashes too, but answers under its own canonical hash, so an
+     * answer can carry a hash nobody asked about (NuvioDesktop #1145). A one-hash question maps its answer back onto
+     * that hash; after a batch, hashes left without an answer are asked about one at a time (up to [RECHECK_MAX])
+     * before they count as not cached.
      */
     suspend fun checkCached(key: String, hashes: List<String>): Result<Map<String, CachedTorrent>> {
-        if (hashes.isEmpty()) return Result.Ok(emptyMap())
+        val asked = hashes.map { it.lowercase() }.distinct()
+        if (asked.isEmpty()) return Result.Ok(emptyMap())
         val out = HashMap<String, CachedTorrent>()
-        for (chunk in hashes.distinct().chunked(200)) {
-            val body = Jsons.json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("hashes" to JsonArray(chunk.map { JsonPrimitive(it) }))))
-            val url = url("torrents/checkcached").newBuilder().addQueryParameter("format", "object").addQueryParameter("list_files", "true").build()
-            val req = Request.Builder().url(url).post(body.toRequestBody(JSON)).build()
-            when (val r = call(key, req) { d -> parseCached(d) }) {
-                is Result.Ok -> out.putAll(r.value)
-                is Result.Err -> return r
+        for (chunk in asked.chunked(200)) {
+            val r = checkBatch(key, chunk)
+            if (r is Result.Err) return r
+            val got = (r as Result.Ok).value
+            if (chunk.size == 1) {
+                got.values.firstOrNull()?.let { out[chunk[0]] = it }
+                continue
+            }
+            chunk.forEach { h -> got[h]?.let { out[h] = it } }
+            val strays = got.keys.any { it !in chunk }
+            if (strays) {
+                for (h in chunk.filter { it !in out }.take(RECHECK_MAX)) {
+                    val one = checkBatch(key, listOf(h))
+                    if (one is Result.Ok) one.value.values.firstOrNull()?.let { out[h] = it } else break
+                }
             }
         }
         return Result.Ok(out)
+    }
+
+    private suspend fun checkBatch(key: String, hashes: List<String>): Result<Map<String, CachedTorrent>> {
+        val body = Jsons.json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("hashes" to JsonArray(hashes.map { JsonPrimitive(it) }))))
+        val url = url("torrents/checkcached").newBuilder().addQueryParameter("format", "object").addQueryParameter("list_files", "true").build()
+        return call(key, Request.Builder().url(url).post(body.toRequestBody(JSON)).build()) { d -> parseCached(d) }
     }
 
     /** Adds a torrent: cached only unless [allowUncached] (which uses the account's hourly quota and a slot). */
@@ -108,11 +137,14 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         return call(key, Request.Builder().url(u).get().build()) { d -> filesOf(d.at("files")) }
     }
 
-    /** A one-time CDN link for a file (valid to start for 3 hours). The request URL holds the key: never logged. */
-    suspend fun link(key: String, torrentId: Long, fileId: Long): Result<String> {
-        val u = url("torrents/requestdl").newBuilder()
+    /**
+     * A one-time CDN link for a file (to be started within TorBox's window). The request URL holds the key: never
+     * logged. Torrents, Usenet and web downloads each have their own `requestdl` (`torrent_id`, `usenet_id`, `web_id`).
+     */
+    suspend fun link(key: String, id: Long, fileId: Long, type: Source.DownloadType = Source.DownloadType.TORRENT): Result<String> {
+        val u = url("${type.api}/requestdl").newBuilder()
             .addQueryParameter("token", key)
-            .addQueryParameter("torrent_id", torrentId.toString())
+            .addQueryParameter(type.idParam, id.toString())
             .addQueryParameter("file_id", fileId.toString())
             .addQueryParameter("redirect", "false")
             .build()
@@ -124,12 +156,16 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         val q = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(10).joinToString(" ").take(200)
         if (q.isEmpty()) return Result.Ok(emptyList())
         val u = url("downloads/search").newBuilder()
-            .addQueryParameter("query", q).addQueryParameter("type", "torrent").addQueryParameter("files", "true").addQueryParameter("limit", "50")
+            .addQueryParameter("query", q).addQueryParameter("files", "true").addQueryParameter("limit", "50")
             .build()
         return call(key, Request.Builder().url(u).get().build()) { d ->
             d.arr().orEmpty().mapNotNull { e ->
                 val id = e.at("id").long() ?: return@mapNotNull null
-                MyDownload(id, e.at("name").str().orEmpty(), e.at("cached").str() == "true" || e.at("download_state").str() in DONE, filesOf(e.at("files")))
+                MyDownload(
+                    id, e.at("name").str().orEmpty(),
+                    e.at("cached").str() == "true" || e.at("download_state").str() in DONE,
+                    filesOf(e.at("files")), Source.DownloadType.of(e.at("download_type").str()),
+                )
             }
         }
     }
@@ -153,8 +189,14 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         val body = Jsons.json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("device_code" to JsonPrimitive(deviceCode))))
         val req = Request.Builder().url(url("user/auth/device/token")).post(body.toRequestBody(JSON)).build()
         return when (val r = call(null, req) { d -> d.at("access_token").str() }) {
-            // Not approved yet: TorBox answers with an error until then.
-            is Result.Err -> if (r.failure is Failure.Refused || r.failure is Failure.NotCached) Result.Ok(null) else r
+            // Not approved yet: 400 DEVICE_CODE_NOT_USED. Expired (404 ITEM_NOT_FOUND) or already used
+            // (400 DEVICE_CODE_USED) end the sign-in: polling on would only wait out the clock.
+            is Result.Err -> {
+                val f = r.failure
+                if (f is Failure.Refused && f.code in DEVICE_ENDED) Result.Err(Failure.Refused(f.code, "The code expired. Start again to get a new one."))
+                else if (f is Failure.Refused || f is Failure.NotCached) Result.Ok(null)
+                else r
+            }
             is Result.Ok -> r
         }
     }
@@ -165,20 +207,33 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
 
     private fun get(path: String) = Request.Builder().url(url(path)).get().build()
 
-    private suspend fun <T> call(key: String?, req: Request, read: (JsonElement) -> T): Result<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T> call(key: String?, req: Request, read: (JsonElement) -> T): Result<T> {
+        val first = callOnce(key, req, read)
+        // 503 DOWNLOAD_SERVER_OFFLINE: a storage node is briefly away; one retry after a short pause.
+        if (first is Result.Err && (first.failure as? Failure.Refused)?.code == "DOWNLOAD_SERVER_OFFLINE") {
+            kotlinx.coroutines.delay(1_500)
+            return callOnce(key, req, read)
+        }
+        return first
+    }
+
+    private suspend fun <T> callOnce(key: String?, req: Request, read: (JsonElement) -> T): Result<T> = withContext(Dispatchers.IO) {
         val r = if (key != null) req.newBuilder().header("Authorization", "Bearer $key").build() else req
         try {
             http.newCall(r).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 val json = runCatching { Jsons.json.parseToJsonElement(text) }.getOrNull()
                 val error = json.at("error").str()
-                val detail = json.at("detail").str() ?: resp.message
+                // A 422 is FastAPI's {"detail": [...]}, not a sentence.
+                val detail = (json.at("detail") as? JsonPrimitive)?.content ?: resp.message
                 when {
+                    // Account limits also come as 429 but aren't "wait a few seconds"; the code says which.
+                    resp.code == 429 && error in LIMITS -> Result.Err(Failure.Refused(error, detail.take(200)))
                     resp.code == 429 -> Result.Err(Failure.RateLimited(resp.header("Retry-After")?.toIntOrNull()?.coerceIn(1, 3600) ?: 60))
                     resp.code == 401 -> Result.Err(Failure.BadKey)
                     error == "DOWNLOAD_NOT_CACHED" -> Result.Err(Failure.NotCached)
                     resp.code == 403 -> Result.Err(Failure.NotAllowed(detail))
-                    !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error, detail.take(200)))
+                    !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200)))
                     else -> Result.Ok(read(json.at("data") ?: JsonObject(emptyMap())))
                 }
             }
@@ -193,6 +248,9 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         val DEFAULT_BASE = "https://api.torbox.app/".toHttpUrl()
         private val JSON = "application/json".toMediaType()
         private val DONE = setOf("completed", "cached", "uploading")
+        private val LIMITS = setOf("ACTIVE_LIMIT", "MONTHLY_LIMIT", "COOLDOWN_LIMIT", "DAILY_BANDWIDTH_LIMIT_EXCEEDED")
+        private val DEVICE_ENDED = setOf("ITEM_NOT_FOUND", "DEVICE_CODE_USED")
+        const val RECHECK_MAX = 10
         private val VIDEO_EXT = Regex("(?i)\\.(mkv|mp4|m4v|avi|ts|m2ts|mov|webm)$")
         private val SXXEYY = Regex("(?i)s(\\d{1,2})[ ._-]?e(\\d{1,3})|(\\d{1,2})x(\\d{2,3})")
 
@@ -216,14 +274,21 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         fun isVideo(f: TbFile): Boolean = f.mimetype?.startsWith("video/") == true || VIDEO_EXT.containsMatchIn(f.name)
 
         /**
-         * The file to play: the add-on's file name when it is there; for an episode, the file whose name says that
-         * season and episode; for a film, the largest video. Samples and extras are skipped.
+         * The file to play: the add-on's file name when it is there; then the file of exactly the add-on's
+         * `videoSize`; for an episode, the file whose name says that season and episode (none rather than a guess);
+         * for a film, the largest video. Samples and extras are skipped.
+         *
+         * The add-on's `fileIdx` is never used: it counts files in the torrent's own order, while TorBox lists them
+         * alphabetically, so in season packs without SxxEyy names it points at the wrong episode (NuvioMobile #1734).
          */
-        fun pickFile(files: List<TbFile>, fileName: String?, season: Int?, episode: Int?): TbFile? {
+        fun pickFile(files: List<TbFile>, fileName: String?, season: Int?, episode: Int?, videoSize: Long? = null): TbFile? {
             val videos = files.filter { isVideo(it) && !it.name.contains("sample", ignoreCase = true) }
             if (fileName != null) {
                 val base = fileName.substringAfterLast('/')
                 videos.firstOrNull { it.name.substringAfterLast('/').equals(base, ignoreCase = true) }?.let { return it }
+            }
+            if (videoSize != null && videoSize > 0) {
+                videos.filter { it.size == videoSize }.singleOrNull()?.let { return it }
             }
             if (season != null && episode != null) {
                 return videos.filter { f ->

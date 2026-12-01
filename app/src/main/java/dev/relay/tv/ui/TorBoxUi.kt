@@ -57,8 +57,8 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
             onDismiss = { fromPhone = false },
             onSignedIn = {},
             title = "TorBox and add-ons from your phone",
-            subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\": paste your TorBox key or add-on " +
-                "addresses (for example the TorBox add-on from your TorBox settings). Each is checked before it is saved.",
+            subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\": paste your TorBox key or the " +
+                "addresses of Stremio-style add-ons you use with TorBox (set up with your TorBox key on the add-on's own page). Each is checked before it is saved.",
             scope = dev.relay.tv.companion.CompanionScope.KEYS,
         )
         return
@@ -69,7 +69,9 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
         Text("TorBox and add-ons", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
             "Optional. With a TorBox account, films and series in your library can also play from better copies (4K, HDR, better " +
-                "sound), found in your own TorBox downloads and through add-ons you add. Without one, Relay plays your IPTV copies as always.",
+                "sound). Relay looks in your own TorBox downloads. TorBox itself can't search for new copies (and its own add-on was " +
+                "switched off in May 2026), so to find copies you don't have yet, add a Stremio-style add-on that works with TorBox. " +
+                "Without any of this, Relay plays your IPTV copies as always.",
             fontSize = Type.small, color = Palette.dim,
         )
         val status = when {
@@ -79,7 +81,9 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
         }
         Text("TorBox: $status", fontSize = Type.body, color = Palette.text)
         Text(
-            "Add-ons: " + if (s.addonUrls.isEmpty()) "none" else s.addonUrls.joinToString(", ") { AddonClient.displayName("", it).removePrefix(" · ") },
+            "Add-ons: " + if (s.addonUrls.isEmpty()) {
+                if (s.torboxKey.isBlank()) "none" else "none. Only your TorBox downloads are searched."
+            } else s.addonUrls.joinToString(", ") { AddonClient.displayName("", it).removePrefix(" · ") },
             fontSize = Type.body, color = Palette.text,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -134,7 +138,16 @@ private fun TorBoxSignIn(onDone: () -> Unit) {
                     onDone()
                     return@LaunchedEffect
                 }
-                is TorBoxClient.Result.Err -> if (t.failure is TorBoxClient.Failure.RateLimited) delay((t.failure as TorBoxClient.Failure.RateLimited).retryAfterSec * 1000L)
+                is TorBoxClient.Result.Err -> when (val f = t.failure) {
+                    is TorBoxClient.Failure.RateLimited -> delay(f.retryAfterSec * 1000L)
+                    // Expired or already used: TorBox won't accept this code any more.
+                    is TorBoxClient.Failure.Refused -> {
+                        start = null
+                        message = f.detail
+                        return@LaunchedEffect
+                    }
+                    else -> Unit
+                }
             }
         }
         start = null

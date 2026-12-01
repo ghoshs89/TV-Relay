@@ -23,7 +23,40 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         val episode: Int? = null,
         /** The library's own copy, always offered. */
         val iptv: Source,
+        /**
+         * Other names for the title (TMDB's title and original title) for matching the user's own TorBox files when
+         * the library's name doesn't: Bengali or Hindi library names, dubbed titles.
+         */
+        val altTitles: List<String> = emptyList(),
     )
+
+    /**
+     * What one lookup did, for the log and the line under the Sources legend. Never holds a key, an add-on address
+     * or a link: only counts, names and TorBox's error codes.
+     */
+    data class Report(
+        val mine: Int = 0,
+        val mineSearched: Int = 0,
+        val minePart: Boolean = false,
+        val addons: Int = 0,
+        val addonCopies: Int = 0,
+        val hashes: Int = 0,
+        val cached: Int = 0,
+        val imdb: Boolean = false,
+        val failures: List<String> = emptyList(),
+        val ms: Long = 0,
+    ) {
+        fun logLine(id: String): String = buildString {
+            append("Sources $id: IPTV 1")
+            append(" · My TorBox $mine")
+            if (minePart) append(" ($mineSearched of yours searched)")
+            append(" · add-ons ").append(if (addons == 0) "none" else "$addons gave $addonCopies")
+            if (hashes > 0) append(" · TorBox ready $cached of $hashes")
+            append(" · IMDb ").append(if (imdb) "yes" else "no")
+            if (failures.isNotEmpty()) append(" · failed: ").append(failures.joinToString(", "))
+            append(" · $ms ms")
+        }
+    }
 
     private val addonNames = ConcurrentHashMap<String, String>()
 
@@ -31,64 +64,104 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
      * Every copy found, with the IPTV copy included. [onUpdate] gets the list as each part arrives (IPTV at once, then
      * the user's TorBox files, then add-ons), so the Sources sheet can fill in while slow add-ons answer.
      */
-    suspend fun find(q: Query, key: String, addonUrls: List<String>, onUpdate: (List<Source>) -> Unit = {}): List<Source> {
+    suspend fun find(q: Query, key: String, addonUrls: List<String>, onUpdate: (List<Source>) -> Unit = {}): List<Source> =
+        findWithReport(q, key, addonUrls, onUpdate).first
+
+    suspend fun findWithReport(q: Query, key: String, addonUrls: List<String>, onUpdate: (List<Source>) -> Unit = {}): Pair<List<Source>, Report> {
+        val started = System.nanoTime()
+        val failures = java.util.Collections.synchronizedList(ArrayList<String>())
         val found = ArrayList<Source>()
         found += q.iptv
         onUpdate(found.toList())
+        var mineSearched = 0
+        var addonCopies = 0
+        var hashCount = 0
+        var cachedCount = 0
         coroutineScope {
-            val mine = async { if (key.isBlank()) emptyList() else withTimeoutOrNull(8_000) { myTorBox(q, key) }.orEmpty() }
+            val mine = async {
+                if (key.isBlank()) emptyList()
+                else withTimeoutOrNull(8_000) { myTorBox(q, key, failures) { mineSearched = it } } ?: emptyList<Source>().also { failures += "My TorBox: timeout" }
+            }
             val fromAddons = addonUrls.map { base ->
                 async {
                     if (q.imdbId == null) return@async emptyList()
                     val name = addonNames[base] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest?.name?.also { addonNames[base] = it } ?: "Add-on"
-                    withTimeoutOrNull(9_000) { addons.streams(base, name, q.tv, q.imdbId, q.season, q.episode) }.orEmpty()
+                    withTimeoutOrNull(9_000) { addons.streams(base, name, q.tv, q.imdbId, q.season, q.episode) } ?: emptyList<Source>().also { failures += "$name: timeout" }
                 }
             }
             mine.await().let { found += it; onUpdate(found.toList()) }
             val raw = fromAddons.awaitAll().flatten()
-            found += checkHashes(raw, key, q)
+            addonCopies = raw.size
+            val checked = checkHashes(raw, key, q, failures)
+            hashCount = raw.count { it.kind is Source.Kind.TorBoxHash }
+            cachedCount = checked.count { it.kind is Source.Kind.TorBoxHash && it.readiness == Source.Readiness.READY }
+            found += checked
             onUpdate(found.toList())
         }
-        return dedupe(found)
+        val list = dedupe(found)
+        return list to Report(
+            mine = list.count { it.origin == Source.Origin.MY_TORBOX }, mineSearched = mineSearched, minePart = key.isNotBlank(),
+            addons = addonUrls.size, addonCopies = addonCopies, hashes = hashCount, cached = cachedCount,
+            imdb = q.imdbId != null, failures = failures.toList(), ms = (System.nanoTime() - started) / 1_000_000,
+        )
     }
 
     /** Torrent sources become "ready" when TorBox has them cached; without a key they can't play here at all. */
-    private suspend fun checkHashes(raw: List<Source>, key: String, q: Query): List<Source> {
+    private suspend fun checkHashes(raw: List<Source>, key: String, q: Query, failures: MutableList<String>): List<Source> {
         val hashSources = raw.filter { it.kind is Source.Kind.TorBoxHash }
         val direct = raw - hashSources.toSet()
         if (hashSources.isEmpty() || key.isBlank()) return direct
         val hashes = hashSources.map { (it.kind as Source.Kind.TorBoxHash).infoHash }
-        val cached = (torbox.checkCached(key, hashes) as? TorBoxClient.Result.Ok)?.value.orEmpty()
+        val cached = when (val r = torbox.checkCached(key, hashes)) {
+            is TorBoxClient.Result.Ok -> r.value
+            is TorBoxClient.Result.Err -> emptyMap<String, TorBoxClient.CachedTorrent>().also { failures += "TorBox cache check: ${codeOf(r.failure)}" }
+        }
         return direct + hashSources.map { s ->
             val k = s.kind as Source.Kind.TorBoxHash
-            val c = cached[k.infoHash] ?: return@map s
-            val file = TorBoxClient.pickFile(c.files, k.fileName, q.season, q.episode)
+            val c = cached[k.infoHash.lowercase()] ?: return@map s
+            val file = TorBoxClient.pickFile(c.files, k.fileName, q.season, q.episode, k.videoSize)
             val traits = if (file != null) SourceParser.traits("${s.label} ${file.name}", file.size).let { t -> if (t.height == null) t.copy(height = s.traits.height) else t } else s.traits
             s.copy(origin = Source.Origin.TORBOX, readiness = Source.Readiness.READY, traits = traits)
         }
     }
 
-    /** Films and episodes already in the user's TorBox account, matched by name and year (or season and episode). */
-    private suspend fun myTorBox(q: Query, key: String): List<Source> {
-        val words = TitleWords.of(q.title)
-        if (words.isEmpty()) return emptyList()
-        val items = (torbox.searchMine(key, words.joinToString(" ")) as? TorBoxClient.Result.Ok)?.value.orEmpty()
-        return items.filter { it.cached }.mapNotNull { d ->
-            val file = TorBoxClient.pickFile(d.files, null, q.season, q.episode) ?: return@mapNotNull null
-            val text = "${d.name} ${file.name}"
-            if (!TitleWords.matches(text, words, if (q.tv) null else q.year)) return@mapNotNull null
-            Source(
-                id = "mine:${d.id}:${file.id}", origin = Source.Origin.MY_TORBOX, originName = "My TorBox",
-                kind = Source.Kind.TorBoxFile(d.id, file.id), traits = SourceParser.traits(text, file.size),
-                readiness = Source.Readiness.READY, label = file.name.substringAfterLast('/'),
-            )
+    /**
+     * Films and episodes already in the user's TorBox account (torrents, Usenet and web downloads), matched by the
+     * title's words in order and the year (or season and episode). Tries TMDB's other titles only when the library's
+     * name finds nothing.
+     */
+    private suspend fun myTorBox(q: Query, key: String, failures: MutableList<String>, searched: (Int) -> Unit): List<Source> {
+        val titles = (listOf(q.title) + q.altTitles).map { TitleWords.of(it) }.filter { it.isNotEmpty() }.distinct().take(3)
+        var total = 0
+        for (words in titles) {
+            val items = when (val r = torbox.searchMine(key, words.joinToString(" "))) {
+                is TorBoxClient.Result.Ok -> r.value
+                is TorBoxClient.Result.Err -> {
+                    failures += "My TorBox: ${codeOf(r.failure)}"
+                    return emptyList()
+                }
+            }
+            total += items.size
+            searched(total)
+            val hits = items.filter { it.cached }.mapNotNull { d ->
+                val file = TorBoxClient.pickFile(d.files, null, q.season, q.episode) ?: return@mapNotNull null
+                val text = "${d.name} ${file.name}"
+                if (!TitleWords.matches(text, words, if (q.tv) null else q.year)) return@mapNotNull null
+                Source(
+                    id = "mine:${d.type.name}:${d.id}:${file.id}", origin = Source.Origin.MY_TORBOX, originName = "My TorBox",
+                    kind = Source.Kind.TorBoxFile(d.id, file.id, d.type), traits = SourceParser.traits(text, file.size),
+                    readiness = Source.Readiness.READY, label = file.name.substringAfterLast('/'),
+                )
+            }
+            if (hits.isNotEmpty()) return hits
         }
+        return emptyList()
     }
 
     private fun dedupe(list: List<Source>): List<Source> = list.distinctBy { s ->
         when (val k = s.kind) {
             is Source.Kind.TorBoxHash -> "h:${k.infoHash}:${k.fileIdx}"
-            is Source.Kind.TorBoxFile -> "f:${k.torrentId}:${k.fileId}"
+            is Source.Kind.TorBoxFile -> "f:${k.type}:${k.torrentId}:${k.fileId}"
             is Source.Kind.DirectUrl -> "u:${k.url}"
             is Source.Kind.Iptv -> "i:${k.streamId}"
         }
@@ -107,14 +180,14 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         val r = when (val k = s.kind) {
             is Source.Kind.DirectUrl -> Resolved.Play(k.url, k.headers)
             is Source.Kind.Iptv -> Resolved.Failed("IPTV copies play directly")
-            is Source.Kind.TorBoxFile -> linkOf(key, k.torrentId, k.fileId)
+            is Source.Kind.TorBoxFile -> linkOf(key, k.torrentId, k.fileId, k.type)
             is Source.Kind.TorBoxHash -> {
                 if (key.isBlank()) return Resolved.Failed("Sign in to TorBox to play this copy")
                 when (val added = torbox.add(key, k.infoHash, allowUncached = false)) {
                     is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(added.failure))
                     is TorBoxClient.Result.Ok -> {
                         val files = (torbox.files(key, added.value) as? TorBoxClient.Result.Ok)?.value.orEmpty()
-                        val file = TorBoxClient.pickFile(files, k.fileName, season, episode)
+                        val file = TorBoxClient.pickFile(files, k.fileName, season, episode, k.videoSize)
                             ?: return Resolved.Failed("TorBox has this torrent but not the right file in it")
                         linkOf(key, added.value, file.id)
                     }
@@ -135,41 +208,97 @@ class SourcesLookup(private val torbox: TorBoxClient, private val addons: AddonC
         }
     }
 
-    private suspend fun linkOf(key: String, torrentId: Long, fileId: Long): Resolved {
+    private suspend fun linkOf(key: String, id: Long, fileId: Long, type: Source.DownloadType = Source.DownloadType.TORRENT): Resolved {
         if (key.isBlank()) return Resolved.Failed("Sign in to TorBox to play this copy")
-        return when (val r = torbox.link(key, torrentId, fileId)) {
+        return when (val r = torbox.link(key, id, fileId, type)) {
             is TorBoxClient.Result.Ok -> if (r.value.startsWith("https://") || r.value.startsWith("http://")) Resolved.Play(r.value, emptyMap()) else Resolved.Failed("TorBox didn't give a link")
             is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(r.failure))
         }
     }
 
+    /**
+     * The chosen copy, or when it can't be resolved (gone from TorBox's cache, a limit, the right file missing), the
+     * next ready copies after it that are no better than it, up to [maxTries] in all; null when none resolved, so the
+     * caller plays IPTV. [onSkip] gets each failure's message as the next copy is tried.
+     */
+    suspend fun resolveFirst(
+        chosen: Source,
+        ranked: List<Source>,
+        key: String,
+        season: Int?,
+        episode: Int?,
+        maxTries: Int = 3,
+        onSkip: (Source, String) -> Unit = { _, _ -> },
+    ): Pair<Source, Resolved.Play>? {
+        val after = ranked.dropWhile { it.id != chosen.id }.drop(1)
+            .filter { it.readiness == Source.Readiness.READY && it.origin != Source.Origin.IPTV && (it.traits.height ?: 0) <= (chosen.traits.height ?: Int.MAX_VALUE) }
+        for (s in (listOf(chosen) + after).take(maxTries)) {
+            when (val r = resolve(s, key, season, episode)) {
+                is Resolved.Play -> return s to r
+                is Resolved.Failed -> onSkip(s, r.message)
+            }
+        }
+        return null
+    }
+
     companion object {
+        /** TorBox's error code, or the kind of failure, for the log. */
+        fun codeOf(f: TorBoxClient.Failure): String = when (f) {
+            TorBoxClient.Failure.BadKey -> "BAD_TOKEN"
+            is TorBoxClient.Failure.NotAllowed -> "PLAN_RESTRICTED"
+            is TorBoxClient.Failure.RateLimited -> "RATE_LIMIT ${f.retryAfterSec}s"
+            TorBoxClient.Failure.NotCached -> "DOWNLOAD_NOT_CACHED"
+            is TorBoxClient.Failure.Refused -> f.code ?: "refused"
+            TorBoxClient.Failure.Unreachable -> "unreachable"
+        }
+
         fun messageFor(f: TorBoxClient.Failure): String = when (f) {
             TorBoxClient.Failure.BadKey -> "TorBox didn't accept the saved key. Sign in again in Settings."
-            is TorBoxClient.Failure.NotAllowed -> "Your TorBox plan doesn't allow this: ${f.detail}"
+            is TorBoxClient.Failure.NotAllowed -> "Your TorBox plan doesn't include this."
             is TorBoxClient.Failure.RateLimited -> "TorBox is busy. Try again in ${f.retryAfterSec} s."
             TorBoxClient.Failure.NotCached -> "TorBox no longer has this copy ready."
             is TorBoxClient.Failure.Refused -> when (f.code) {
                 "ACTIVE_LIMIT" -> "Your TorBox downloads are all busy. Try again later."
-                "DOWNLOAD_TOO_LARGE" -> "This copy is too large for your TorBox plan."
-                else -> f.detail
+                "MONTHLY_LIMIT", "DAILY_BANDWIDTH_LIMIT_EXCEEDED" -> "You've reached TorBox's daily or monthly limit."
+                "COOLDOWN_LIMIT" -> "TorBox asks to wait a little before adding more."
+                "DOWNLOAD_TOO_LARGE" -> "This copy is too large for your TorBox plan (Free 10 GB, Essential and Standard 200 GB, Pro 1 TB)."
+                "DOWNLOAD_METADATA_ERROR", "DOWNLOAD_SERVER_OFFLINE" -> "TorBox couldn't get this copy just now. Try again in a minute."
+                else -> f.detail.ifBlank { "TorBox refused this copy." }
             }
             TorBoxClient.Failure.Unreachable -> "Couldn't reach TorBox."
         }
     }
 }
 
-/** Matching a library title against file and release names by its words (and year). */
+/**
+ * Matching a library title against file and release names: the title's words must appear in order and next to
+ * each other, at the start of a name or just before its year or season ("Pick.Up.Lines" isn't "Up"), and the year
+ * when there is one. Apostrophes are dropped before splitting
+ * ("Schindler's" is "schindlers", as release names write it); single letters other than numbers are dropped.
+ */
 object TitleWords {
-    private val SPLIT = Regex("[^\\p{L}\\p{N}]+")
+    // Letters, numbers and combining marks (Bengali and Hindi vowel signs are marks, not letters).
+    private val SPLIT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+    private val APOS = Regex("[\'\u2019`]")
     private val STOP = setOf("the", "a", "an", "of", "and", "&")
+    private val AFTER_TITLE = Regex("(19|20)\\d{2}|s\\d{1,2}(e\\d{1,3})?|\\d{1,2}x\\d{2,3}|season")
 
-    fun of(title: String): List<String> =
-        TitleParts.parse(title).title.lowercase().split(SPLIT).filter { it.isNotEmpty() && it !in STOP }.take(8)
+    fun of(title: String): List<String> = significant(tokens(TitleParts.parse(title).title)).take(8)
+
+    private fun significant(t: List<String>) = t.filter { it !in STOP && (it.length > 1 || it.all(Char::isDigit)) }
+
+    private fun tokens(text: String): List<String> = APOS.replace(text.lowercase(), "").split(SPLIT).filter { it.isNotEmpty() }
 
     fun matches(text: String, words: List<String>, year: String?): Boolean {
-        val have = text.lowercase().split(SPLIT).filter { it.isNotEmpty() }.toSet()
-        if (!words.all { it in have }) return false
+        if (words.isEmpty()) return false
+        // Stop words are dropped from both sides, so "The Lord of the Rings" matches "Lord.of.the.Rings".
+        val have = significant(tokens(text))
+        // Release names start with the title and put the year or season right after it, so a run counts at the start
+        // of a name or when the year, a season or an episode follows it ("Up.2009", not "Pick.Up.Lines.2009").
+        val run = (0..have.size - words.size).any { i ->
+            words.indices.all { j -> have[i + j] == words[j] } && (i == 0 || have.getOrNull(i + words.size)?.let { AFTER_TITLE.matches(it) } == true)
+        }
+        if (!run) return false
         val y = year?.trim()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: return true
         return y in have
     }

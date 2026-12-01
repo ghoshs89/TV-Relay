@@ -46,7 +46,10 @@ TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with y
 | Item | What to look for |
 |---|---|
 | Sign in | Settings → Library & guide → **TorBox and add-ons (optional)** → **Sign in to TorBox**: approve the code on the phone; the dialog shows your plan. The key appears nowhere on screen or in the log. |
-| Add-on from the phone | **From my phone**: paste the TorBox add-on address from your TorBox settings; the phone shows the add-on's name and host only. |
+| Search line | With only TorBox signed in, open a film: the list says "Searched your IPTV and your TorBox downloads…", and the log line (detailed logging) reads `Sources m:…: IPTV 1 · My TorBox n · add-ons none …`. |
+| My TorBox | A film already in your TorBox account (torrent, Usenet or web download) shows as **My TorBox**; a Bengali or Hindi library title finds its English-named download. |
+| Add-on from the phone | **From my phone**: paste the address of a Stremio-style add-on you use with TorBox; the phone shows the add-on's name and host only. 4K copies then appear for films you don't own. |
+| Next copy | If a ready copy has dropped out of TorBox's cache, choosing it moves on to the next one with a short message, then to IPTV. |
 | A ready 4K copy | A film with a cached 4K copy: Play opens **Choose a source**, 4K at the top with ●, and it plays. **Sources** on the page shows the same list. |
 | IPTV is best | A title with no better copy: Play starts IPTV at once, as before. |
 | Needs fetching | A ◷ copy asks **Add to TorBox?** and adds it only after you confirm. |

@@ -44,10 +44,31 @@ data class Source(
         data class DirectUrl(val url: String, val headers: Map<String, String> = emptyMap()) : Kind
 
         /** A torrent TorBox may have cached; resolved to a link only when played. */
-        data class TorBoxHash(val infoHash: String, val fileIdx: Int? = null, val fileName: String? = null) : Kind
+        data class TorBoxHash(
+            val infoHash: String,
+            val fileIdx: Int? = null,
+            val fileName: String? = null,
+            /** Stremio `behaviorHints.videoSize`: the file's exact size, which picks it whatever order TorBox lists files in. */
+            val videoSize: Long? = null,
+        ) : Kind
 
-        /** A file already in the user's TorBox account. */
-        data class TorBoxFile(val torrentId: Long, val fileId: Long) : Kind
+        /** A file already in the user's TorBox account: a torrent, a Usenet download or a web download. */
+        data class TorBoxFile(val torrentId: Long, val fileId: Long, val type: DownloadType = DownloadType.TORRENT) : Kind
+    }
+
+    /** TorBox's three kinds of download; each has its own `requestdl`. */
+    enum class DownloadType(val api: String, val idParam: String) {
+        TORRENT("torrents", "torrent_id"),
+        USENET("usenet", "usenet_id"),
+        WEBDL("webdl", "web_id");
+
+        companion object {
+            fun of(s: String?): DownloadType = when (s) {
+                "usenet" -> USENET
+                "webdl", "web_download", "webdownload" -> WEBDL
+                else -> TORRENT
+            }
+        }
     }
 }
 
@@ -72,6 +93,8 @@ data class MediaTraits(
     val sizeBytes: Long? = null,
     /** A remux (the disc's streams, very large). */
     val remux: Boolean = false,
+    /** Audio languages the release name gives ("ENG", "HIN", "MULTI"), for display only. */
+    val languages: List<String> = emptyList(),
 )
 
 /** Reads quality from release names such as "Movie.2019.2160p.UHD.BluRay.REMUX.DV.HDR10.TrueHD.7.1.Atmos-GRP". */
@@ -102,6 +125,20 @@ object SourceParser {
     private val ATMOS = Regex("(?i)\\batmos\\b")
     private val CH = Regex("(?<![0-9])([257])[ ._]([01])(?![0-9])")
     private val REMUX = Regex("(?i)\\bremux\\b")
+    /**
+     * Language tags in release names, two- and three-letter forms and the usual spellings ("iTALiAN", "TRUEFRENCH").
+     * Three-letter codes matter: a parser that only knew two-letter ones dropped "ITA" and "ENG" (NuvioTV #4230).
+     */
+    private val LANGS: List<Pair<String, Regex>> = listOf(
+        "ENG" to "english", "HIN" to "hindi", "BEN" to "bengali|bangla", "TAM" to "tamil", "TEL" to "telugu",
+        "MAL" to "malayalam", "KAN" to "kannada", "MAR" to "marathi", "PUN" to "punjabi", "URD" to "urdu",
+        "SPA" to "spanish|castellano|latino", "FRE" to "french|truefrench", "GER" to "german", "ITA" to "italian",
+        "POR" to "portuguese", "RUS" to "russian", "JPN" to "japanese", "KOR" to "korean",
+        "CHI" to "chinese|mandarin|cantonese", "ARA" to "arabic", "TUR" to "turkish", "MULTI" to "multi|dual[ ._-]?audio",
+    ).map { (code, names) ->
+        // Codes only in capitals ("BEN", not the "Ben" in "Ben-Hur"); full names in any case.
+        code to Regex("\\b$code\\b|(?i:\\b(?:$names)\\b)")
+    }
     private val SIZE = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(tb|gb|mb|gib|mib)\\b")
 
     fun traits(text: String, sizeHint: Long? = null): MediaTraits {
@@ -137,7 +174,14 @@ object SourceParser {
             height = height, hdr = hdr, dvProfile = dvProfile, video = video, audio = audio,
             atmos = ATMOS.containsMatchIn(t), channels = channels,
             sizeBytes = sizeHint?.takeIf { it > 0 } ?: sizeIn(t), remux = REMUX.containsMatchIn(t),
+            languages = languagesIn(t),
         )
+    }
+
+    /** Language tags in a release name; separators are word breaks ("Film.2024.HINDI.ENG.1080p"). */
+    fun languagesIn(text: String): List<String> {
+        val t = text.replace('.', ' ').replace('_', ' ')
+        return LANGS.filter { it.second.containsMatchIn(t) }.map { it.first }.take(4)
     }
 
     /** "💾 12.4 GB" in an add-on's text. */

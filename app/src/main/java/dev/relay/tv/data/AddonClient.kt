@@ -147,7 +147,7 @@ class AddonClient(client: OkHttpClient) {
                     )
                     hash != null -> Source(
                         id = "hash:$hash:${o["fileIdx"].int() ?: -1}", origin = Source.Origin.ADDON, originName = addonName,
-                        kind = Source.Kind.TorBoxHash(hash, o["fileIdx"].int(), fileName), traits = traits,
+                        kind = Source.Kind.TorBoxHash(hash, o["fileIdx"].int(), fileName, size), traits = traits,
                         // Until TorBox says it is cached.
                         readiness = Source.Readiness.NEEDS_FETCH, label = label, bingeGroup = binge,
                     )

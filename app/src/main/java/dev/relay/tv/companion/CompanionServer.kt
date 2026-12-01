@@ -469,7 +469,7 @@ class CompanionServer(
 
     private fun sourcesSection(torboxSet: Boolean, hosts: List<String>) = """
         <section><h2>TorBox and add-ons</h2>
-        <p class="hint">Optional. With a TorBox account, films and series in your library can also play from better copies (4K, HDR, better sound); without one Relay just plays your IPTV copies. On the TV you can also sign in to TorBox with a code instead. Add-on addresses (one per line, for example the TorBox add-on from your TorBox settings) can hold your account key, so they are never shown in full here or in logs.</p>
+        <p class="hint">Optional. With a TorBox account, films and series in your library can also play from better copies (4K, HDR, better sound); without one Relay just plays your IPTV copies. On the TV you can also sign in to TorBox with a code instead. With only a TorBox key, Relay looks in your own TorBox downloads; TorBox can't search for new copies itself, and its own add-on was switched off in May 2026. To find copies you don't have yet, paste the addresses of Stremio-style add-ons you use with TorBox (one per line, set up with your TorBox key on the add-on's own page). They can hold your account key, so they are never shown in full here or in logs.</p>
         <form method="post" action="/$token/sources">
           <label>TorBox API key <b class="state">${if (torboxSet) "Set" else "Not set"}</b>
             <input name="torbox" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key"></label>

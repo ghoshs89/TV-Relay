@@ -51,6 +51,7 @@ class SourcesState {
     var loading by mutableStateOf(false)
     var caps by mutableStateOf<DeviceCaps?>(null)
     var open by mutableStateOf(false)
+    var report by mutableStateOf<SourcesLookup.Report?>(null)
 }
 
 /** Whether this household looks for other copies at all (a TorBox key or an add-on). */
@@ -73,11 +74,12 @@ fun rememberSources(key: Any?, runtimeSec: Int?, query: suspend () -> SourcesLoo
         val caps = withContext(Dispatchers.Default) { DeviceCapsProbe.caps(ctx) }
         state.caps = caps
         try {
-            app.sourcesLookup.find(q, s.torboxKey, s.addonUrls) { list -> state.ranked = SourceRank.rank(list, caps, runtimeSec) }
+            val (_, report) = app.sourcesLookup.findWithReport(q, s.torboxKey, s.addonUrls) { list -> state.ranked = SourceRank.rank(list, caps, runtimeSec) }
+            state.report = report
+            AppLog.d("Sources", report.logLine(key.toString()))
         } finally {
             state.loading = false
         }
-        AppLog.d("Sources", "${state.ranked.size} copies found (${state.ranked.count { it.origin != Source.Origin.IPTV }} beyond IPTV)")
     }
     return state
 }
@@ -132,6 +134,7 @@ fun SourcesSheet(
         Text("Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text("$MARK_READY Ready   $MARK_FETCH Needs fetching (TorBox downloads it first)   $MARK_IPTV Your IPTV", fontSize = Type.small, color = Palette.dim)
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
+        else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(state.ranked, key = { _, s -> s.id }) { i, s ->
                 val playable = caps == null || SourceRank.playable(s.traits, caps)
@@ -147,18 +150,22 @@ fun SourcesSheet(
                             busy = s.id
                             scope.launch {
                                 val key = app.store.settings.torboxKey
-                                when (val r = app.sourcesLookup.resolve(s, key, season, episode)) {
-                                    is SourcesLookup.Resolved.Play -> {
-                                        AppLog.i("Sources", "Playing a ${SourceParser.badge(s.traits)} copy from ${s.originName}")
-                                        close()
-                                        playResolved(r.url, r.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
-                                    }
-                                    is SourcesLookup.Resolved.Failed -> {
-                                        AppLog.i("Sources", "A copy from ${s.originName} didn't resolve: ${r.message}")
-                                        Toast.makeText(ctx, r.message, Toast.LENGTH_LONG).show()
-                                    }
+                                // The chosen copy, else the next ready ones no better than it, else IPTV.
+                                val got = app.sourcesLookup.resolveFirst(s, state.ranked, key, season, episode) { bad, msg ->
+                                    AppLog.i("Sources", "A copy from ${bad.originName} didn't resolve: $msg")
+                                    Toast.makeText(ctx, "$msg Trying the next copy…", Toast.LENGTH_SHORT).show()
                                 }
                                 busy = null
+                                close()
+                                if (got != null) {
+                                    val (used, r) = got
+                                    AppLog.i("Sources", "Playing a ${SourceParser.badge(used.traits)} copy from ${used.originName}")
+                                    playResolved(r.url, r.headers, "${used.originName} · ${SourceParser.badge(used.traits)}")
+                                } else {
+                                    AppLog.i("Sources", "No other copy resolved; playing IPTV")
+                                    Toast.makeText(ctx, "Those copies didn't work. Playing your IPTV copy.", Toast.LENGTH_LONG).show()
+                                    playIptv()
+                                }
                             }
                         }
                     }
@@ -206,6 +213,7 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
     val t = s.traits
     val details = listOfNotNull(
         audioText(t.audio, t.atmos, t.channels),
+        t.languages.takeIf { it.isNotEmpty() }?.joinToString(" "),
         t.sizeBytes?.let { sizeText(it) },
         s.originName,
         if (!playable) "may not play on this TV" else null,
@@ -245,6 +253,21 @@ private fun audioText(a: AudioCodec?, atmos: Boolean, ch: Int?): String? {
         else -> ""
     }
     return name + chs + if (atmos) " Atmos" else ""
+}
+
+/**
+ * The line under the legend: what was searched, so "nothing found" can be told from "nothing searched". A failure
+ * shows TorBox's own reason.
+ */
+private fun searchedText(r: SourcesLookup.Report): String? {
+    val failed = r.failures.firstOrNull()
+    if (failed != null) return "Some places didn't answer ($failed)."
+    if (r.addons == 0) {
+        return if (r.minePart) "Searched your IPTV and your TorBox downloads. To find copies you don't have yet, add a Stremio-style add-on in Settings."
+        else null
+    }
+    if (!r.imdb) return "Add-ons need the title's IMDb number, which TMDB didn't give for this title."
+    return null
 }
 
 private fun sizeText(b: Long): String = if (b >= 1_000_000_000L) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"

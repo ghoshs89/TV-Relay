@@ -154,6 +154,7 @@ fun MovieDetailScreen(m: Movie) {
             tv = false, title = m.name, year = info?.year ?: m.year,
             imdbId = app.tmdb.imdbId(store.settings.tmdbKey, false, tmdb),
             iptv = iptvSource("m:${m.id}", m.id.toString(), m.name + " " + app.catalog.vodCatName(m.categoryId)),
+            altTitles = tmdb?.titles.orEmpty(),
         )
     }
     SourcesSheet(
@@ -324,6 +325,7 @@ fun SeriesDetailScreen(s: Series) {
             imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb),
             season = ep.season, episode = ep.number,
             iptv = iptvSource("e:${ep.id}", ep.id, "${s.name} ${ep.title} " + app.catalog.seriesCatName(s.categoryId)),
+            altTitles = tmdb?.titles.orEmpty(),
         )
     }
     if (nextEp != null) {

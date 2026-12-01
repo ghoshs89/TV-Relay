@@ -70,7 +70,7 @@ class SourcesLookupTest {
         val byOrigin = found.groupBy { it.origin }
         assertEquals(1, byOrigin[Source.Origin.IPTV]?.size)
         // My TorBox: the 1994 film matches, the 2005 remake doesn't.
-        assertEquals(listOf("mine:9:1"), byOrigin[Source.Origin.MY_TORBOX]?.map { it.id })
+        assertEquals(listOf("mine:TORRENT:9:1"), byOrigin[Source.Origin.MY_TORBOX]?.map { it.id })
         val torbox = found.first { (it.kind as? Source.Kind.TorBoxHash)?.infoHash == cached }
         assertEquals(Source.Readiness.READY, torbox.readiness)
         assertEquals(2160, torbox.traits.height)

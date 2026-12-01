@@ -69,6 +69,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         val certification: String? = null,
         /** IMDb number ("tt0111161") from TMDB's external ids, for Stremio-style add-ons; null when TMDB has none. */
         val imdbId: String? = null,
+        /** TMDB's title and original title, for matching release names when the library's name is in another language. */
+        val titles: List<String> = emptyList(),
     )
 
     /**
@@ -194,6 +196,10 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                     people = people,
                     certification = parseCertification(d, tv),
                     imdbId = d.at("external_ids").at("imdb_id").str()?.takeIf { IMDB.matches(it) },
+                    titles = listOfNotNull(
+                        d.at("title").str() ?: d.at("name").str(),
+                        d.at("original_title").str() ?: d.at("original_name").str(),
+                    ).distinct(),
                 )
                 keep(cacheKey, info)
                 disk?.write(cacheKey, info, Info.serializer())
