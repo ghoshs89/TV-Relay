@@ -29,7 +29,7 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Continue watching and recently watched channels"></a><br><sub><b>Home</b> · continue watching and recently watched channels</sub></td>
+    <td width="50%"><a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Continue watching and recommendations on Home"></a><br><sub><b>Home</b> · continue watching, recommendations and the sidebar</sub></td>
     <td width="50%"><a href="docs/screenshots/live-tv.jpg"><img src="docs/screenshots/live-tv.jpg" alt="Live TV: the top row and the channel list"></a><br><sub><b>Live TV</b> · the top row (Guide grid, Favourites, Categories ▾, Find, Filters ▾) and the channel list</sub></td>
   </tr>
   <tr>
@@ -37,16 +37,28 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
     <td width="50%"><a href="docs/screenshots/settings.jpg"><img src="docs/screenshots/settings.jpg" alt="Seven categories for common and advanced controls"></a><br><sub><b>Settings</b> · seven categories for common and advanced controls</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/movies.jpg"><img src="docs/screenshots/movies.jpg" alt="Movies in rows, each with See all"></a><br><sub><b>Movies</b> · rows with See all and Browse all categories</sub></td>
-    <td width="50%"><a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Series in rows, each with See all"></a><br><sub><b>Series</b> · rows with See all and Browse all categories</sub></td>
+    <td width="50%"><a href="docs/screenshots/movies.jpg"><img src="docs/screenshots/movies.jpg" alt="Movies in rows, with a hero for the focused title"></a><br><sub><b>Movies</b> · rows with See all and Browse all categories</sub></td>
+    <td width="50%"><a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Series in rows, with a hero for the focused title"></a><br><sub><b>Series</b> · rows with See all and Browse all categories</sub></td>
   </tr>
   <tr>
+    <td width="50%"><a href="docs/screenshots/movie-detail.jpg"><img src="docs/screenshots/movie-detail.jpg" alt="A film page with Play, Sources, trailer and My list"></a><br><sub><b>Film page</b> · Play, <b>Sources</b> when TorBox or an add-on is set, trailer and My list</sub></td>
+    <td width="50%"><a href="docs/screenshots/sources.jpg"><img src="docs/screenshots/sources.jpg" alt="Choose a source: Ready, Download first, Unverified and IPTV copies"></a><br><sub><b>Choose a source</b> · each copy marked <i>Ready</i>, <i>Download first</i>, <i>Unverified</i> or <i>IPTV</i>, best first</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/source-details.jpg"><img src="docs/screenshots/source-details.jpg" alt="One copy's details: release, origin, video, audio, size and bitrate"></a><br><sub><b>i on a copy</b> · release, why it has its mark, video, audio, size, bitrate and whether this TV plays it</sub></td>
+    <td width="50%"><a href="docs/screenshots/audio-info.jpg"><img src="docs/screenshots/audio-info.jpg" alt="Audio · Info lists each audio track in the stream"></a><br><sub><b>Audio · Info</b> · every audio track (here English and Hindi) and <i>Stats for nerds</i></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/stats-for-nerds.jpg"><img src="docs/screenshots/stats-for-nerds.jpg" alt="Stats for nerds over a paused picture"></a><br><sub><b>Stats for nerds</b> · source, video, decoders, audio, bitrate, connection, buffer and dropped frames</sub></td>
     <td width="50%"><a href="docs/screenshots/player-paused.jpg"><img src="docs/screenshots/player-paused.jpg" alt="The title and release year above the video"></a><br><sub><b>Paused on TV</b> · the title and release year above the video</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><a href="docs/screenshots/phone-paused.jpg"><img src="docs/screenshots/phone-paused.jpg" alt="The title and touch controls in landscape"></a><br><sub><b>Paused on phone</b> · the title and touch controls in landscape</sub></td>
+    <td width="50%"><a href="docs/screenshots/phone-audio-info.jpg"><img src="docs/screenshots/phone-audio-info.jpg" alt="Audio · Info on a phone in landscape"></a><br><sub><b>Audio · Info on phone</b> · the same panel, scrolling on a short screen</sub></td>
   </tr>
 </table>
 
-<sub>Captured on Android TV and Android phone emulators with a demo playlist.</sub>
+<sub>Captured on Android TV and Android phone emulators with a demo playlist and a made-up add-on, so no real titles or accounts appear. The sidebar, Sources, Audio · Info and Stats for nerds are in the current pre-release.</sub>
 
 ## Features
 
