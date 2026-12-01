@@ -180,10 +180,10 @@ class DocumentationScreenshotsTest {
      * and that drops focus back to the sidebar, so the page is given time to settle, and focus is asked for again
      * until the focus probe shows a page item still holding it. Falls back to the remote's keys.
      */
-    private fun focusOn(label: String?, substring: Boolean = true, settleMs: Long = 5_000) {
+    private fun focusOn(label: String?, substring: Boolean = true, settleMs: Long = 5_000, minTop: Float = 0f) {
         Thread.sleep(settleMs)
         val pageItem = androidx.compose.ui.test.SemanticsMatcher("a focusable item on the page") {
-            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left > 450f
+            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left > 450f && it.boundsInRoot.top >= minTop
         }
         repeat(5) { attempt ->
             try {
@@ -232,8 +232,8 @@ class DocumentationScreenshotsTest {
         scenario.onActivity { app.ui.tab = 2 }
         waitFor("Recently added")
         focusOn("Browse all categories")
-        // A poster: its "EN" language badge is part of the card, so that is a focusable card.
-        focusOn("EN", substring = false, settleMs = 1_500)
+        // A poster: the first focusable item below the chips and the "Recently added" title (posters start near y = 650).
+        focusOn(null, settleMs = 1_500, minTop = 600f)
         step("poster focus: ${dev.relay.tv.ui.FocusProbe.lastKey}")
         assertTrue("A poster should have focus (focus: ${dev.relay.tv.ui.FocusProbe.lastKey})", dev.relay.tv.ui.FocusProbe.lastKey?.startsWith("mv:") == true)
         device.pressDPadCenter()

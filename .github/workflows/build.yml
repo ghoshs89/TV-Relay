@@ -269,6 +269,16 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/documentation-screenshots.sh ${{ matrix.layout }}
+      # The same images, as text in this job's log, for anyone who can read logs but not download artifacts.
+      - name: Print the gallery as text
+        if: always()
+        run: |
+          for f in gallery-${{ matrix.layout }}/*.jpg; do
+            [ -f "$f" ] || continue
+            echo "::group::gallery-image $(basename "$f")"
+            base64 -w 2000 "$f" | sed "s|^|IMG $(basename "$f") |"
+            echo "::endgroup::"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
