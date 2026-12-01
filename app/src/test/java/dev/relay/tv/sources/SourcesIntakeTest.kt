@@ -66,4 +66,49 @@ class SourcesIntakeTest {
         assertEquals(emptyList<String>(), stripped.addonUrls)
         assertTrue("torboxKey" in SettingsSplit.SHARED && "addonUrls" in SettingsSplit.SHARED)
     }
+
+    @Test fun addingAddonAppendsByDefaultAndGuardsConfigurePages() = runBlocking {
+        val first = "https://addon-one.example/secret111111"
+        val second = "https://aiostreams.elfhosted.com/stremio/secret222222/manifest.json"
+        var saved: List<String>? = null
+        val r = SourcesIntake.process(
+            SourcesForm(
+                addons = "https://aiostreams.elfhosted.com/stremio/configure\n$second",
+                existingAddons = listOf(first),
+            ),
+            checkTorbox = okAccount,
+            checkAddon = { SourcesIntake.AddonCheck.Ok("AIOStreams") },
+            apply = { _, a -> saved = a },
+        )
+        assertTrue(r.changed)
+        assertEquals(listOf(first, "https://aiostreams.elfhosted.com/stremio/secret222222"), saved)
+        assertTrue(r.lines.any { it.contains("setup page") })
+        assertTrue(r.lines.any { it.contains("AIOStreams · aiostreams.elfhosted.com") })
+    }
+
+    @Test fun singleAddonRemovalAndStremioMergeWorkCleanly() = runBlocking {
+        val a = "https://one.example/cfg1"
+        val b = "https://two.example/cfg2"
+        var saved: List<String>? = null
+        val rm = SourcesIntake.process(
+            SourcesForm(existingAddons = listOf(a, b), removeAddonIndex = 0),
+            checkTorbox = okAccount,
+            checkAddon = { SourcesIntake.AddonCheck.Ok("x") },
+            apply = { _, addons -> saved = addons },
+        )
+        assertTrue(rm.changed)
+        assertEquals(listOf(b), saved)
+
+        val merged = SourcesIntake.mergeImported(
+            existingAddons = listOf(b),
+            imported = listOf(
+                dev.relay.tv.data.StremioImport.ImportedAddon("Two", b, "two.example"),
+                dev.relay.tv.data.StremioImport.ImportedAddon("Duck", "https://duck.example/cfg3", "duck.example"),
+            ),
+            checkAddon = { SourcesIntake.AddonCheck.Ok("Duck") },
+            apply = { saved = it },
+        )
+        assertTrue(merged.changed)
+        assertEquals(listOf(b, "https://duck.example/cfg3"), saved)
+    }
 }

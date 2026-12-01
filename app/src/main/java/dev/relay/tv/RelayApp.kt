@@ -40,6 +40,7 @@ class RelayApp : Application(), ImageLoaderFactory {
     /** TorBox and Stremio-style add-ons, used only when the household set a key or an add-on (data/Sources.kt). */
     val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
     val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
+    val stremioImport: dev.relay.tv.data.StremioImport by lazy { dev.relay.tv.data.StremioImport(http) }
     val sourcesLookup: dev.relay.tv.data.SourcesLookup by lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http)) }
     lateinit var ratings: Ratings
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
@@ -84,6 +85,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         store.settleKidsSetup()
         store.purgeTrakt()
         AppLog.secrets = {
+            val stremio = dev.relay.tv.data.StremioImport.inFlight.toList()
             val acc = store.account
             val liveAcc = if (::api.isInitialized) api.account else null
             val s = store.settings
@@ -93,7 +95,7 @@ class RelayApp : Application(), ImageLoaderFactory {
                 BuildConfig.UPDATE_TOKEN.ifBlank { null },
                 s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null }, s.torboxKey.ifBlank { null },
             ).distinct() + dev.relay.tv.data.SourceSecrets.of(s.addonUrls) +
-                (if (::sync.isInitialized) sync.settings.secrets() else emptyList())
+                (if (::sync.isInitialized) sync.settings.secrets() else emptyList()) + stremio
         }
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)

@@ -103,4 +103,62 @@ class SourcesLookupTest {
         assertFalse(TitleWords.matches("Film.2005.mkv", w, "1994"))
         assertFalse(TitleWords.matches("Other.1994.mkv", w, "1994"))
     }
+
+    @Test fun failedAddonResponseIsNotCachedAsEmptyAndRecovers() = runBlocking {
+        var flakyCalls = 0
+        val flakyServer = MockWebServer()
+        flakyServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/manifest.json" -> MockResponse().setBody("""{"id":"a","name":"AIOStreams","resources":["stream"],"types":["movie"]}""")
+                "/stream/movie/tt0111161.json" -> {
+                    flakyCalls++
+                    if (flakyCalls == 1) MockResponse().setResponseCode(504)
+                    else MockResponse().setBody("""{"streams":[{"name":"⚡ [TB+] 4K","title":"Film.1994.2160p.HDR","url":"https://cdn.example/a.mkv"}]}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        flakyServer.start()
+        try {
+            val base = flakyServer.url("/").toString().trimEnd('/')
+            val l = SourcesLookup(TorBoxClient(OkHttpClient(), server.url("/")), AddonClient(OkHttpClient()))
+            val (firstList, firstReport) = l.findWithReport(q, "", listOf(base))
+            assertEquals(1, firstList.size) // IPTV only
+            assertTrue(firstReport.failures.any { it.contains("HTTP 504") })
+
+            val (secondList, secondReport) = l.findWithReport(q, "", listOf(base))
+            assertEquals(2, secondList.size) // IPTV + recovered AIOStreams link!
+            assertTrue(secondReport.failures.isEmpty())
+        } finally {
+            flakyServer.shutdown()
+        }
+    }
+
+    @Test fun probeChecksLiveSampleStreamsWithoutTouchingTorBoxAdd() = runBlocking {
+        val sampleServer = MockWebServer()
+        sampleServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/manifest.json" -> MockResponse().setBody("""{"id":"aio","name":"AIOStreams","resources":["stream"],"types":["movie"]}""")
+                "/stream/movie/${SourcesLookup.SAMPLE_MOVIE_IMDB}.json" -> MockResponse().setBody(
+                    """{"streams":[
+                      {"name":"⚡ [TB+] 4K","title":"Matrix.1999.2160p","url":"https://cdn.example/1.mkv"},
+                      {"name":"⏳ [TB Download] 4K","title":"Matrix.1999.2160p Uncached","url":"https://cdn.example/2.mkv"}
+                    ]}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        sampleServer.start()
+        try {
+            val base = sampleServer.url("/").toString().trimEnd('/')
+            val lines = lookup().probe("key", listOf(base))
+            val aioLine = lines.first { it.startsWith("AIOStreams") }
+            assertTrue(aioLine, aioLine.contains("2 streams on test title"))
+            assertTrue(aioLine, aioLine.contains("1 ready"))
+            assertTrue(aioLine, aioLine.contains("1 uncached"))
+            assertTrue(synchronized(requests) { requests.none { it.contains("createtorrent") } })
+        } finally {
+            sampleServer.shutdown()
+        }
+    }
 }

@@ -175,24 +175,53 @@ fun SourcesSheet(
         PillButton("Close", close, key = "src:close")
     }
     confirm?.let { s ->
+        val isDirect = s.kind is Source.Kind.DirectUrl
         TvDialog({ confirm = null }, width = 560.dp) {
-            Text("Add to TorBox?", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(
-                "TorBox doesn't have this copy ready. It will download it first, which can take minutes and uses your TorBox " +
-                    "downloads and hourly limit. You can play it from here once it is ready.",
+                if (isDirect) "Uncached add-on stream" else "Add to TorBox?",
+                fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text,
+            )
+            Text(
+                if (isDirect) {
+                    "${s.originName} marks this copy as uncached on TorBox. Opening it will ask the add-on to start downloading it " +
+                        "to TorBox—playback may take a moment or fall back to IPTV until TorBox finishes."
+                } else {
+                    "TorBox doesn't have this copy ready. It will download it first, which can take minutes and uses your TorBox " +
+                        "downloads and hourly limit. You can play it from here once it is ready."
+                },
                 fontSize = Type.small, color = Palette.dim,
             )
             val yes = remember { FocusRequester() }
             InitialFocus(yes)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Add to TorBox", {
-                    confirm = null
-                    scope.launch {
-                        val msg = app.sourcesLookup.queue(s, app.store.settings.torboxKey)
-                        AppLog.i("Sources", "Uncached copy sent to TorBox: $msg")
-                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-                    }
-                }, key = "src:add", focusRequester = yes, primary = true)
+                if (isDirect) {
+                    PillButton("Open anyway", {
+                        confirm = null
+                        busy = s.id
+                        scope.launch {
+                            val r = app.sourcesLookup.resolve(s, app.store.settings.torboxKey, season, episode)
+                            busy = null
+                            close()
+                            if (r is SourcesLookup.Resolved.Play) {
+                                AppLog.i("Sources", "Opening uncached ${SourceParser.badge(s.traits)} copy from ${s.originName}")
+                                playResolved(r.url, r.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                            } else {
+                                val msg = (r as? SourcesLookup.Resolved.Failed)?.message ?: "Couldn't open that copy."
+                                Toast.makeText(ctx, "$msg Playing your IPTV copy.", Toast.LENGTH_LONG).show()
+                                playIptv()
+                            }
+                        }
+                    }, key = "src:open_uncached", focusRequester = yes, primary = true)
+                } else {
+                    PillButton("Add to TorBox", {
+                        confirm = null
+                        scope.launch {
+                            val msg = app.sourcesLookup.queue(s, app.store.settings.torboxKey)
+                            AppLog.i("Sources", "Uncached copy sent to TorBox: $msg")
+                            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }, key = "src:add", focusRequester = yes, primary = true)
+                }
                 PillButton("Cancel", { confirm = null }, key = "src:cancel")
             }
         }

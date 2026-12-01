@@ -142,7 +142,7 @@ object SourceParser {
     private val SIZE = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(tb|gb|mb|gib|mib)\\b")
 
     fun traits(text: String, sizeHint: Long? = null): MediaTraits {
-        val t = text.replace('_', ' ')
+        val t = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC).replace('_', ' ')
         val height = HEIGHT.firstOrNull { it.first.containsMatchIn(t) }?.second
         val dv = DV.containsMatchIn(t)
         val dvProfile = if (dv) DV_PROFILE.find(t)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull() else null

@@ -54,4 +54,46 @@ class AddonClientTest {
         assertEquals(2, h.fileIdx)
         assertEquals(3_000_000_000L, torrent.traits.sizeBytes)
     }
+
+    @Test fun detectsConfigurePagesAndNormalisesQueryManifestUrls() {
+        assertTrue(AddonClient.configurePageHint("https://aiostreams.elfhosted.com/stremio/configure") != null)
+        assertTrue(AddonClient.configurePageHint("https://duck-tools.pages.dev/") != null)
+        assertTrue(AddonClient.configurePageHint("https://duck-tools.pages.dev/quickstart") != null)
+        assertNull(AddonClient.configurePageHint("https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json"))
+        assertEquals(
+            "https://aiostreams.elfhosted.com/stremio/enc-cfg-123",
+            AddonClient.normalise("https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json?ref=duck"),
+        )
+    }
+
+    @Test fun aiostreamsCachedAndUncachedDirectUrlsGetAccurateReadiness() {
+        val json = """{"streams":[
+          {"name":"⚡ [TB+] AIOStreams\n2160p","description":"Film.2024.2160p.DV.HDR.HEVC\n💾 16.4 GB","url":"https://aiostreams.elfhosted.com/resolve/cached"},
+          {"name":"⏳ [TB Download] AIOStreams\n2160p","description":"Film.2024.2160p.REMUX\nUncached · 💾 52.0 GB","url":"https://aiostreams.elfhosted.com/resolve/uncached"}
+        ]}"""
+        val list = AddonClient.parseStreams(Jsons.json.parseToJsonElement(json), "AIOStreams")
+        assertEquals(2, list.size)
+        assertEquals(Source.Readiness.READY, list[0].readiness)
+        assertEquals(Source.Readiness.NEEDS_FETCH, list[1].readiness)
+    }
+
+    @Test fun stylizedUnicodeBadgesAndMetadataOnlyManifestsAreHandled() {
+        val meta = AddonClient.parseManifest(Jsons.json.parseToJsonElement(
+            """{"id":"aio-metadata","name":"Duck Streams (AIOMetadata)","resources":["catalog","meta","subtitles"],"types":["movie","series"]}""",
+        ))!!
+        assertFalse(meta.streams)
+        assertTrue(meta.metadataOnly)
+
+        val json = """{"streams":[
+          {"name":"𝟰𝗞 ᵈᵛ ⁄  ʰᵈʳ","description":"▫ BluRay Remux · 57 GB\n▫ TrueHD · Atmos 7.1\n▫ [TB] StremThru Torz","url":"https://streams.example/1"},
+          {"name":"𝗙𝗛𝗗  ","description":"▫ BluRay · 2 GB\n▫ OPUS 5.1\n▫ [TB] StremThru Torz","url":"https://streams.example/2"}
+        ]}"""
+        val list = AddonClient.parseStreams(Jsons.json.parseToJsonElement(json), "AIOStreams")
+        assertEquals(2, list.size)
+        assertEquals(2160, list[0].traits.height)
+        assertEquals(dev.relay.tv.data.Hdr.DOLBY_VISION, list[0].traits.hdr)
+        assertEquals(Source.Readiness.READY, list[0].readiness)
+        assertEquals(1080, list[1].traits.height)
+        assertEquals(Source.Readiness.READY, list[1].readiness)
+    }
 }

@@ -27,18 +27,22 @@ object SourceSecrets {
     }
 }
 
-/** The TorBox and add-on part of the phone page. */
+/** The TorBox and add-on part of the phone page and in-app add-on intake. */
 data class SourcesForm(
     val torbox: String = "",
     val removeTorbox: Boolean = false,
-    /** One address per line. Replaces the saved list when not empty. */
+    /** One address per line. Appends to [existingAddons] unless [replaceAddons] is true. */
     val addons: String = "",
     val removeAddons: Boolean = false,
+    val existingAddons: List<String> = emptyList(),
+    val replaceAddons: Boolean = false,
+    val removeAddonIndex: Int? = null,
 )
 
 /**
- * Checks what came from the phone before saving: the TorBox key against TorBox (`user/me`), each add-on address
- * against its manifest. Lines are shown on the phone and the TV and never contain a key or a full address.
+ * Checks what came from the phone or in-app dialog before saving: the TorBox key against TorBox (`user/me`), each
+ * add-on address against its manifest. Lines are shown on the phone and the TV and never contain a key or a full
+ * address.
  */
 object SourcesIntake {
     sealed interface AddonCheck {
@@ -74,32 +78,83 @@ object SourcesIntake {
             }
         }
         var newAddons: List<String>? = null
-        if (form.removeAddons) {
-            newAddons = emptyList()
-            lines += "Add-ons removed"
-        } else if (form.addons.isNotBlank()) {
-            val kept = ArrayList<String>()
-            for (raw in form.addons.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(AddonClient.MAX_ADDONS)) {
-                val base = AddonClient.normalise(raw)
-                if (base == null) {
-                    lines += "Skipped an address that isn't a web address (plain http only works on your home network)"
-                    continue
-                }
-                val host = base.toHttpUrlOrNull()?.host ?: "add-on"
-                when (val c = checkAddon(base)) {
-                    is AddonCheck.Ok -> {
-                        kept += base
-                        lines += "Add-on saved: ${c.name} · $host"
+        val rmIdx = form.removeAddonIndex
+        when {
+            form.removeAddons -> {
+                newAddons = emptyList()
+                lines += "Add-ons removed"
+            }
+            rmIdx != null && rmIdx in form.existingAddons.indices -> {
+                val removed = form.existingAddons[rmIdx]
+                val host = removed.toHttpUrlOrNull()?.host ?: "add-on"
+                newAddons = form.existingAddons.filterIndexed { i, _ -> i != rmIdx }
+                lines += "Removed add-on · $host"
+            }
+            form.addons.isNotBlank() -> {
+                val kept = ArrayList<String>()
+                for (raw in form.addons.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(AddonClient.MAX_ADDONS)) {
+                    val hint = AddonClient.configurePageHint(raw)
+                    if (hint != null) {
+                        lines += hint
+                        continue
                     }
-                    is AddonCheck.Rejected -> lines += "Skipped $host: ${c.reason}"
+                    val base = AddonClient.normalise(raw)
+                    if (base == null) {
+                        lines += "Skipped an address that isn't a web address (plain http only works on your home network)"
+                        continue
+                    }
+                    val host = base.toHttpUrlOrNull()?.host ?: "add-on"
+                    when (val c = checkAddon(base)) {
+                        is AddonCheck.Ok -> {
+                            kept += base
+                            lines += "Add-on saved: ${c.name} · $host"
+                        }
+                        is AddonCheck.Rejected -> lines += "Skipped $host: ${c.reason}"
+                    }
+                }
+                if (kept.isNotEmpty()) {
+                    newAddons = if (form.replaceAddons) kept
+                    else (form.existingAddons + kept).distinct().take(AddonClient.MAX_ADDONS)
                 }
             }
-            if (kept.isNotEmpty()) newAddons = kept
         }
         if (newKey == null && newAddons == null) {
             return KeysResult(lines.ifEmpty { listOf("Nothing to save: the boxes were empty") }, changed = false)
         }
         apply(newKey, newAddons)
+        return KeysResult(lines, changed = true)
+    }
+
+    /** Validates and appends stream-capable add-ons imported from a Stremio account. */
+    suspend fun mergeImported(
+        existingAddons: List<String>,
+        imported: List<StremioImport.ImportedAddon>,
+        checkAddon: suspend (String) -> AddonCheck,
+        apply: (List<String>) -> Unit,
+    ): KeysResult {
+        if (imported.isEmpty()) {
+            return KeysResult(listOf("No stream add-ons found in that Stremio account."), changed = false)
+        }
+        val lines = ArrayList<String>()
+        val kept = ArrayList<String>()
+        for (item in imported.take(AddonClient.MAX_ADDONS)) {
+            if (item.baseUrl in existingAddons) {
+                lines += "Already saved: ${item.name} · ${item.host}"
+                continue
+            }
+            when (val c = checkAddon(item.baseUrl)) {
+                is AddonCheck.Ok -> {
+                    kept += item.baseUrl
+                    lines += "Imported: ${c.name} · ${item.host}"
+                }
+                is AddonCheck.Rejected -> lines += "Skipped ${item.host}: ${c.reason}"
+            }
+        }
+        if (kept.isEmpty()) {
+            return KeysResult(lines.ifEmpty { listOf("No new add-ons were added.") }, changed = false)
+        }
+        val merged = (existingAddons + kept).distinct().take(AddonClient.MAX_ADDONS)
+        apply(merged)
         return KeysResult(lines, changed = true)
     }
 }

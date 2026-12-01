@@ -1,9 +1,21 @@
 package dev.relay.tv.ui
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,38 +23,51 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.companion.CompanionDialog
 import dev.relay.tv.companion.QrCode
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.SourcesForm
+import dev.relay.tv.data.SourcesIntake
+import dev.relay.tv.data.StremioImport
 import dev.relay.tv.data.TorBoxClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class TorBoxSubDialog { SIGN_IN, FROM_PHONE, ADD_ADDON, IMPORT_STREMIO }
+
 /**
- * TorBox and add-ons in Settings: sign in to TorBox with a code (TorBox's device sign-in: scan or open the address,
- * enter the code, and the TV receives the account's key), see the plan and the add-ons, send add-on addresses from
- * the phone page, or remove them. The key and add-on addresses are never shown.
+ * TorBox and add-ons in Settings: sign in to TorBox with a TV QR code, add Stremio add-ons (AIOStreams, Duck-Tools,
+ * or any manifest.json URL) directly in-app or from the phone companion page, import stream add-ons once from a
+ * Stremio account, run end-to-end "Test sources" checks, or remove individual add-ons. Keys and full add-on URLs
+ * are never shown or logged.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TorBoxDialog(onDismiss: () -> Unit) {
     val app = RelayApp.instance
     val store = app.store
     store.version.intValue
     val s = store.settings
-    var signingIn by remember { mutableStateOf(false) }
-    var fromPhone by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var sub by remember { mutableStateOf<TorBoxSubDialog?>(null) }
     var plan by remember { mutableStateOf<String?>(null) }
     var probe by remember { mutableStateOf<List<String>?>(null) }
     var probing by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(s.torboxKey) {
         plan = null
         if (s.torboxKey.isNotBlank()) {
@@ -52,30 +77,42 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
             }
         }
     }
-    if (signingIn) {
-        TorBoxSignIn(onDone = { signingIn = false })
-        return
+
+    when (sub) {
+        TorBoxSubDialog.SIGN_IN -> {
+            TorBoxSignIn(onDone = { sub = null })
+            return
+        }
+        TorBoxSubDialog.FROM_PHONE -> {
+            CompanionDialog(
+                onDismiss = { sub = null },
+                onSignedIn = {},
+                title = "TorBox and add-ons from your phone",
+                subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\" to open AIOStreams or " +
+                    "Duck-Tools, copy your TorBox key, paste a manifest.json URL, or import your Stremio add-ons.",
+                scope = dev.relay.tv.companion.CompanionScope.KEYS,
+            )
+            return
+        }
+        TorBoxSubDialog.ADD_ADDON -> {
+            AddAddonDialog(onDismiss = { sub = null })
+            return
+        }
+        TorBoxSubDialog.IMPORT_STREMIO -> {
+            StremioImportDialog(onDismiss = { sub = null })
+            return
+        }
+        null -> Unit
     }
-    if (fromPhone) {
-        CompanionDialog(
-            onDismiss = { fromPhone = false },
-            onSignedIn = {},
-            title = "TorBox and add-ons from your phone",
-            subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\": paste your TorBox key or the " +
-                "addresses of Stremio-style add-ons you use with TorBox (set up with your TorBox key on the add-on's own page). Each is checked before it is saved.",
-            scope = dev.relay.tv.companion.CompanionScope.KEYS,
-        )
-        return
-    }
+
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    TvDialog(onDismiss, width = 600.dp) {
+    TvDialog(onDismiss, width = 660.dp) {
         Text("TorBox and add-ons", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
-            "Optional. With a TorBox account, films and series in your library can also play from better copies (4K, HDR, better " +
-                "sound). Relay looks in your own TorBox downloads. TorBox itself can't search for new copies (and its own add-on was " +
-                "switched off in May 2026), so to find copies you don't have yet, add a Stremio-style add-on that works with TorBox. " +
-                "Without any of this, Relay plays your IPTV copies as always.",
+            "With only a TorBox key, Relay searches your own TorBox downloads. To find 4K/HDR copies for any film or series, " +
+                "connect a Stremio-style add-on configured with your TorBox key—such as AIOStreams or Duck-Tools—or import your " +
+                "Stremio add-ons. Without any of this, Relay plays your IPTV copies as always.",
             fontSize = Type.small, color = Palette.dim,
         )
         val status = when {
@@ -84,44 +121,311 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
             else -> "Signed in · $plan"
         }
         Text("TorBox: $status", fontSize = Type.body, color = Palette.text)
-        Text(
-            "Add-ons: " + if (s.addonUrls.isEmpty()) {
-                if (s.torboxKey.isBlank()) "none" else "none. Only your TorBox downloads are searched."
-            } else s.addonUrls.joinToString(", ") { AddonClient.displayName("", it).removePrefix(" · ") },
-            fontSize = Type.body, color = Palette.text,
-        )
-        probe?.forEach { Text(it, fontSize = Type.small, color = Palette.dim) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton(if (s.torboxKey.isBlank()) "Sign in to TorBox" else "Sign in again", { signingIn = true }, key = "tb:signin", focusRequester = first, primary = s.torboxKey.isBlank())
-            PillButton("From my phone", { fromPhone = true }, key = "tb:phone")
-            if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
-                PillButton(if (probing) "Testing…" else "Test sources", {
-                    if (!probing) {
-                        probing = true
-                        scope.launch {
-                            val lines = app.sourcesLookup.probe(s.torboxKey, s.addonUrls)
-                            lines.forEach { AppLog.i("Sources", "Test: $it") }
-                            probe = lines
-                            probing = false
-                        }
+
+        if (s.addonUrls.isEmpty()) {
+            Text(
+                if (s.torboxKey.isBlank()) "Add-ons: none"
+                else "Add-ons: none yet. Add AIOStreams, Duck-Tools, or import from Stremio to unlock new copies.",
+                fontSize = Type.body, color = Palette.accent2,
+            )
+        } else {
+            Text("Add-ons (${s.addonUrls.size}):", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                s.addonUrls.forEachIndexed { idx, base ->
+                    val host = AddonClient.displayName("", base).removePrefix(" · ")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(host, fontSize = Type.small, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(10.dp))
+                        PillButton("Remove", {
+                            val updated = store.settings.addonUrls.filterIndexed { i, _ -> i != idx }
+                            store.settings = store.settings.copy(addonUrls = updated)
+                            AppLog.i("Sources", "Removed add-on · $host")
+                        }, key = "tb:rm:$idx", danger = true)
                     }
-                }, key = "tb:test")
+                }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+
+        probe?.forEach { Text(it, fontSize = Type.small, color = Palette.dim) }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(
+                if (s.torboxKey.isBlank()) "Sign in to TorBox" else "Sign in again",
+                { sub = TorBoxSubDialog.SIGN_IN },
+                key = "tb:signin",
+                focusRequester = first,
+                primary = s.torboxKey.isBlank(),
+                modifier = Modifier.testTag("torbox_signin_button"),
+            )
+            PillButton(
+                "Add add-on",
+                { sub = TorBoxSubDialog.ADD_ADDON },
+                key = "tb:add_addon",
+                primary = s.torboxKey.isNotBlank() && s.addonUrls.isEmpty(),
+                modifier = Modifier.testTag("add_addon_button"),
+            )
+            PillButton(
+                "Import from Stremio",
+                { sub = TorBoxSubDialog.IMPORT_STREMIO },
+                key = "tb:import_stremio",
+                modifier = Modifier.testTag("import_stremio_button"),
+            )
+            PillButton(
+                "From my phone",
+                { sub = TorBoxSubDialog.FROM_PHONE },
+                key = "tb:phone",
+                modifier = Modifier.testTag("torbox_phone_button"),
+            )
+            if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
+                PillButton(
+                    if (probing) "Testing…" else "Test sources",
+                    {
+                        if (!probing) {
+                            probing = true
+                            scope.launch {
+                                val lines = app.sourcesLookup.probe(s.torboxKey, s.addonUrls)
+                                lines.forEach { AppLog.i("Sources", "Test: $it") }
+                                probe = lines
+                                probing = false
+                            }
+                        }
+                    },
+                    key = "tb:test",
+                    modifier = Modifier.testTag("test_sources_button"),
+                )
+            }
+            if (s.torboxKey.isNotBlank()) {
+                PillButton(
+                    "Copy TorBox key",
+                    { copySensitive(ctx, "TorBox API key", s.torboxKey) },
+                    key = "tb:copy_key",
+                    modifier = Modifier.testTag("copy_torbox_key_button"),
+                )
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (s.torboxKey.isNotBlank()) {
                 PillButton("Remove TorBox", {
                     store.settings = store.settings.copy(torboxKey = "")
                     AppLog.i("Sources", "TorBox key removed")
                 }, key = "tb:remove", danger = true)
             }
-            if (s.addonUrls.isNotEmpty()) {
-                PillButton("Remove add-ons", {
+            if (s.addonUrls.size > 1) {
+                PillButton("Remove all add-ons", {
                     store.settings = store.settings.copy(addonUrls = emptyList())
-                    AppLog.i("Sources", "Add-ons removed")
+                    AppLog.i("Sources", "All add-ons removed")
                 }, key = "tb:rmaddons", danger = true)
             }
-            PillButton("Close", onDismiss, key = "tb:close")
+            PillButton("Close", onDismiss, key = "tb:close", modifier = Modifier.testTag("torbox_close_button"))
+        }
+    }
+}
+
+/** In-app add-on setup: open AIOStreams or Duck-Tools, copy TorBox key, paste manifest URL, validate and append. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddAddonDialog(onDismiss: () -> Unit) {
+    val app = RelayApp.instance
+    val store = app.store
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var urlText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<List<String>>(emptyList()) }
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+
+    fun submit() {
+        if (busy) return
+        if (urlText.isBlank()) {
+            feedback = listOf("Paste a Stremio manifest.json or stremio:// URL first.")
+            return
+        }
+        busy = true
+        feedback = listOf("Checking add-on manifest…")
+        scope.launch {
+            val res = SourcesIntake.process(
+                form = SourcesForm(addons = urlText, existingAddons = store.settings.addonUrls),
+                checkTorbox = { app.torbox.account(it) },
+                checkAddon = { base ->
+                    when (val m = app.addons.manifest(base)) {
+                        is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                        is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
+                    }
+                },
+                apply = { _, addons ->
+                    if (addons != null) store.settings = store.settings.copy(addonUrls = addons)
+                },
+            )
+            feedback = res.lines
+            busy = false
+            if (res.changed) {
+                AppLog.i("Sources", "Add-on added in-app")
+                urlText = ""
+            }
+        }
+    }
+
+    TvDialog(onDismiss, width = 640.dp) {
+        Text("Add Stremio add-on", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Configure AIOStreams or Duck-Tools with your TorBox API key, copy the generated Install / Manifest URL " +
+                "(ending in /manifest.json), and paste it below. Adding keeps your existing add-ons.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (canOpenBrowser(ctx)) {
+                PillButton("Open AIOStreams", { openBrowser(ctx, AddonClient.AIOSTREAMS_CONFIGURE_URL) }, key = "addon:open_aio", modifier = Modifier.testTag("open_aiostreams_button"))
+                PillButton("Open Duck-Tools", { openBrowser(ctx, AddonClient.DUCK_TOOLS_URL) }, key = "addon:open_duck", modifier = Modifier.testTag("open_ducktools_button"))
+            }
+            if (store.settings.torboxKey.isNotBlank()) {
+                PillButton("Copy TorBox key", { copySensitive(ctx, "TorBox API key", store.settings.torboxKey) }, key = "addon:copy_tb")
+            }
+        }
+
+        TvTextField(
+            value = urlText,
+            onValueChange = { urlText = it },
+            label = "Add-on manifest.json or stremio:// URL",
+            modifier = Modifier.fillMaxWidth().testTag("addon_url_input"),
+            focusRequester = first,
+            imeAction = ImeAction.Done,
+            onDone = { submit() },
+        )
+
+        feedback.forEach { Text(it, fontSize = Type.small, color = Palette.accent2) }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(
+                if (busy) "Checking…" else "Save add-on",
+                { submit() },
+                key = "addon:save",
+                primary = true,
+                modifier = Modifier.testTag("save_addon_button"),
+            )
+            PillButton(
+                "Paste",
+                {
+                    val pasted = readClipboard(ctx)
+                    if (pasted.isNullOrBlank()) Toast.makeText(ctx, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                    else urlText = pasted
+                },
+                key = "addon:paste",
+                modifier = Modifier.testTag("paste_addon_button"),
+            )
+            PillButton("Back", onDismiss, key = "addon:back")
+        }
+    }
+}
+
+/** One-shot Stremio account add-on import (for Duck-Tools QuickStart or existing Stremio setups). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StremioImportDialog(onDismiss: () -> Unit) {
+    val app = RelayApp.instance
+    val store = app.store
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var authKey by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<List<String>>(emptyList()) }
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+
+    fun runImport() {
+        if (busy) return
+        busy = true
+        feedback = listOf("Signing in to Stremio and reading stream add-ons…")
+        val e = email
+        val p = password
+        val k = authKey
+        scope.launch {
+            val fetched = if (k.isNotBlank()) app.stremioImport.importWithAuthKey(k)
+            else app.stremioImport.importWithLogin(e, p)
+            // Immediately clear sensitive credentials from UI state.
+            password = ""
+            authKey = ""
+            when (fetched) {
+                is StremioImport.ImportResult.Failed -> {
+                    feedback = listOf(fetched.message)
+                }
+                is StremioImport.ImportResult.Ok -> {
+                    val merged = SourcesIntake.mergeImported(
+                        existingAddons = store.settings.addonUrls,
+                        imported = fetched.addons,
+                        checkAddon = { base ->
+                            when (val m = app.addons.manifest(base)) {
+                                is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                                is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
+                            }
+                        },
+                        apply = { updated -> store.settings = store.settings.copy(addonUrls = updated) },
+                    )
+                    feedback = merged.lines
+                    if (merged.changed) AppLog.i("Sources", "Imported stream add-ons from Stremio")
+                }
+            }
+            busy = false
+        }
+    }
+
+    TvDialog(onDismiss, width = 640.dp) {
+        Text("Import add-ons from Stremio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Ideal if you used Duck-Tools QuickStart to set up Duck Streams / AIOStreams on your Stremio account. " +
+                "Relay fetches your stream add-ons once, logs out immediately, and never saves your Stremio password.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+        TvTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = "Stremio email",
+            modifier = Modifier.fillMaxWidth().testTag("stremio_email_input"),
+            focusRequester = first,
+            imeAction = ImeAction.Next,
+        )
+        TvTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = "Stremio password",
+            password = true,
+            modifier = Modifier.fillMaxWidth().testTag("stremio_password_input"),
+            imeAction = ImeAction.Next,
+        )
+        TvTextField(
+            value = authKey,
+            onValueChange = { authKey = it },
+            label = "Or Stremio authKey (for Google/Apple Stremio logins)",
+            password = true,
+            modifier = Modifier.fillMaxWidth().testTag("stremio_authkey_input"),
+            imeAction = ImeAction.Done,
+            onDone = { runImport() },
+        )
+
+        feedback.forEach { Text(it, fontSize = Type.small, color = Palette.accent2) }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(
+                if (busy) "Importing…" else "Import add-ons",
+                { runImport() },
+                key = "stremio:import",
+                primary = true,
+                modifier = Modifier.testTag("run_stremio_import_button"),
+            )
+            PillButton(
+                "Paste authKey",
+                {
+                    val pasted = readClipboard(ctx)
+                    if (pasted.isNullOrBlank()) Toast.makeText(ctx, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                    else authKey = pasted
+                },
+                key = "stremio:paste_key",
+            )
+            PillButton("Back", onDismiss, key = "stremio:back")
         }
     }
 }
@@ -191,4 +495,46 @@ private fun TorBoxSignIn(onDone: () -> Unit) {
         Text(message, fontSize = Type.small, color = Palette.dim)
         PillButton("Cancel", onDone, key = "tb:cancel", focusRequester = first)
     }
+}
+
+private fun canOpenBrowser(ctx: Context): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AddonClient.AIOSTREAMS_CONFIGURE_URL))
+    return intent.resolveActivity(ctx.packageManager) != null
+}
+
+private fun openBrowser(ctx: Context, url: String) {
+    runCatching {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        Toast.makeText(ctx, "No web browser found on this device. Use \"From my phone\" instead.", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun copySensitive(ctx: Context, label: String, value: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    val clip = ClipData.newPlainText(label, value)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
+    AppLog.i("Sources", "$label copied to the clipboard on this TV")
+    Toast.makeText(ctx, "$label copied for 60 seconds. Paste it in AIOStreams or Duck-Tools.", Toast.LENGTH_LONG).show()
+    // Other apps can read the clipboard: clear it after a minute if it still holds this value.
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        runCatching {
+            val now = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            if (now == value) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
+                else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
+        }
+    }, 60_000)
+}
+
+private fun readClipboard(ctx: Context): String? {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+    val item = cm.primaryClip?.getItemAt(0) ?: return null
+    return item.coerceToText(ctx)?.toString()?.trim()
 }

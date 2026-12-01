@@ -49,6 +49,10 @@ TorBox and add-on sources ([PLAN-sources.md](PLAN-sources.md)), on the TV with y
 | Search line | With only TorBox signed in, open a film: the list says "Searched your IPTV and your TorBox downloads…", and the log line (detailed logging) reads `Sources m:…: IPTV 1 · My TorBox n · add-ons none …`. |
 | My TorBox | A film already in your TorBox account (torrent, Usenet or web download) shows as **My TorBox**; a Bengali or Hindi library title finds its English-named download. |
 | Add-on from the phone | **From my phone**: paste the address of a Stremio-style add-on you use with TorBox; the phone shows the add-on's name and host only. 4K copies then appear for films you don't own. |
+| Add-ons, named | TorBox dialog → **Add add-on** → **Open AIOStreams** / **Open Duck-Tools** (or the phone page buttons). Set one up, paste its `manifest.json` link: it is added, not replacing others; **Remove** takes out just that one. Pasting the setup page itself is refused with a hint. |
+| Import from Stremio | Phone page or TV: Stremio email and password (or authKey) → stream add-ons appear in the list; the log says only that an import ran. |
+| Copy TorBox key | TV: the key is on the clipboard, then gone after 60 s. Phone page: **Copy saved TorBox key** pastes it. The log shows that it was copied, never the key. |
+| Uncached add-on copies | An add-on copy marked ⏳ / Uncached shows ◷; choosing it asks **Open anyway**, and a failure plays IPTV. |
 | IMDb from Cinemeta | With an add-on set, open a film whose page says "No confident match" in the log's Ratings line: its Sources log line ends `IMDb Cinemeta`, and add-on copies appear when Cinemeta has the exact title and year. |
 | Test sources | TorBox dialog → **Test sources**: lines for TorBox (plan, time), your downloads (searchable), and each add-on (name, host, types, time). |
 | Next copy | If a ready copy has dropped out of TorBox's cache, choosing it moves on to the next one with a short message, then to IPTV. |

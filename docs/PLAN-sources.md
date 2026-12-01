@@ -34,6 +34,36 @@ A log from 1.0.198 on the TV showed 9 of 11 titles finding only the IPTV copy, e
 | `createtorrent` adds items to the dashboard | NuvioTV #2250 | Unchanged: Relay adds only when a copy is chosen, never ahead of time |
 | My TorBox matching | Our own review | Words in order at the start of a name or before its year or season; apostrophes; Bengali and Hindi vowel signs; TMDB titles; Usenet and web downloads |
 
+## Gemini's add-on update (1 Dec)
+
+A zip built on `91300d0` (1.0.201). Decisions by the user: name and link AIOStreams and Duck-Tools; keep Import from Stremio as written (email and password or authKey, phone page and TV).
+
+| Taken | Notes |
+|---|---|
+| Progressive add-on results | Each add-on's copies appear as it answers |
+| Failures not cached | A 504 or timeout is asked again next time; the log names the reason |
+| Manifest 10 s, streams 18 s, 20 s per add-on | Aggregators take 7 to 14 s |
+| Setup-page, HTML and metadata-only checks | Refused with what to copy instead |
+| Uncached direct links (⏳, "Uncached", `[TB Download]`) | ◷ and **Open anyway**, then IPTV |
+| NFKC before parsing | "𝟒𝐊" reads as 4K |
+| Test sources with a test title | Counts copies, ready and uncached; adds nothing to TorBox |
+| Add instead of replace; Remove per add-on; Add add-on on the TV | |
+| AIOStreams and Duck-Tools buttons | User's choice |
+| Import from Stremio | User's choice; signs out after a login; nothing saved |
+| Copy TorBox key (TV clipboard, phone page) | Kept for the add-on set-up flow; hardened below |
+
+| Added in review | Why |
+|---|---|
+| Stremio email, password and authKey masked in the log while an import runs | A Stremio error or crash report can't carry them |
+| Key copy logged (never the key) | So a hand-off is visible in the log |
+| TV clipboard cleared after 60 s | Other apps can read the clipboard |
+
+| Not taken | Why |
+|---|---|
+| AI Studio's Gradle and wrapper files | Standing rule; the zip also lacks `gradlew` |
+| Its `.gitignore` | Drops the ignores for signing keys and `relay-sync.bin` |
+| `.aistudio/`, `metadata.json`, `public/`, `.env.example`, `wiki/` | AI Studio project files; the wiki is pushed by the user |
+
 ## Gemini's plan 5 review (1 Dec)
 
 Gemini's plan was written against 1.0.188; most of it was already in 1.0.200.
