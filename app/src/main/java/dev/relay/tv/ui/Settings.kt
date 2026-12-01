@@ -394,6 +394,42 @@ fun SettingsTab() {
                             }
                         }
                     }
+                    item { Section("Downloads") }
+                    item {
+                        val ctx = LocalContext.current
+                        val places = remember(dev.relay.tv.data.DownloadCenter.tick.intValue) { dev.relay.tv.data.DownloadCenter.places(ctx) }
+                        val chosen = places.firstOrNull { it.path == s.downloadDir } ?: places.first()
+                        Setting(
+                            "Where downloads are saved",
+                            "${chosen.label} · ${"%.1f".format(chosen.freeBytes / 1e9)} GB free" +
+                                if (places.size > 1) " · Select to switch drive" else "",
+                            kidsLocked,
+                        ) {
+                            val next = places[(places.indexOf(chosen) + 1) % places.size]
+                            store.settings = s.copy(downloadDir = if (next === places.first()) "" else next.path)
+                        }
+                    }
+                    item {
+                        Setting("Pause downloads while watching", if (s.downloadPauseWhileWatching) "On" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadPauseWhileWatching = !s.downloadPauseWhileWatching)
+                        }
+                    }
+                    item {
+                        Setting("Download on Wi-Fi only", if (s.downloadWifiOnly) "On (waits on mobile data)" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadWifiOnly = !s.downloadWifiOnly)
+                        }
+                    }
+                    item {
+                        Setting("Delete a download after I've watched it", if (s.downloadDeleteWatched) "On" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadDeleteWatched = !s.downloadDeleteWatched)
+                        }
+                    }
+                    item {
+                        val n = dev.relay.tv.data.DownloadCenter.list().size
+                        Setting("Open downloads", if (n == 0) "Nothing downloaded yet" else "$n title${if (n == 1) "" else "s"} · ${"%.1f".format(dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB", false) {
+                            dev.relay.tv.ui.Dest.DOWNLOADS.open(app.ui)
+                        }
+                    }
                     item { Section("Channels & guide") }
                     item {
                         Setting("Create a channel group", "${store.channelCustom.groups.size} group(s)", kidsLocked) {

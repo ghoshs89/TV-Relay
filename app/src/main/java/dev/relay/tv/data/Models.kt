@@ -213,6 +213,15 @@ data class Settings(
      * a kids profile, "off" = none, otherwise a profile id. Needs an MDBList key.
      */
     val mdbSyncProfile: String = "",
+    // Downloads (per screen: they live on this device).
+    /** The folder's path, one of the places offered in Settings; "" = this device's own storage. */
+    val downloadDir: String = "",
+    /** Hold downloads still while a film or channel is playing. */
+    val downloadPauseWhileWatching: Boolean = true,
+    /** Download only on a connection that isn't metered (phones on mobile data wait for Wi-Fi). */
+    val downloadWifiOnly: Boolean = false,
+    /** Delete a download once it has been watched to the end. */
+    val downloadDeleteWatched: Boolean = false,
 )
 
 /** A programme the viewer wants to be told about when it starts. Times are as shown in the guide. */

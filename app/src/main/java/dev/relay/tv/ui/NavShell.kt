@@ -64,6 +64,7 @@ object Tabs {
     const val SEARCH = 4
     const val SETTINGS = 5
     const val MY_LIST = 6
+    const val DOWNLOADS = 7
 }
 
 /** Where the sidebar (TV) and the bottom bar (phone) can take you. */
@@ -74,6 +75,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
     MOVIES("Movies", Icons.Filled.PlayArrow),
     SERIES("Series", Icons.Filled.List),
     MY_LIST("My list", Icons.Filled.Favorite),
+    DOWNLOADS("Downloads", RelayIcons.Download),
     SETTINGS("Settings", Icons.Filled.Settings),
     ;
 
@@ -85,6 +87,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
         SEARCH -> ui.tab == Tabs.SEARCH
         SETTINGS -> ui.tab == Tabs.SETTINGS
         MY_LIST -> ui.tab == Tabs.MY_LIST
+        DOWNLOADS -> ui.tab == Tabs.DOWNLOADS
     }
 
     fun open(ui: UiState) {
@@ -96,13 +99,14 @@ enum class Dest(val label: String, val icon: ImageVector) {
             SEARCH -> ui.tab = Tabs.SEARCH
             SETTINGS -> ui.tab = Tabs.SETTINGS
             MY_LIST -> ui.tab = Tabs.MY_LIST
+            DOWNLOADS -> ui.tab = Tabs.DOWNLOADS
         }
     }
 
     companion object {
         /** The bottom bar on phones; the rest are under More. */
         val PHONE_BAR = listOf(HOME, LIVE, MOVIES, SERIES, SEARCH)
-        val PHONE_MORE = listOf(MY_LIST, SETTINGS)
+        val PHONE_MORE = listOf(MY_LIST, DOWNLOADS, SETTINGS)
 
         fun active(ui: UiState): Dest = entries.firstOrNull { it.isActive(ui) } ?: HOME
     }

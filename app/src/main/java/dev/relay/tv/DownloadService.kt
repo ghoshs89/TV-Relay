@@ -1,0 +1,222 @@
+package dev.relay.tv
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.Download
+import dev.relay.tv.data.DownloadCenter
+import dev.relay.tv.data.DownloadGate
+import dev.relay.tv.data.DownloadNames
+import dev.relay.tv.data.DownloadRetry
+import dev.relay.tv.data.Downloader
+import java.io.File
+
+/**
+ * Carries the download queue out one title at a time (providers limit how many connections an account may
+ * hold). Runs as a foreground service so Android lets it go on when Relay is not on screen.
+ */
+class DownloadService : Service() {
+    @Volatile private var worker: Thread? = null
+    @Volatile private var timedOut = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNow("Getting ready", 0)
+        if (worker?.isAlive != true) {
+            timedOut = false
+            worker = Thread({ run() }, "relay-downloads").apply { isDaemon = true; start() }
+        }
+        return START_NOT_STICKY
+    }
+
+    /** Android 15 limits how long this kind of service may run in a day: wait in line again and stop. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        AppLog.w("Downloads", "Android's time limit for background downloads was reached; stopping until Relay is opened again")
+        timedOut = true
+        stopSelf()
+    }
+
+    private fun run() {
+        val app = RelayApp.instance
+        try {
+            while (!timedOut) {
+                val d = DownloadCenter.next() ?: break
+                process(app, d)
+            }
+        } catch (e: Exception) {
+            AppLog.w("Downloads", "The download service stopped on an error", e)
+        } finally {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun process(app: RelayApp, first: Download) {
+        val ctx = applicationContext
+        var d = DownloadCenter.update(first.key) {
+            val dir = if (it.dir.isNotEmpty()) File(it.dir) else DownloadCenter.chosen(ctx, app.store.settings.downloadDir)
+            val name = it.file.ifEmpty { DownloadNames.forDownload(it) }
+            it.copy(state = Download.RUNNING, dir = dir.absolutePath, file = name, error = null)
+        } ?: return
+        val target = File(d.dir, d.file)
+        val part = File(d.dir, d.file + ".part")
+        if (target.isFile && target.length() > 0) {
+            DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = target.length(), total = target.length()) }
+            return
+        }
+        val urls = app.api.streamUrls(if (d.kind == "movie") "movie" else "episode", d.streamId, d.ext)
+        if (urls.isEmpty()) {
+            DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Not signed in to a provider") }
+            return
+        }
+        val downloader = Downloader(app.http)
+        var attempt = 0
+        var urlIndex = 0
+        var refused = 0
+        while (true) {
+            // Wait here while someone is watching or the connection is metered; nothing is lost, the part file stays.
+            while (gateClosed(app) && still(d.key)) {
+                updateNotification(d, "Waiting")
+                Thread.sleep(2_000)
+            }
+            if (!still(d.key) || timedOut) {
+                if (timedOut) DownloadCenter.update(d.key) { if (it.state == Download.RUNNING) it.copy(state = Download.QUEUED) else it }
+                return
+            }
+            val url = urls[urlIndex.coerceAtMost(urls.lastIndex)]
+            val outcome = downloader.fetch(
+                url, emptyMap(), part,
+                free = { DownloadCenter.freeBytes(File(d.dir)) },
+                stopNow = {
+                    when {
+                        !still(d.key) -> if (DownloadCenter.get(d.key) == null) Downloader.Stop.CANCEL else Downloader.Stop.PAUSE
+                        gateClosed(app) || timedOut -> Downloader.Stop.PAUSE
+                        else -> null
+                    }
+                },
+                progress = { have, total ->
+                    d = DownloadCenter.update(d.key, force = false) { it.copy(bytes = have, total = if (total > 0) total else it.total) } ?: d
+                    updateNotification(d, null)
+                },
+            )
+            when (outcome) {
+                is Downloader.Outcome.Done -> {
+                    target.parentFile?.mkdirs()
+                    target.delete()
+                    if (!part.renameTo(target)) {
+                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Could not save the file") }
+                        return
+                    }
+                    DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = target.length(), total = target.length(), error = null) }
+                    AppLog.i("Downloads", "Finished ${d.key} (${target.length() / 1_000_000} MB)")
+                    return
+                }
+                is Downloader.Outcome.Stopped -> {
+                    if (outcome.why == Downloader.Stop.CANCEL) {
+                        part.delete()
+                        return
+                    }
+                    // Paused by the viewer: leave it. Held by the gate or the time limit: loop, which waits.
+                    if (DownloadCenter.get(d.key)?.state == Download.PAUSED) return
+                    if (timedOut) {
+                        DownloadCenter.update(d.key) { it.copy(state = Download.QUEUED) }
+                        return
+                    }
+                }
+                is Downloader.Outcome.NoSpace -> {
+                    val need = outcome.needed / 1_000_000
+                    val have = outcome.free / 1_000_000
+                    DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Not enough space: needs $need MB, has $have MB") }
+                    return
+                }
+                is Downloader.Outcome.Refused -> {
+                    refused = outcome.code
+                    if (urlIndex < urls.lastIndex) {
+                        urlIndex++
+                        attempt = 0
+                    } else {
+                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The provider refused it (HTTP $refused)") }
+                        return
+                    }
+                }
+                is Downloader.Outcome.Interrupted -> {
+                    attempt++
+                    if (attempt >= DownloadRetry.MAX_TRIES) {
+                        if (urlIndex < urls.lastIndex) {
+                            urlIndex++
+                            attempt = 0
+                        } else {
+                            DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The connection kept breaking (${outcome.reason})") }
+                            return
+                        }
+                    } else {
+                        AppLog.d("Downloads", "${d.key}: ${outcome.reason}; trying again in ${DownloadRetry.delayMs(attempt - 1) / 1000} s")
+                        Thread.sleep(DownloadRetry.delayMs(attempt - 1))
+                    }
+                }
+            }
+        }
+    }
+
+    /** True while the download should go on: it is still in the list and the viewer has not paused it. */
+    private fun still(key: String): Boolean = DownloadCenter.get(key)?.state == Download.RUNNING
+
+    private fun gateClosed(app: RelayApp) = DownloadGate.closed(app.store.settings, DownloadCenter.metered(applicationContext))
+
+    private fun updateNotification(d: Download, note: String?) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val pct = (d.fraction * 100).toInt()
+        nm.notify(NOTE_ID, build(d.title + (d.subtitle?.let { " · $it" } ?: ""), pct, note))
+    }
+
+    private fun startForegroundNow(text: String, pct: Int) {
+        val n = build("Downloads", pct, text)
+        if (Build.VERSION.SDK_INT >= 29) ServiceCompat.startForeground(this, NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else startForeground(NOTE_ID, n)
+    }
+
+    private fun build(title: String, pct: Int, note: String?): Notification {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+        }
+        val open = android.app.PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(note ?: "$pct%")
+            .setProgress(100, pct, pct == 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL = "downloads"
+        private const val NOTE_ID = 4101
+
+        fun start(ctx: Context) {
+            try {
+                ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
+            } catch (e: Exception) {
+                // Android may refuse a background start; the queue keeps its place and starts next time Relay is opened.
+                AppLog.w("Downloads", "Could not start the download service: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+}

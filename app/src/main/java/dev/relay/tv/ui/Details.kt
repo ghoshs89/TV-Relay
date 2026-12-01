@@ -56,6 +56,8 @@ import coil.compose.AsyncImage
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Episode
+import dev.relay.tv.data.DownloadCenter
+import dev.relay.tv.data.Download
 import dev.relay.tv.data.FavItem
 import dev.relay.tv.data.Movie
 import dev.relay.tv.data.MovieInfo
@@ -151,6 +153,11 @@ fun MovieDetailScreen(m: Movie) {
     val mWatched = dev.relay.tv.data.MarkActions.isWatched(pid, mKey)
     val mThumb = store.mark(pid, mKey)?.thumb ?: 0
     val mTmdb = (info?.tmdbId ?: m.tmdbId ?: tmdb?.id)?.toIntOrNull()
+    DownloadCenter.tick.intValue
+    val canDownload = app.session.profile?.kids != true
+    val mDownload = DownloadCenter.get(mKey)
+    var downloadActions by remember { mutableStateOf<Download?>(null) }
+    downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     var thumbOpen by remember { mutableStateOf(false) }
     if (thumbOpen) {
         ThumbDialog(m.name, mThumb, { v -> dev.relay.tv.data.MarkActions.setThumb(pid, mKey, v, false, mTmdb) }, { thumbOpen = false })
@@ -240,6 +247,13 @@ fun MovieDetailScreen(m: Movie) {
                         if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb),
                         { thumbOpen = true }, icon = RelayIcons.ThumbUp, key = "md:thumb",
                     )
+                    if (canDownload) {
+                        PillButton(
+                            downloadButtonLabel(mDownload),
+                            { if (mDownload == null) DownloadCenter.enqueue(ctx, listOf(movieDownload(m, ext))) else downloadActions = mDownload },
+                            icon = RelayIcons.Download, key = "md:download",
+                        )
+                    }
                 }
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
                 val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
@@ -293,6 +307,7 @@ fun SeriesDetailScreen(s: Series) {
     var detailsDone by remember { mutableStateOf(false) }
     var thumbFor by remember { mutableStateOf<Pair<String, String>?>(null) } // item key to the title shown in the dialog
     var episodeMenu by remember { mutableStateOf<Episode?>(null) }
+    var downloadActions by remember { mutableStateOf<Download?>(null) }
     var trailerFallback by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(s.id, attempt) {
         failed = false
@@ -373,6 +388,9 @@ fun SeriesDetailScreen(s: Series) {
     val allWatched = all.isNotEmpty() && all.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
     val seasonWatched = seasonEps.isNotEmpty() && seasonEps.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
     val sThumb = store.mark(pid, sKey)?.thumb ?: 0
+    DownloadCenter.tick.intValue
+    val canDownload = app.session.profile?.kids != true
+    downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     thumbFor?.let { (k, label) ->
         val ep = all.firstOrNull { dev.relay.tv.data.Marks.episodeKey(it.id) == k }
         ThumbDialog(
@@ -394,6 +412,7 @@ fun SeriesDetailScreen(s: Series) {
             },
             onRate = { thumbFor = ek to "${s.name} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
+            onDownload = if (canDownload) ({ DownloadCenter.enqueue(ctx, listOf(episodeDownload(s, e))) }) else null,
             onDismiss = { episodeMenu = null },
         )
     }
@@ -490,6 +509,21 @@ fun SeriesDetailScreen(s: Series) {
                         if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
                         { thumbFor = sKey to s.name }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
                     )
+                    if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
+                        val have = seasonEps.count { DownloadCenter.get("ep:${it.id}") != null }
+                        PillButton(
+                            if (have == seasonEps.size) "Season $seasonNow is in Downloads" else "Download season $seasonNow",
+                            {
+                                if (have == seasonEps.size) {
+                                    nav.pop(app.ui.focus)
+                                    Dest.DOWNLOADS.open(app.ui)
+                                } else {
+                                    DownloadCenter.enqueue(ctx, seasonEps.map { episodeDownload(s, it) })
+                                }
+                            },
+                            icon = RelayIcons.Download, key = "sd:download",
+                        )
+                    }
                 }
                 if (failed) {
                     Spacer(Modifier.height(10.dp))

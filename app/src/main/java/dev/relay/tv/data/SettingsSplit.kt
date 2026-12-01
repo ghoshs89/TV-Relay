@@ -25,6 +25,7 @@ object SettingsSplit {
         "audioOutput", "nightMode", "volumeBoostDb", "dolbyVision", "tunneling", "frameRateMode", "showStreamInfo", "audioDelayMs",
         "subSize", "subYellow", "subBox", "neutralTheme", "startOnLastChannel", "keyboard",
         "timeshift", "timeshiftMinutes", "startScreen", "sleepMinutes", "shareUsageStats", "includePrereleases",
+        "downloadDir", "downloadPauseWhileWatching", "downloadWifiOnly", "downloadDeleteWatched",
     )
 
     /** Every field name of [Settings], read from its serializer. */

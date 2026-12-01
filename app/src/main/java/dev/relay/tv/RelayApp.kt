@@ -169,6 +169,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         tmdb.onCertificate = { catalog.certificateSeen() }
         ratings = Ratings(http, java.io.File(filesDir, "ratings.json"))
         mdbSync = dev.relay.tv.data.MdbSync(http, ratings.cache)
+        dev.relay.tv.data.DownloadCenter.init(this)
+        if (dev.relay.tv.data.DownloadCenter.next() != null) DownloadService.start(this)
         // Changes made while offline (or before the app was closed) are sent shortly after start.
         dev.relay.tv.data.MarkActions.kick(30_000L)
         enricher = dev.relay.tv.data.MetadataEnricher(catalog, tmdb, ratings, { store.settings }, appScope)

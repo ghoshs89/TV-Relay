@@ -86,15 +86,47 @@ object Playback {
         AppLog.d("Player", "Play request for ${visible.size} channels built in ${SystemClock.elapsedRealtime() - t} ms")
     }
 
+    /** A downloaded copy plays from its file first; the provider's addresses follow it in case the file can't be read. */
+    private fun withDownload(item: PlayItem): PlayItem {
+        val f = dev.relay.tv.data.DownloadCenter.localFile(item.key) ?: return item
+        val kind = if (item.kind == "movie") "movie" else "episode"
+        return item.copy(
+            urls = listOf(android.net.Uri.fromFile(f).toString()) + app.api.streamUrls(kind, item.streamId, item.ext),
+            externalUrls = 1, sourceLabel = "Downloaded",
+        )
+    }
+
+    /** Plays a finished download; downloaded episodes of the same show follow it, in order. */
+    fun downloaded(ctx: Context, d: dev.relay.tv.data.Download, resumeMs: Long = 0): Boolean {
+        val siblings = if (d.kind == "episode" && d.seriesId != null) {
+            dev.relay.tv.data.DownloadCenter.list()
+                .filter { it.done && it.kind == "episode" && it.seriesId == d.seriesId }
+                .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+        } else {
+            listOf(d)
+        }.ifEmpty { listOf(d) }
+        val items = siblings.map {
+            withDownload(
+                PlayItem(
+                    key = it.key, kind = it.kind, title = it.title, subtitle = it.subtitle, image = it.image,
+                    streamId = it.streamId, ext = it.ext, seriesId = it.seriesId, resumeMs = if (it.key == d.key) resumeMs else 0,
+                ),
+            )
+        }
+        return launch(ctx, PlayRequest(pid, items, items.indexOfFirst { it.key == d.key }.coerceAtLeast(0)))
+    }
+
     fun movie(ctx: Context, m: Movie, ext: String, resumeMs: Long): Boolean =
         launch(
             ctx,
             PlayRequest(
                 pid,
                 listOf(
-                    PlayItem(
-                        key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year,
-                        image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
+                    withDownload(
+                        PlayItem(
+                            key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year,
+                            image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
+                        ),
                     ),
                 ),
                 0,
@@ -145,10 +177,12 @@ object Playback {
     fun episodes(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long): Boolean {
         if (all.isEmpty()) return false
         val items = all.mapIndexed { i, e ->
-            PlayItem(
-                key = "ep:${e.id}", kind = "episode", title = s.name,
-                subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
-                streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
+            withDownload(
+                PlayItem(
+                    key = "ep:${e.id}", kind = "episode", title = s.name,
+                    subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
+                    streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
+                ),
             )
         }
         return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
@@ -167,10 +201,12 @@ object Playback {
 
     /** Resume a single history entry (used when the series episode list isn't loaded). */
     fun resume(ctx: Context, e: WatchEntry, resumeMs: Long = if (e.inProgress) e.position else 0) {
-        val item = PlayItem(
-            key = e.key, kind = e.kind, title = e.title, subtitle = e.subtitle, image = e.image,
-            streamId = e.streamId, ext = e.ext, seriesId = e.seriesId,
-            resumeMs = resumeMs,
+        val item = withDownload(
+            PlayItem(
+                key = e.key, kind = e.kind, title = e.title, subtitle = e.subtitle, image = e.image,
+                streamId = e.streamId, ext = e.ext, seriesId = e.seriesId,
+                resumeMs = resumeMs,
+            ),
         )
         launch(ctx, PlayRequest(pid, listOf(item), 0, live = e.kind == "live"))
     }

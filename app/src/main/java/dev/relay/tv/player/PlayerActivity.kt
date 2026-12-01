@@ -1970,6 +1970,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        dev.relay.tv.data.DownloadGate.watching = true
         val blockedByPrompt = failing ||
             (::stillWatching.isInitialized && stillWatching.asking) ||
             (::limits.isInitialized && limits.reached)
@@ -1990,6 +1991,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        dev.relay.tv.data.DownloadGate.watching = false
         handler.removeCallbacks(retryLiveRunnable)
         handler.removeCallbacks(clearLiveRetries)
         if (::limits.isInitialized) {

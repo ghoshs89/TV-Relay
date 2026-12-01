@@ -263,6 +263,7 @@ fun HomeScreen() {
                 Tabs.SERIES -> Padded { SeriesTab() }
                 Tabs.SEARCH -> Padded { SearchTab() }
                 Tabs.MY_LIST -> Padded { MyListTab() }
+                Tabs.DOWNLOADS -> Padded { DownloadsTab() }
                 else -> Padded { SettingsTab() }
             }
             if (catalog.isEmpty && catalog.loading && ui.tab != Tabs.SETTINGS) {

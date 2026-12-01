@@ -1,0 +1,163 @@
+package dev.relay.tv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.relay.tv.RelayApp
+import dev.relay.tv.data.Download
+import dev.relay.tv.data.DownloadCenter
+import dev.relay.tv.player.Playback
+
+/** The words under a download's title. */
+internal fun downloadStatus(d: Download): String = when (d.state) {
+    Download.DONE -> "Ready to watch · " + sizeWords(d.total.coerceAtLeast(d.bytes))
+    Download.RUNNING -> if (d.total > 0) "Downloading ${(d.fraction * 100).toInt()}% · ${sizeWords(d.bytes)} of ${sizeWords(d.total)}" else "Downloading · ${sizeWords(d.bytes)}"
+    Download.QUEUED -> "Waiting in line"
+    Download.PAUSED -> "Paused at ${(d.fraction * 100).toInt()}%"
+    else -> "Didn't finish: ${d.error ?: "something went wrong"}"
+}
+
+internal fun sizeWords(b: Long): String = if (b >= 1_000_000_000L) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"
+
+/** What shows beside a title's name: "S1 E2 · Title" for an episode, the year for a film. */
+private fun downloadName(d: Download): String = if (d.kind == "episode") "${d.title}  ${d.subtitle.orEmpty()}" else d.title + (d.year?.let { " ($it)" } ?: "")
+
+/**
+ * Downloads: what is saved on this device for watching later, and what is still coming. OK plays a finished
+ * one (downloaded episodes of a show play on in order, with no network); for the rest OK offers pause, resume or remove.
+ */
+@Composable
+fun DownloadsTab() {
+    val app = RelayApp.instance
+    val store = app.store
+    val ctx = LocalContext.current
+    DownloadCenter.tick.intValue
+    store.historyVersion.intValue
+    val pid = app.session.profileId.orEmpty()
+    val restrict = app.session.restrict(store.settings)
+    val access = remember(restrict, app.catalog.libraryVersion, app.catalog.kidsGate()) { app.catalog.restrictions(restrict) }
+    var acting by remember { mutableStateOf<Download?>(null) }
+    LaunchedEffect(Unit) { DownloadCenter.sweepWatched(pid, store.settings.downloadDeleteWatched) }
+
+    // Kids see only downloads of titles they may open.
+    val all = DownloadCenter.list().filter { d ->
+        if (d.kind == "episode") d.seriesId?.let { access.allowsTitle(true, it) } ?: false
+        else d.key.removePrefix("movie:").toIntOrNull()?.let { access.allowsTitle(false, it) } ?: false
+    }.sortedWith(compareBy<Download>({ it.kind }, { it.title.lowercase() }, { it.season ?: 0 }, { it.episode ?: 0 }))
+
+    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 24.dp)) {
+        Text("Downloads", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
+        val used = all.sumOf { if (it.done) it.total.coerceAtLeast(it.bytes) else it.bytes }
+        Text(
+            if (all.isEmpty()) "Saved on this device for watching later, with or without a connection."
+            else "${all.size} title${if (all.size == 1) "" else "s"} · ${sizeWords(used)} on this device",
+            color = Palette.dim, fontSize = Type.small,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (all.isEmpty()) {
+            EmptyState("Nothing downloaded yet. Open a film or an episode and choose Download.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+                items(all, key = { it.key }) { d ->
+                    DownloadRow(d, onClick = {
+                        if (d.done) {
+                            val h = store.entry(pid, d.key)
+                            Playback.downloaded(ctx, d, if (h?.inProgress == true) h.position else 0L)
+                        } else {
+                            acting = d
+                        }
+                    }, onLong = { acting = d })
+                }
+            }
+        }
+    }
+    acting?.let { d -> DownloadActions(d) { acting = null } }
+}
+
+@Composable
+private fun DownloadRow(d: Download, onClick: () -> Unit, onLong: () -> Unit) {
+    Focusable(onClick, Modifier.fillMaxWidth(), key = "dl:${d.key}", shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.01f, onLongClick = onLong) { f ->
+        Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(downloadName(d), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                downloadStatus(d), color = if (d.state == Download.FAILED) Palette.danger else Palette.dim,
+                fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (!d.done) {
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.surface2, RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(d.fraction).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    TvDialog(onDismiss, width = 520.dp) {
+        Text(downloadName(d).clip(80), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(downloadStatus(d), fontSize = Type.small, color = if (d.state == Download.FAILED) Palette.danger else Palette.dim)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                d.done -> PillButton("Play", { onDismiss(); Playback.downloaded(ctx, d) }, icon = Icons.Filled.PlayArrow, key = "dla:play", focusRequester = first, fill = true)
+                d.active -> PillButton("Pause", { DownloadCenter.pause(d.key); onDismiss() }, icon = Icons.Filled.Close, key = "dla:pause", focusRequester = first, fill = true)
+                else -> PillButton(if (d.state == Download.FAILED) "Try again" else "Resume", { DownloadCenter.resume(ctx, d.key); onDismiss() }, icon = Icons.Filled.Refresh, key = "dla:resume", focusRequester = first, fill = true)
+            }
+            PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.remove(d.key); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
+            PillButton("Back", onDismiss, key = "dla:back", fill = true)
+        }
+    }
+}
+
+/** A small status line for the Download button on a title's page. */
+internal fun downloadButtonLabel(d: Download?): String = when {
+    d == null -> "Download"
+    d.done -> "Downloaded"
+    d.state == Download.FAILED -> "Download failed · retry"
+    d.state == Download.PAUSED -> "Download paused"
+    d.total > 0 -> "Downloading ${(d.fraction * 100).toInt()}%"
+    else -> "Downloading"
+}
+
+/** A film as a download; the history key is the same one playing it uses. */
+internal fun movieDownload(m: dev.relay.tv.data.Movie, ext: String): Download = Download(
+    key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year, image = m.poster,
+    streamId = m.id.toString(), ext = ext, year = m.year,
+)
+
+internal fun episodeDownload(s: dev.relay.tv.data.Series, e: dev.relay.tv.data.Episode): Download = Download(
+    key = "ep:${e.id}", kind = "episode", title = s.name, subtitle = "S${e.season} E${e.number} · ${e.title}",
+    image = e.image ?: s.cover, streamId = e.id, ext = e.ext, seriesId = s.id, season = e.season, episode = e.number,
+)

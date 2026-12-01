@@ -1,0 +1,180 @@
+package dev.relay.tv.data
+
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class DownloadsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val body = ByteArray(300_000) { (it % 251).toByte() }
+    private val roomy = { 10L * 1024 * 1024 * 1024 }
+
+    private fun serve(honourRange: Boolean = true, status: Int? = null): MockWebServer {
+        val seen = mutableListOf<String?>()
+        val srv = MockWebServer()
+        srv.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen += request.getHeader("Range")
+                if (status != null) return MockResponse().setResponseCode(status)
+                val range = request.getHeader("Range")
+                val from = range?.removePrefix("bytes=")?.substringBefore('-')?.toLongOrNull()
+                return if (honourRange && from != null) {
+                    if (from >= body.size) MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${body.size}")
+                    else MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
+                        .setBody(Buffer().write(body, from.toInt(), body.size - from.toInt()))
+                } else {
+                    MockResponse().setResponseCode(200).setBody(Buffer().write(body))
+                }
+            }
+        }
+        srv.start()
+        return srv
+    }
+
+    private fun fetch(srv: MockWebServer, part: File, free: () -> Long = roomy, stop: () -> Downloader.Stop? = { null }) =
+        Downloader(OkHttpClient()).fetch(srv.url("/f.mp4").toString(), emptyMap(), part, free, stop) { _, _ -> }
+
+    @Test
+    fun aWholeFileIsWritten() {
+        val srv = serve()
+        try {
+            val part = File(tmp.root, "a.part")
+            val r = fetch(srv, part)
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), r)
+            assertTrue(part.readBytes().contentEquals(body))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun anInterruptedFilePicksUpWhereItStopped() {
+        val srv = serve()
+        try {
+            val part = File(tmp.root, "b.part")
+            part.writeBytes(body.copyOf(120_000))
+            val r = fetch(srv, part)
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), r)
+            assertTrue("the finished file equals the original", part.readBytes().contentEquals(body))
+            assertEquals("bytes=120000-", srv.takeRequest().getHeader("Range"))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun aServerThatIgnoresRangesStartsOverInsteadOfDoublingTheStart() {
+        val srv = serve(honourRange = false)
+        try {
+            val part = File(tmp.root, "c.part")
+            part.writeBytes(body.copyOf(50_000))
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), fetch(srv, part))
+            assertTrue(part.readBytes().contentEquals(body))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun aFileAlreadyCompleteIsDoneWithoutDownloadingAgain() {
+        val srv = serve()
+        try {
+            val part = File(tmp.root, "d.part")
+            part.writeBytes(body)
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), fetch(srv, part))
+            assertTrue(part.readBytes().contentEquals(body))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun notEnoughSpaceIsRefusedBeforeAnythingIsWritten() {
+        val srv = serve()
+        try {
+            val part = File(tmp.root, "e.part")
+            val r = fetch(srv, part, free = { 1_000L })
+            assertTrue(r is Downloader.Outcome.NoSpace)
+            assertFalse(part.exists() && part.length() > 0)
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun pausingKeepsWhatWasWrittenAndResumingFinishesIt() {
+        val srv = serve()
+        try {
+            val part = File(tmp.root, "f.part")
+            var calls = 0
+            val r = fetch(srv, part, stop = { if (++calls > 2) Downloader.Stop.PAUSE else null })
+            assertTrue(r is Downloader.Outcome.Stopped)
+            val kept = part.length()
+            assertTrue(kept > 0 && kept < body.size)
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), fetch(srv, part))
+            assertTrue(part.readBytes().contentEquals(body))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun aRefusalIsReportedWithItsCode() {
+        val srv = serve(status = 403)
+        try {
+            assertEquals(Downloader.Outcome.Refused(403), fetch(srv, File(tmp.root, "g.part")))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun aBrokenConnectionIsWorthTryingAgain() {
+        val srv = MockWebServer()
+        srv.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(body)).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        srv.start()
+        try {
+            val r = fetch(srv, File(tmp.root, "h.part"))
+            assertTrue(r is Downloader.Outcome.Interrupted)
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun theRetryDelaysGrowAndStop() {
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L), (0..4).map { DownloadRetry.delayMs(it) })
+    }
+
+    // ---------- Names ----------
+
+    @Test
+    fun filesAreNamedForPeopleAndSafeOnAnyDrive() {
+        assertEquals("Relay/Movies/Heat (1995).mkv", DownloadNames.movie("Heat", "1995", "mkv"))
+        assertEquals("Relay/Movies/What If.mp4", DownloadNames.movie("What If?", null, ".MP4"))
+        assertEquals("Relay/Series/Show Name/Season 01/S01E02 Pilot.mkv", DownloadNames.episode("Show: Name", 1, 2, "Pilot", "mkv"))
+        assertEquals("Untitled", DownloadNames.clean("???"))
+        val d = Download(key = "ep:1", kind = "episode", title = "Show", subtitle = "S2 E5 · The One", streamId = "1", ext = "mp4", season = 2, episode = 5)
+        assertEquals("Relay/Series/Show/Season 02/S02E05 The One.mp4", DownloadNames.forDownload(d))
+    }
+
+    @Test
+    fun fractionAndStatesReadSensibly() {
+        val d = Download(key = "movie:1", kind = "movie", title = "T", streamId = "1", ext = "mp4", bytes = 250, total = 1000)
+        assertEquals(0.25f, d.fraction, 0.001f)
+        assertTrue(d.copy(state = Download.QUEUED).active && d.copy(state = Download.RUNNING).active)
+        assertFalse(d.copy(state = Download.PAUSED).active)
+        assertTrue(d.copy(state = Download.DONE).done)
+    }
+}
