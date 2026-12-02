@@ -2,17 +2,23 @@ package dev.relay.tv.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +45,7 @@ import dev.relay.tv.data.DeviceCaps
 import dev.relay.tv.data.QualityBadges
 import dev.relay.tv.data.Source
 import dev.relay.tv.data.SourceFacts
+import dev.relay.tv.data.SourceGroups
 import dev.relay.tv.data.SourceParser
 import dev.relay.tv.data.SourceRank
 import dev.relay.tv.data.SourcesLookup
@@ -137,24 +145,25 @@ fun SourcesSheet(
     val first = remember { FocusRequester() }
     InitialFocus(first)
     val close = { state.open = false }
+    // The legends are also the filters: pressing one shows only those copies, pressing it again shows all.
+    var filter by remember { mutableStateOf(SourceGroups.Filter()) }
+    val shown = remember(state.ranked, filter) { SourceGroups.apply(state.ranked, filter) }
     TvDialog(close, width = 720.dp, scrollContent = false) {
         Text("Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        // The legend uses the same chips as the rows.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            StateChip(Source.Readiness.READY)
-            StateChip(Source.Readiness.NEEDS_FETCH)
-            StateChip(Source.Readiness.UNVERIFIED)
-            StateChip(Source.Readiness.IPTV)
-            Text("i: details", fontSize = Type.caption, color = Palette.dim)
-        }
+        Legends(state.ranked, filter) { filter = it }
         Text(
-            "Ready plays at once · Download first: TorBox fetches it first · Unverified: the add-on didn't say, it may take a moment",
+            "Ready plays now · Download first: the service fetches it first · Unverified: it may take a moment",
             fontSize = Type.caption, color = Palette.dim,
         )
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(state.ranked, key = { _, s -> s.id }) { i, s ->
+            if (shown.isEmpty() && state.ranked.isNotEmpty()) {
+                item(key = "none") {
+                    Text("No copies match. Press the legend again to show all.", fontSize = Type.small, color = Palette.dim, modifier = Modifier.padding(12.dp))
+                }
+            }
+            itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
                 val playable = caps == null || SourceRank.playable(s.traits, caps)
                 SourceRow(s, playable, busy == s.id, if (i == 0) first else null, onInfo = { details = s }) {
                     when {
@@ -294,13 +303,75 @@ private fun StateChip(r: Source.Readiness, modifier: Modifier = Modifier) {
     }
 }
 
+/** The dot a copy is drawn with: green Ready (IPTV copies too), amber Download first, grey Unverified. */
+private fun dotColor(d: SourceGroups.Dot): Color = when (d) {
+    SourceGroups.Dot.READY -> Color(0xFF2E9E6A)
+    SourceGroups.Dot.NEEDS_FETCH -> Color(0xFFB7791F)
+    SourceGroups.Dot.UNVERIFIED -> Color(0xFF5A6475)
+}
+
+private fun dotLabel(d: SourceGroups.Dot): String = when (d) {
+    SourceGroups.Dot.READY -> "Ready"
+    SourceGroups.Dot.NEEDS_FETCH -> "Download first"
+    SourceGroups.Dot.UNVERIFIED -> "Unverified"
+}
+
+@Composable
+private fun Dot(d: SourceGroups.Dot, size: androidx.compose.ui.unit.Dp = 14.dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(dotColor(d)))
+}
+
+/** One legend entry, which is also a filter: lit when it is the one chosen. */
+@Composable
+private fun LegendChip(label: String, count: Int, dot: SourceGroups.Dot?, selected: Boolean, key: String, onClick: () -> Unit) {
+    Focusable(onClick, Modifier, key = key, shape = RoundedCornerShape(14.dp), scaleOnFocus = 1.04f) { f ->
+        Row(
+            Modifier
+                .background(if (f) Palette.surface2 else Color.Transparent, RoundedCornerShape(14.dp))
+                .border(1.dp, if (selected) Palette.accent else Palette.dim.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (dot != null) {
+                Dot(dot, 12.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(label, color = if (selected) Palette.accent else Palette.text, fontSize = Type.caption, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Text(count.toString(), color = Palette.dim, fontSize = Type.caption)
+        }
+    }
+}
+
+/** The two legend rows: the colours (states) and the places the copies come from. Pressing one filters; again, clears. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Legends(all: List<Source>, filter: SourceGroups.Filter, onChange: (SourceGroups.Filter) -> Unit) {
+    val dots = SourceGroups.dotCounts(all, filter)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (d in SourceGroups.Dot.entries) {
+            val n = dots.getValue(d)
+            if (n == 0 && filter.dot != d) continue
+            LegendChip(dotLabel(d), n, d, filter.dot == d, "src:legend:dot:${d.name}") { onChange(filter.copy(dot = if (filter.dot == d) null else d)) }
+        }
+    }
+    val places = SourceGroups.placeCounts(all, filter)
+    if (places.size > 1 || filter.place != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((p, n) in places) {
+                if (n == 0 && filter.place != p) continue
+                LegendChip(p, n, null, filter.place == p, "src:legend:place:$p") { onChange(filter.copy(place = if (filter.place == p) null else p)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequester: FocusRequester?, onInfo: () -> Unit, onClick: () -> Unit) {
     val t = s.traits
     val details = listOfNotNull(
         t.languages.takeIf { it.isNotEmpty() }?.joinToString(" "),
         t.sizeBytes?.let { sizeText(it) },
-        s.originName,
         if (!playable) "may not play on this TV" else null,
         if (busy) "getting the link…" else null,
     ).joinToString(" · ")
@@ -310,16 +381,25 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
                 Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StateChip(s.readiness, Modifier.width(118.dp))
-                Spacer(Modifier.width(10.dp))
+                Dot(SourceGroups.dot(s.readiness))
+                Spacer(Modifier.width(12.dp))
                 if (QualityBadges.of(t).isEmpty()) {
-                    Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(260.dp))
+                    Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(250.dp))
                 } else {
-                    Box(Modifier.width(260.dp).alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 16.dp) }
+                    Box(Modifier.width(250.dp).alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 16.dp) }
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 150.dp).border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                        if (details.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

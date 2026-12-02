@@ -279,7 +279,10 @@ class AddonClient(client: OkHttpClient) {
                 val size = hints?.get("videoSize").long()
                 val text = listOfNotNull(name, title, fileName).joinToString(" ")
                 val traits = SourceParser.traits(text, size)
-                val label = (fileName ?: title.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }.take(200)
+                // Some add-ons (PenguPlay) pack search tags after "|^|"; they are for machines, not people.
+                val label = (fileName ?: title.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
+                    .substringBefore("|^|").trim().take(200)
+                val service = DebridService.detect(addonName, name)
                 val binge = hints?.get("bingeGroup").str()
                 val url = o["url"].str()
                 val hash = o["infoHash"].str()?.lowercase()?.takeIf { HASH.matches(it) }
@@ -288,18 +291,19 @@ class AddonClient(client: OkHttpClient) {
                     url != null && (url.startsWith("https://") || url.startsWith("http://")) -> Source(
                         id = "addon:$addonId:$i", origin = Source.Origin.ADDON, originName = addonName,
                         kind = Source.Kind.DirectUrl(url, headersOf(hints), hashOf(o["infoHash"].str(), url)), traits = traits,
-                        readiness = direct.first, label = label, bingeGroup = binge, why = direct.second,
+                        readiness = direct.first, label = label, bingeGroup = binge, why = direct.second, service = service,
                     )
                     hash != null -> Source(
-                        id = "hash:$hash:${o["fileIdx"].int() ?: -1}", origin = Source.Origin.ADDON, originName = addonName,
+                        // The add-on is part of the id: two add-ons returning the same torrent must not share a list key.
+                        id = "hash:$addonId:$hash:${o["fileIdx"].int() ?: -1}", origin = Source.Origin.ADDON, originName = addonName,
                         kind = Source.Kind.TorBoxHash(hash, o["fileIdx"].int(), fileName, size), traits = traits,
                         // Until TorBox says it is cached.
-                        readiness = Source.Readiness.NEEDS_FETCH, label = label, bingeGroup = binge,
+                        readiness = Source.Readiness.NEEDS_FETCH, label = label, bingeGroup = binge, service = service,
                     )
                     // externalUrl (opens a browser) and ytId (YouTube) can't play here.
                     else -> null
                 }
-            }
+            }.distinctBy { listOf(it.id.substringBeforeLast(':'), it.label, it.traits.sizeBytes, it.traits.height, it.readiness) }
         }
 
         private fun looksLikeHtml(body: String): Boolean {

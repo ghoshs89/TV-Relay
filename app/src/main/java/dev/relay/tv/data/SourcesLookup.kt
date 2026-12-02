@@ -205,6 +205,9 @@ class SourcesLookup(
         )
     }
 
+    /** True when TorBox's cache answer applies to this copy: it plays through TorBox, or the add-on doesn't say which service. */
+    private fun askTorBox(s: Source): Boolean = s.service == null || s.service == DebridService.TORBOX
+
     /** Torrent sources become "ready" when TorBox has them cached; without a key they can't play here at all. */
     /**
      * Asks TorBox about every copy whose torrent is known: torrent copies, and add-on links that name their torrent
@@ -213,7 +216,9 @@ class SourcesLookup(
      */
     private suspend fun checkHashes(raw: List<Source>, key: String, q: Query, failures: MutableList<String>): List<Source> {
         val hashSources = raw.filter { it.kind is Source.Kind.TorBoxHash }
-        val linkHashes = raw.mapNotNull { (it.kind as? Source.Kind.DirectUrl)?.infoHash }
+        // TorBox can only speak for links that play through TorBox. A Real-Debrid or AllDebrid link keeps what its
+        // add-on wrote: TorBox's cache says nothing about another service's.
+        val linkHashes = raw.mapNotNull { s -> (s.kind as? Source.Kind.DirectUrl)?.infoHash?.takeIf { askTorBox(s) } }
         if (key.isBlank()) return raw - hashSources.toSet()
         val hashes = (hashSources.map { (it.kind as Source.Kind.TorBoxHash).infoHash } + linkHashes).distinct()
         if (hashes.isEmpty()) return raw
@@ -240,6 +245,7 @@ class SourcesLookup(
                     }
                 }
                 is Source.Kind.DirectUrl -> {
+                    if (!askTorBox(s)) return@map s
                     val h = k.infoHash ?: return@map s
                     when {
                         failed != null -> s

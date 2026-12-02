@@ -23,6 +23,8 @@ data class Source(
     val bingeGroup: String? = null,
     /** Why it has its [readiness] ("TorBox confirmed cached", "add-on marked ⚡", "add-on didn't say"), for the details panel. */
     val why: String? = null,
+    /** The debrid service the link plays through (TorBox, Real-Debrid ...) when the add-on says; null when unknown. */
+    val service: DebridService? = null,
 ) {
     enum class Origin { IPTV, MY_TORBOX, TORBOX, ADDON }
 
@@ -82,6 +84,84 @@ data class Source(
                 else -> TORRENT
             }
         }
+    }
+}
+
+/** The debrid services add-ons resolve links through; each has its own cache, so one's answer says nothing about another's. */
+enum class DebridService(val code: String, val label: String) {
+    TORBOX("TB", "TorBox"),
+    REAL_DEBRID("RD", "Real-Debrid"),
+    ALL_DEBRID("AD", "AllDebrid"),
+    PREMIUMIZE("PM", "Premiumize"),
+    DEBRID_LINK("DL", "Debrid-Link"),
+    ;
+
+    companion object {
+        private val NAMES = listOf(
+            TORBOX to Regex("(?i)\\btorbox\\b"),
+            REAL_DEBRID to Regex("(?i)\\breal[ -]?debrid\\b"),
+            ALL_DEBRID to Regex("(?i)\\ball[ -]?debrid\\b"),
+            PREMIUMIZE to Regex("(?i)\\bpremiumize\\b"),
+            DEBRID_LINK to Regex("(?i)\\bdebrid[ -]?link\\b"),
+        )
+
+        /** Two-letter codes are read only in capitals and on their own ("Torrentio RD", "[RD+]", "TB⚡"), so "ad" in a word never counts. */
+        private val CODES = listOf(
+            TORBOX to Regex("(?<![A-Za-z0-9])(?:TB|TRB)(?![A-Za-z0-9])"),
+            REAL_DEBRID to Regex("(?<![A-Za-z0-9])RD(?![A-Za-z0-9])"),
+            ALL_DEBRID to Regex("(?<![A-Za-z0-9])AD(?![A-Za-z0-9])"),
+            PREMIUMIZE to Regex("(?<![A-Za-z0-9])PM(?![A-Za-z0-9])"),
+            DEBRID_LINK to Regex("(?<![A-Za-z0-9])DL(?![A-Za-z0-9])"),
+        )
+
+        /** The service named by the first of [texts] (the add-on's name, then the stream's name) that names one. */
+        fun detect(vararg texts: String?): DebridService? {
+            for (t in texts) {
+                if (t.isNullOrBlank()) continue
+                NAMES.firstOrNull { it.second.containsMatchIn(t) }?.let { return it.first }
+                CODES.firstOrNull { it.second.containsMatchIn(t) }?.let { return it.first }
+            }
+            return null
+        }
+    }
+}
+
+/**
+ * The legends on Choose a source: the three coloured states and the places the copies come from, with how many
+ * copies each has, and the filters they apply. IPTV copies count as Ready (they play at once).
+ */
+object SourceGroups {
+    enum class Dot { READY, NEEDS_FETCH, UNVERIFIED }
+
+    /** The state a copy is drawn with. */
+    fun dot(r: Source.Readiness): Dot = when (r) {
+        Source.Readiness.READY, Source.Readiness.IPTV -> Dot.READY
+        Source.Readiness.NEEDS_FETCH -> Dot.NEEDS_FETCH
+        Source.Readiness.UNVERIFIED -> Dot.UNVERIFIED
+    }
+
+    /** Where a copy comes from, as the legend names it: "IPTV", "My TorBox", or the add-on's name. */
+    fun place(s: Source): String = s.originName
+
+    data class Filter(val dot: Dot? = null, val place: String? = null) {
+        val active: Boolean get() = dot != null || place != null
+    }
+
+    fun apply(list: List<Source>, f: Filter): List<Source> = list.filter { s ->
+        (f.dot == null || dot(s.readiness) == f.dot) && (f.place == null || place(s) == f.place)
+    }
+
+    /** How many copies each state has among those the chosen place allows (all, when none is chosen). */
+    fun dotCounts(list: List<Source>, f: Filter): Map<Dot, Int> {
+        val within = list.filter { f.place == null || place(it) == f.place }
+        return Dot.entries.associateWith { d -> within.count { dot(it.readiness) == d } }
+    }
+
+    /** The places in order (IPTV first, then in the order the add-ons answered) with their counts among the chosen state. */
+    fun placeCounts(list: List<Source>, f: Filter): List<Pair<String, Int>> {
+        val within = list.filter { f.dot == null || dot(it.readiness) == f.dot }
+        val order = list.map { place(it) }.distinct().sortedBy { if (it == "IPTV") 0 else 1 }
+        return order.map { p -> p to within.count { place(it) == p } }
     }
 }
 
@@ -391,7 +471,7 @@ object SourceFacts {
             Source.Origin.IPTV -> "Your IPTV provider"
             Source.Origin.MY_TORBOX -> "Your TorBox downloads"
             Source.Origin.TORBOX -> "TorBox (found by ${s.originName.takeIf { it != "TorBox" } ?: "an add-on"})"
-            Source.Origin.ADDON -> "Add-on: ${s.originName}"
+            Source.Origin.ADDON -> "Add-on: ${s.originName}" + (s.service?.let { " · ${it.label}" } ?: "")
         }
         out += "State" to (s.why ?: when (s.readiness) {
             Source.Readiness.IPTV -> "Plays from your provider"
