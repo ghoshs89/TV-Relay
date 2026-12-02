@@ -29,6 +29,9 @@ object DownloadCenter {
     private var items: List<Download> = emptyList()
     private var lastSave = 0L
 
+    /** One thread does every write and file delete, in order, so two saves can't meet and the screen thread never waits on a disk. */
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "relay-downloads-io").apply { isDaemon = true } }
+
     /** Read by screens so they redraw when a download changes. */
     val tick = mutableIntStateOf(0)
 
@@ -110,8 +113,10 @@ object DownloadCenter {
             items = items.filterNot { it.key == key }
         }
         if (d != null && d.dir.isNotEmpty() && d.file.isNotEmpty()) {
-            File(d.dir, d.file).delete()
-            File(d.dir, d.file + ".part").delete()
+            io.execute {
+                File(d.dir, d.file).delete()
+                File(d.dir, d.file + ".part").delete()
+            }
         }
         save(true)
         bump()
@@ -150,6 +155,15 @@ object DownloadCenter {
         return File((all.firstOrNull { it.path == setting } ?: all.first()).path).also { it.mkdirs() }
     }
 
+    /** Waits until everything queued for the disk has been written (for tests). */
+    fun flushForTest() {
+        io.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** Files already claimed by other downloads in [dir], for choosing a name that is free. */
+    fun namesTaken(dir: String, except: String): Set<String> =
+        synchronized(lock) { items.filter { it.key != except && it.dir == dir && it.file.isNotEmpty() }.map { it.file }.toSet() }
+
     fun freeBytes(dir: File): Long = try {
         StatFs(dir.absolutePath).availableBytes
     } catch (e: Exception) {
@@ -168,12 +182,14 @@ object DownloadCenter {
         lastSave = now
         val f = file ?: return
         val text = synchronized(lock) { Jsons.json.encodeToString(ListSerializer(Download.serializer()), items) }
-        try {
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(text)
-            tmp.renameTo(f)
-        } catch (e: Exception) {
-            AppLog.w("Downloads", "Could not save the download list", e)
+        io.execute {
+            try {
+                val tmp = File(f.parentFile, f.name + ".tmp")
+                tmp.writeText(text)
+                tmp.renameTo(f)
+            } catch (e: Exception) {
+                AppLog.w("Downloads", "Could not save the download list", e)
+            }
         }
     }
 

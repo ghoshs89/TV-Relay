@@ -39,13 +39,13 @@ class MdbSync(client: OkHttpClient, private val cache: RatingsCache, private val
             Triple("sync/ratings", false, true), Triple("sync/ratings/remove", false, false),
         )
         for ((path, watched, adding) in calls) {
-            val these = MdbSyncBody.pick(ops, watched, adding)
-            for (body in MdbSyncBody.bodies(these, watched, adding)) {
+            for (batch in MdbSyncBody.batches(MdbSyncBody.pick(ops, watched, adding), watched, adding)) {
                 if (!cache.spend()) return@withContext if (sent.isEmpty()) Result.Stopped("daily request budget used") else Result.Partial(sent)
                 try {
-                    val code = post("$base/$path?apikey=$apiKey", body)
+                    val code = post("$base/$path?apikey=$apiKey", batch.body)
                     when {
-                        code in 200..299 -> sent += these
+                        // Only what this request carried is done; a later request that fails leaves its own changes waiting.
+                        code in 200..299 -> sent += batch.ops
                         code == 401 || code == 403 -> return@withContext Result.Stopped("MDBList refused the key")
                         code == 429 -> {
                             cache.pauseToday()

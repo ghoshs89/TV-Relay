@@ -9,6 +9,9 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -240,3 +243,23 @@ object StreamInfo {
  * margins and padding keep their size instead of shrinking.
  */
 fun android.content.Context.tvPx(px: Int): Int = Math.round(px * resources.displayMetrics.density / 2f)
+
+/**
+ * What the player reads from. Web addresses (http and https) go through [http], with a source's scoped headers
+ * added where [headersFor] gives some; file addresses (a finished download) are read from the device's storage.
+ * Without the file part, OkHttp can't open a `file:` address, so a downloaded film would quietly stream from the
+ * provider instead, and fail with no connection.
+ */
+@OptIn(UnstableApi::class)
+object PlaybackSources {
+    fun factory(context: Context, http: DataSource.Factory, headersFor: ((String) -> Map<String, String>)?): DataSource.Factory {
+        val web = if (headersFor == null) http else ResolvingDataSource.Factory(http) { spec ->
+            val headers = headersFor(spec.uri.toString())
+            if (headers.isEmpty()) spec else spec.withAdditionalHeaders(headers)
+        }
+        return DefaultDataSource.Factory(context.applicationContext, web)
+    }
+
+    /** True for an address on this device's own storage. */
+    fun isLocal(url: String?): Boolean = url != null && url.startsWith("file:", ignoreCase = true)
+}

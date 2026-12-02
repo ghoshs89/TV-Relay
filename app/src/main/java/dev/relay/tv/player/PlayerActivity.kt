@@ -389,11 +389,10 @@ class PlayerActivity : ComponentActivity() {
         // Scope add-on headers strictly to the active external source and its trusted origin (covering HLS
         // variant playlists, keys, and segments) so IPTV fallbacks and cross-origin hosts never receive them.
         val hasSourceHeaders = req.items.any { it.urlHeaders.values.any { h -> h.isNotEmpty() } }
-        val dataSource: androidx.media3.datasource.DataSource.Factory = if (!hasSourceHeaders) httpSource
-        else androidx.media3.datasource.ResolvingDataSource.Factory(httpSource) { spec ->
-            val hdrs = SourceHeaders.headersForRequest(activeHeaderScope, spec.uri.toString())
-            if (hdrs.isEmpty()) spec else spec.withAdditionalHeaders(hdrs)
-        }
+        val dataSource: androidx.media3.datasource.DataSource.Factory = PlaybackSources.factory(
+            this, httpSource,
+            if (hasSourceHeaders) { url -> SourceHeaders.headersForRequest(activeHeaderScope, url) } else null,
+        )
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
             DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
@@ -1683,9 +1682,9 @@ class PlayerActivity : ComponentActivity() {
             networkBps = if (::bandwidth.isInitialized) bandwidth.bitrateEstimate else 0,
             bufferAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0),
             droppedFrames = droppedFrames,
-            source = if (external) item?.sourceLabel ?: "Other copy" else "IPTV",
-            // The host only: links can carry account keys.
-            host = url?.substringAfter("://")?.substringBefore('/')?.substringBefore('@')?.substringBefore(':'),
+            source = StatsLines.sourceName(external, item?.sourceLabel),
+            // The host only: links can carry account keys. A file on this device has none.
+            host = url?.takeIf { !PlaybackSources.isLocal(it) }?.substringAfter("://")?.substringBefore('/')?.substringBefore('@')?.substringBefore(':'),
             state = when (player.playbackState) {
                 Player.STATE_BUFFERING -> "buffering"
                 Player.STATE_READY -> if (player.isPlaying) "playing" else "paused"

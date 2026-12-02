@@ -26,16 +26,26 @@ import java.io.File
  * hold). Runs as a foreground service so Android lets it go on when Relay is not on screen.
  */
 class DownloadService : Service() {
-    @Volatile private var worker: Thread? = null
+    // The worker and the start commands meet here. The worker only gives up once it has looked at the queue again
+    // while holding the lock, and a start command either sees the worker still running (which will then see the new
+    // item) or sees none and starts one: an item queued at the wrong moment can't be left waiting.
+    private val lock = Any()
+    private var worker: Thread? = null
+    private var lastStartId = 0
     @Volatile private var timedOut = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNow("Getting ready", 0)
-        if (worker?.isAlive != true) {
-            timedOut = false
-            worker = Thread({ run() }, "relay-downloads").apply { isDaemon = true; start() }
+        synchronized(lock) {
+            lastStartId = startId
+            if (worker?.isAlive != true) {
+                timedOut = false
+                val t = Thread({ run() }, "relay-downloads").apply { isDaemon = true }
+                worker = t
+                t.start()
+            }
         }
         return START_NOT_STICKY
     }
@@ -44,21 +54,44 @@ class DownloadService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         AppLog.w("Downloads", "Android's time limit for background downloads was reached; stopping until Relay is opened again")
         timedOut = true
+        worker?.interrupt()
         stopSelf()
+    }
+
+    override fun onDestroy() {
+        timedOut = true
+        worker?.interrupt()
+        super.onDestroy()
     }
 
     private fun run() {
         val app = RelayApp.instance
+        val me = Thread.currentThread()
         try {
             while (!timedOut) {
-                val d = DownloadCenter.next() ?: break
+                val d = DownloadCenter.next()
+                if (d == null) {
+                    val done = synchronized(lock) {
+                        if (DownloadCenter.next() == null) {
+                            if (worker === me) worker = null
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (done) break else continue
+                }
                 process(app, d)
             }
+        } catch (e: InterruptedException) {
+            AppLog.d("Downloads", "The download worker was stopped")
         } catch (e: Exception) {
             AppLog.w("Downloads", "The download service stopped on an error", e)
         } finally {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            synchronized(lock) { if (worker === me) worker = null }
+            // Only if no newer start command arrived: otherwise a worker started since keeps the service (and its notification).
+            val id = synchronized(lock) { lastStartId }
+            if (stopSelfResult(id)) stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
@@ -66,7 +99,7 @@ class DownloadService : Service() {
         val ctx = applicationContext
         var d = DownloadCenter.update(first.key) {
             val dir = if (it.dir.isNotEmpty()) File(it.dir) else DownloadCenter.chosen(ctx, app.store.settings.downloadDir)
-            val name = it.file.ifEmpty { DownloadNames.forDownload(it) }
+            val name = it.file.ifEmpty { DownloadNames.unique(DownloadNames.forDownload(it), it.streamId, DownloadCenter.namesTaken(dir.absolutePath, it.key)) }
             it.copy(state = Download.RUNNING, dir = dir.absolutePath, file = name, error = null)
         } ?: return
         val target = File(d.dir, d.file)
@@ -81,6 +114,8 @@ class DownloadService : Service() {
             return
         }
         val downloader = Downloader(app.http)
+        // The same agent the player and the provider API use: some providers turn others away.
+        val headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
         var attempt = 0
         var urlIndex = 0
         var refused = 0
@@ -96,7 +131,7 @@ class DownloadService : Service() {
             }
             val url = urls[urlIndex.coerceAtMost(urls.lastIndex)]
             val outcome = downloader.fetch(
-                url, emptyMap(), part,
+                url, headers, part,
                 free = { DownloadCenter.freeBytes(File(d.dir)) },
                 stopNow = {
                     when {
@@ -131,6 +166,15 @@ class DownloadService : Service() {
                     if (DownloadCenter.get(d.key)?.state == Download.PAUSED) return
                     if (timedOut) {
                         DownloadCenter.update(d.key) { it.copy(state = Download.QUEUED) }
+                        return
+                    }
+                }
+                Downloader.Outcome.Empty -> {
+                    if (urlIndex < urls.lastIndex) {
+                        urlIndex++
+                        attempt = 0
+                    } else {
+                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The provider sent an empty file") }
                         return
                     }
                 }

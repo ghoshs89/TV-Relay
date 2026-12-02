@@ -54,4 +54,14 @@ class PlayerOptionsTest {
         assertEquals(listOf("1080p", "dv", "truehd", "71"), StreamBadges.of(dv, audio(MimeTypes.AUDIO_TRUEHD, 8, "eng")))
         assertEquals(emptyList<String>(), StreamBadges.of(null, null))
     }
+
+    @Test
+    fun statsSayWhereAFileOnTheDeviceComesFrom() {
+        assertEquals("Downloaded", StatsLines.sourceName(external = true, label = "Downloaded"))
+        assertEquals("IPTV", StatsLines.sourceName(external = false, label = "Downloaded"))
+        assertEquals("Other copy", StatsLines.sourceName(external = true, label = null))
+        assertTrue(PlaybackSources.isLocal("file:///storage/emulated/0/Relay/Movies/Heat.mkv"))
+        assertTrue(!PlaybackSources.isLocal("https://example.com/movie.mkv"))
+        assertTrue(!PlaybackSources.isLocal(null))
+    }
 }

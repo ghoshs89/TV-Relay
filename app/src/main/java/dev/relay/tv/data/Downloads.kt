@@ -68,6 +68,24 @@ object DownloadNames {
     fun episode(show: String, season: Int, episode: Int, title: String, ext: String): String =
         "Relay/Series/" + clean(show) + "/Season %02d/S%02dE%02d ".format(season, season, episode) + clean(title) + "." + extension(ext)
 
+    /**
+     * [name] as it is, unless another download already has it: then the library's own number goes before the
+     * extension, so two copies of the same film (same title and year, different entries) keep a file each.
+     */
+    fun unique(name: String, streamId: String, taken: Set<String>): String {
+        if (name !in taken) return name
+        val dot = name.lastIndexOf('.')
+        val suffix = " [" + streamId.filter { it.isLetterOrDigit() }.ifBlank { "copy" } + "]"
+        val candidate = if (dot > name.lastIndexOf('/')) name.substring(0, dot) + suffix + name.substring(dot) else name + suffix
+        if (candidate !in taken) return candidate
+        var n = 2
+        while (true) {
+            val next = if (dot > name.lastIndexOf('/')) name.substring(0, dot) + suffix + " $n" + name.substring(dot) else "$name$suffix $n"
+            if (next !in taken) return next
+            n++
+        }
+    }
+
     fun forDownload(d: Download): String = when {
         d.kind == "episode" && d.season != null && d.episode != null ->
             episode(d.title, d.season, d.episode, d.subtitle?.substringAfterLast("· ")?.ifBlank { null } ?: "Episode ${d.episode}", d.ext)
@@ -82,7 +100,7 @@ data class DownloadPlace(val path: String, val label: String, val freeBytes: Lon
  * Fetches one URL into a file, picking up where an earlier try stopped (HTTP Range). Knows nothing
  * about queues or Android; the caller decides when to retry and when to stop.
  */
-class Downloader(client: OkHttpClient) {
+class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE_CHECK_EVERY) {
     private val http = client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
     sealed interface Outcome {
@@ -94,6 +112,8 @@ class Downloader(client: OkHttpClient) {
         data class Interrupted(val bytes: Long, val total: Long, val reason: String) : Outcome
         /** The server said no (404, 403 ...): another address may work, this one will not. */
         data class Refused(val code: Int) : Outcome
+        /** The server answered with nothing at all: not a file worth keeping. */
+        data object Empty : Outcome
     }
 
     enum class Stop { PAUSE, CANCEL }
@@ -149,6 +169,7 @@ class Downloader(client: OkHttpClient) {
                 }
                 var written = have
                 var lastReport = 0L
+                var lastSpaceCheck = have
                 RandomAccessFile(part, "rw").use { out ->
                     out.seek(have)
                     val buf = ByteArray(64 * 1024)
@@ -159,6 +180,13 @@ class Downloader(client: OkHttpClient) {
                             if (n < 0) break
                             out.write(buf, 0, n)
                             written += n
+                            // No size from the server (a chunked answer): look at the drive every so often instead,
+                            // so a long stream can't fill it.
+                            if (total <= 0 && written - lastSpaceCheck >= spaceCheckEvery) {
+                                lastSpaceCheck = written
+                                val available = free()
+                                if (available < SPARE_BYTES) return Outcome.NoSpace(SPARE_BYTES, available)
+                            }
                             val now = System.nanoTime()
                             if (now - lastReport > 400_000_000L) {
                                 lastReport = now
@@ -168,6 +196,10 @@ class Downloader(client: OkHttpClient) {
                     }
                 }
                 progress(written, total)
+                if (written == 0L) {
+                    part.delete()
+                    return Outcome.Empty
+                }
                 return if (total > 0 && written < total) Outcome.Interrupted(written, total, "the connection ended early") else Outcome.Done(written)
             }
         } catch (e: IOException) {
@@ -179,6 +211,9 @@ class Downloader(client: OkHttpClient) {
     companion object {
         /** Kept free on the drive after a download so the TV doesn't run out of room for itself. */
         const val SPARE_BYTES = 100L * 1024 * 1024
+
+        /** How much is written between looks at the drive when the server gave no size. */
+        const val SPACE_CHECK_EVERY = 32L * 1024 * 1024
     }
 }
 

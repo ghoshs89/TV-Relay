@@ -118,6 +118,9 @@ object StreamBadges {
 
 /** What the live "Stats for nerds" overlay shows, from one moment of playback. Pure, for tests. */
 object StatsLines {
+    /** Where the picture comes from: another copy by its label ("Downloaded" for a file on this device), else IPTV. */
+    fun sourceName(external: Boolean, label: String?): String = if (external) label ?: "Other copy" else "IPTV"
+
     data class Snapshot(
         val video: Format?,
         val audio: Format?,

@@ -114,8 +114,17 @@ object MdbSyncBody {
         isWatch == watched && (o.kind == "watch" || o.kind == "rate") == adding
     }
 
-    /** Request bodies for [ops] (all of one endpoint's kind); a request holds at most 200 shows. */
-    fun bodies(ops: List<MdbOp>, watched: Boolean, adding: Boolean): List<JsonObject> {
+    /** One request to MDBList and exactly the changes it carries, so only those are cleared once it succeeds. */
+    data class Batch(val body: JsonObject, val ops: List<MdbOp>)
+
+    private const val CHUNK = 200
+
+    /**
+     * Requests for [ops] (all of one endpoint's kind). Films and shows go in chunks of 200. A show whose own
+     * mark is sent together with marks on its seasons or episodes needs two requests: written into one show entry,
+     * MDBList would read the seasons and ignore the show's own mark, so the show's mark follows in a later request.
+     */
+    fun batches(ops: List<MdbOp>, watched: Boolean, adding: Boolean): List<Batch> {
         if (ops.isEmpty()) return emptyList()
         fun ids(tmdb: Int) = JsonObject(mapOf("tmdb" to JsonPrimitive(tmdb)))
         fun stamp(o: MdbOp): Map<String, JsonElement> = when {
@@ -123,10 +132,20 @@ object MdbSyncBody {
             watched -> mapOf("watched_at" to JsonPrimitive(time(o.at)))
             else -> mapOf("rating" to JsonPrimitive(o.rating), "rated_at" to JsonPrimitive(time(o.at)))
         }
-        val movies = ops.filter { !it.tv }.map { o -> JsonObject(mapOf("ids" to ids(o.tmdb)) + stamp(o)) }
-        val shows = ops.filter { it.tv }.groupBy { it.tmdb }.map { (tmdb, list) ->
-            val whole = list.filter { it.season == null && it.episode == null }
-            val seasons = list.filter { it.season != null }.groupBy { it.season!! }.map { (n, inSeason) ->
+        class Entry(val json: JsonObject, val ops: List<MdbOp>)
+
+        val movies = ops.filter { !it.tv }.map { o -> Entry(JsonObject(mapOf("ids" to ids(o.tmdb)) + stamp(o)), listOf(o)) }
+        val primary = ArrayList<Entry>()
+        val secondary = ArrayList<Entry>()
+        for ((tmdb, list) in ops.filter { it.tv }.groupBy { it.tmdb }) {
+            val whole = list.firstOrNull { it.season == null && it.episode == null }
+            val nested = list.filter { it.season != null || it.episode != null }
+            val wholeEntry = whole?.let { Entry(JsonObject(mapOf("ids" to ids(tmdb)) + stamp(it)), listOf(it)) }
+            if (nested.isEmpty()) {
+                if (wholeEntry != null) primary += wholeEntry
+                continue
+            }
+            val seasons = nested.filter { it.season != null }.groupBy { it.season!! }.map { (n, inSeason) ->
                 val seasonOnly = inSeason.firstOrNull { it.episode == null }
                 val episodes = inSeason.filter { it.episode != null }.map { e -> JsonObject(mapOf("number" to JsonPrimitive(e.episode!!)) + stamp(e)) }
                 val fields = LinkedHashMap<String, JsonElement>()
@@ -135,20 +154,15 @@ object MdbSyncBody {
                 if (episodes.isNotEmpty()) fields["episodes"] = JsonArray(episodes)
                 JsonObject(fields)
             }
-            val fields = LinkedHashMap<String, JsonElement>()
-            fields["ids"] = ids(tmdb)
-            // A show's own entry is written without seasons: with seasons, MDBList rates only what they list.
-            if (seasons.isEmpty() && whole.isNotEmpty()) fields.putAll(stamp(whole.first()))
-            if (seasons.isNotEmpty()) fields["seasons"] = JsonArray(seasons)
-            JsonObject(fields)
+            primary += Entry(JsonObject(mapOf("ids" to ids(tmdb), "seasons" to JsonArray(seasons))), nested)
+            if (wholeEntry != null) secondary += wholeEntry
         }
-        val showChunks = shows.chunked(200).ifEmpty { listOf(emptyList()) }
-        return showChunks.mapIndexedNotNull { i, chunk ->
-            val fields = LinkedHashMap<String, JsonElement>()
-            if (i == 0 && movies.isNotEmpty()) fields["movies"] = JsonArray(movies)
-            if (chunk.isNotEmpty()) fields["shows"] = JsonArray(chunk)
-            if (fields.isEmpty()) null else JsonObject(fields)
+        val out = ArrayList<Batch>()
+        for (chunk in movies.chunked(CHUNK)) out += Batch(JsonObject(mapOf("movies" to JsonArray(chunk.map { it.json }))), chunk.flatMap { it.ops })
+        for (group in listOf(primary, secondary)) {
+            for (chunk in group.chunked(CHUNK)) out += Batch(JsonObject(mapOf("shows" to JsonArray(chunk.map { it.json }))), chunk.flatMap { it.ops })
         }
+        return out
     }
 
     /** A whole show's own rating or watched mark, and a season's, are separate ops from an episode's. */

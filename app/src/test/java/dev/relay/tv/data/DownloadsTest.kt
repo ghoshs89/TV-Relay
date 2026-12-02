@@ -177,4 +177,57 @@ class DownloadsTest {
         assertFalse(d.copy(state = Download.PAUSED).active)
         assertTrue(d.copy(state = Download.DONE).done)
     }
+
+    // ---------- Hardening ----------
+
+    @Test
+    fun theConfiguredUserAgentIsSent() {
+        val srv = serve()
+        try {
+            val r = Downloader(OkHttpClient()).fetch(srv.url("/f.mp4").toString(), mapOf("User-Agent" to "RelayTV/9.9"), File(tmp.root, "ua.part"), roomy, { null }) { _, _ -> }
+            assertTrue(r is Downloader.Outcome.Done)
+            assertEquals("RelayTV/9.9", srv.takeRequest().getHeader("User-Agent"))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun anAnswerWithNoSizeStillStopsWhenTheDriveRunsLow() {
+        val srv = MockWebServer()
+        srv.enqueue(MockResponse().setResponseCode(200).setChunkedBody(Buffer().write(body), 8 * 1024))
+        srv.start()
+        try {
+            val part = File(tmp.root, "chunked.part")
+            // The server gave no length. The drive is checked every 64 KB here, and has almost nothing left.
+            val r = Downloader(OkHttpClient(), spaceCheckEvery = 64 * 1024).fetch(srv.url("/f").toString(), emptyMap(), part, { 1_000L }, { null }) { _, _ -> }
+            assertTrue("was $r", r is Downloader.Outcome.NoSpace)
+            assertTrue("it stopped well before the whole answer", part.length() < body.size)
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun anEmptyAnswerIsNotAFinishedDownload() {
+        val srv = MockWebServer()
+        srv.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        srv.start()
+        try {
+            val part = File(tmp.root, "empty.part")
+            assertEquals(Downloader.Outcome.Empty, fetch(srv, part))
+            assertFalse(part.exists())
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun twoCopiesOfTheSameFilmKeepAFileEach() {
+        val first = DownloadNames.movie("Heat", "1995", "mkv")
+        assertEquals(first, DownloadNames.unique(first, "11", emptySet()))
+        val second = DownloadNames.unique(first, "99", setOf(first))
+        assertEquals("Relay/Movies/Heat (1995) [99].mkv", second)
+        assertEquals("Relay/Movies/Heat (1995) [99] 2.mkv", DownloadNames.unique(first, "99", setOf(first, second)))
+    }
 }

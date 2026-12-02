@@ -85,7 +85,7 @@ class MarksTest {
 
     // ---------- What MDBList is sent ----------
 
-    private fun one(ops: List<MdbOp>, watched: Boolean, adding: Boolean) = MdbSyncBody.bodies(MdbSyncBody.pick(ops, watched, adding), watched, adding).single()
+    private fun one(ops: List<MdbOp>, watched: Boolean, adding: Boolean) = MdbSyncBody.batches(MdbSyncBody.pick(ops, watched, adding), watched, adding).single().body
 
     @Test
     fun aFilmWatchedIsSentByTmdbIdWithATime() {
@@ -146,8 +146,45 @@ class MarksTest {
     @Test
     fun moreThanTwoHundredShowsGoInSeparateRequests() {
         val ops = (1..450).map { MdbOp("watch", true, it, at = at) }
-        val bodies = MdbSyncBody.bodies(ops, watched = true, adding = true)
-        assertEquals(listOf(200, 200, 50), bodies.map { it["shows"]!!.jsonArray.size })
+        val bodies = MdbSyncBody.batches(ops, watched = true, adding = true)
+        assertEquals(listOf(200, 200, 50), bodies.map { it.body["shows"]!!.jsonArray.size })
+        assertEquals(450, bodies.sumOf { it.ops.size })
+    }
+
+    @Test
+    fun moreThanTwoHundredFilmsGoInSeparateRequestsToo() {
+        val ops = (1..450).map { MdbOp("watch", false, it, at = at) }
+        val batches = MdbSyncBody.batches(ops, watched = true, adding = true)
+        assertEquals(listOf(200, 200, 50), batches.map { it.body["movies"]!!.jsonArray.size })
+        assertEquals(ops.toSet(), batches.flatMap { it.ops }.toSet())
+    }
+
+    @Test
+    fun aShowMarkedAsAWholeAndByEpisodeKeepsBothInSeparateRequests() {
+        val whole = MdbOp("watch", true, 77, at = at)
+        val episode = MdbOp("watch", true, 77, season = 1, episode = 2, at = at)
+        val batches = MdbSyncBody.batches(listOf(whole, episode), watched = true, adding = true)
+        assertEquals(2, batches.size)
+        assertEquals(listOf(episode), batches[0].ops)
+        assertTrue("seasons" in batches[0].body["shows"]!!.jsonArray.single().jsonObject)
+        assertEquals(listOf(whole), batches[1].ops)
+        val second = batches[1].body["shows"]!!.jsonArray.single().jsonObject
+        assertNull(second["seasons"])
+        assertTrue("watched_at" in second)
+    }
+
+    @Test
+    fun aLaterRequestThatFailsLeavesOnlyItsOwnChangesWaiting() {
+        val srv = server(200, 500)
+        try {
+            val sync = MdbSync(OkHttpClient(), RatingsCache(null, { at })).apply { base = srv.url("/").toString().trimEnd('/') }
+            val ops = (1..250).map { MdbOp("watch", false, it, at = at) }
+            val r = runBlocking { sync.send("K", ops) } as MdbSync.Result.Partial
+            // 250 films are two requests: the first 200 went through, the other 50 are still waiting.
+            assertEquals(ops.take(200).toSet(), r.sent)
+        } finally {
+            srv.shutdown()
+        }
     }
 
     // ---------- Sending, against a local server ----------
