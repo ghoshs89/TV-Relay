@@ -261,5 +261,5 @@ object PlaybackSources {
     }
 
     /** True for an address on this device's own storage. */
-    fun isLocal(url: String?): Boolean = url != null && url.startsWith("file:", ignoreCase = true)
+    fun isLocal(url: String?): Boolean = url != null && (url.startsWith("file:", ignoreCase = true) || url.startsWith("content:", ignoreCase = true))
 }

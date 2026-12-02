@@ -5,7 +5,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
 /** One film or episode saved on this device for watching later. Per device: never synced, never backed up. */
@@ -35,6 +34,8 @@ data class Download(
     val file: String = "",
     val error: String? = null,
     val addedAt: Long = 0L,
+    /** For a download kept in a folder chosen with Android's folder picker: the finished file's document address. */
+    val uri: String? = null,
 ) {
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
@@ -93,8 +94,47 @@ object DownloadNames {
     }
 }
 
-/** What a drive can hold, as the Settings choices. */
-data class DownloadPlace(val path: String, val label: String, val freeBytes: Long)
+/**
+ * What a place for downloads is, as the Settings choices. [path] is what is saved as the setting: a drive's folder,
+ * or (for a folder picked with Android's picker) its address, starting with `content:`. [freeBytes] is -1 when unknown.
+ */
+data class DownloadPlace(val path: String, val label: String, val freeBytes: Long, val removable: Boolean = false) {
+    val isFolderPick: Boolean get() = path.startsWith("content:")
+}
+
+/** Which places a TV or a phone may save downloads to. Pure, so it can be tested. */
+object DownloadPlaces {
+    /** A TV saves only to external storage (a USB drive, an SD card, or a network folder); a phone may also use its own. */
+    fun allowed(isTv: Boolean, places: List<DownloadPlace>): List<DownloadPlace> =
+        if (isTv) places.filter { it.removable || it.isFolderPick } else places
+
+    /** The place the setting names if it is allowed, else the first allowed one; null when there is none. */
+    fun pick(allowed: List<DownloadPlace>, setting: String): DownloadPlace? =
+        allowed.firstOrNull { it.path == setting } ?: allowed.firstOrNull { !it.isFolderPick } ?: allowed.firstOrNull()
+
+    const val NO_DRIVE = "Connect a USB drive or choose a network folder in Settings → Library & guide → Downloads."
+    const val NOT_CONNECTED = "Drive not connected"
+}
+
+/** A file being written in pieces: a local file, or a document in a folder chosen with Android's picker. */
+interface PartFile {
+    fun length(): Long
+    fun delete()
+    /** Adds to what is there already (nothing when it was just deleted). */
+    fun append(): java.io.OutputStream
+}
+
+class LocalPart(private val file: File) : PartFile {
+    override fun length(): Long = if (file.exists()) file.length() else 0L
+    override fun delete() {
+        file.delete()
+    }
+
+    override fun append(): java.io.OutputStream {
+        file.parentFile?.mkdirs()
+        return java.io.FileOutputStream(file, true)
+    }
+}
 
 /**
  * Fetches one URL into a file, picking up where an earlier try stopped (HTTP Range). Knows nothing
@@ -123,16 +163,18 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
      * (asked once the size is known); [stopNow] is asked often and returns null to carry on; [progress]
      * gets the bytes written and the total (0 when unknown) at most a few times a second.
      */
+    fun fetch(url: String, headers: Map<String, String>, part: File, free: () -> Long, stopNow: () -> Stop?, progress: (Long, Long) -> Unit): Outcome =
+        fetch(url, headers, LocalPart(part), free, stopNow, progress)
+
     fun fetch(
         url: String,
         headers: Map<String, String>,
-        part: File,
+        part: PartFile,
         free: () -> Long,
         stopNow: () -> Stop?,
         progress: (Long, Long) -> Unit,
     ): Outcome {
-        part.parentFile?.mkdirs()
-        var have = if (part.exists()) part.length() else 0L
+        var have = part.length()
         val req = Request.Builder().url(url).apply {
             headers.forEach { (k, v) -> header(k, v) }
             if (have > 0) header("Range", "bytes=$have-")
@@ -170,8 +212,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                 var written = have
                 var lastReport = 0L
                 var lastSpaceCheck = have
-                RandomAccessFile(part, "rw").use { out ->
-                    out.seek(have)
+                part.append().buffered(64 * 1024).use { out ->
                     val buf = ByteArray(64 * 1024)
                     body.byteStream().use { input ->
                         while (true) {
@@ -203,8 +244,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                 return if (total > 0 && written < total) Outcome.Interrupted(written, total, "the connection ended early") else Outcome.Done(written)
             }
         } catch (e: IOException) {
-            val have2 = if (part.exists()) part.length() else 0L
-            return Outcome.Interrupted(have2, 0, e.javaClass.simpleName)
+            return Outcome.Interrupted(part.length(), 0, e.javaClass.simpleName)
         }
     }
 
@@ -214,6 +254,25 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
 
         /** How much is written between looks at the drive when the server gave no size. */
         const val SPACE_CHECK_EVERY = 32L * 1024 * 1024
+    }
+}
+
+/**
+ * Decides when the download notification is rebuilt: when the percentage changed and a second has passed, or when its
+ * words changed. Rebuilding it every 0.4 s made the TV do work nobody could see.
+ */
+class NotificationThrottle(private val minGapMs: Long = 1_000L) {
+    private var lastPct = -1
+    private var lastNote: String? = null
+    private var lastAt = Long.MIN_VALUE / 2
+
+    fun shouldShow(pct: Int, note: String?, nowMs: Long): Boolean {
+        val changed = note != lastNote || (pct != lastPct && nowMs - lastAt >= minGapMs)
+        if (!changed) return false
+        lastPct = pct
+        lastNote = note
+        lastAt = nowMs
+        return true
     }
 }
 

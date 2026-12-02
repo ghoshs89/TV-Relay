@@ -133,6 +133,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Draws the rating logos and quality badges, which ship as SVG files in assets/.
     implementation("io.coil-kt:coil-svg:2.7.0")
+    // Downloads to a folder chosen with Android's folder picker (how a network share appears).
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.zxing:core:3.5.3") // QR code for phone sign-in
     // Installs the startup profiles shipped with Compose and Relay's own, so sideloaded builds
     // start and scroll faster on TVs (the Play Store would otherwise do this).

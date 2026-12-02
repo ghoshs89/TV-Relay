@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Download
 import dev.relay.tv.data.DownloadCenter
+import dev.relay.tv.data.DownloadPlaces
 import dev.relay.tv.player.Playback
 
 /** The words under a download's title. */
@@ -65,7 +68,11 @@ fun DownloadsTab() {
     val restrict = app.session.restrict(store.settings)
     val access = remember(restrict, app.catalog.libraryVersion, app.catalog.kidsGate()) { app.catalog.restrictions(restrict) }
     var acting by remember { mutableStateOf<Download?>(null) }
-    LaunchedEffect(Unit) { DownloadCenter.sweepWatched(pid, store.settings.downloadDeleteWatched) }
+    LaunchedEffect(Unit) {
+        DownloadCenter.sweepWatched(pid, store.settings.downloadDeleteWatched)
+        // A drive that was out and is back: its downloads carry on.
+        withContext(Dispatchers.IO) { DownloadCenter.resumeWaiting(ctx) }
+    }
 
     // Kids see only downloads of titles they may open.
     val all = DownloadCenter.list().filter { d ->
@@ -103,12 +110,17 @@ fun DownloadsTab() {
 }
 
 @Composable
-private fun DownloadRow(d: Download, onClick: () -> Unit, onLong: () -> Unit) {
+private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit) {
+    // Only this row follows the bytes: the page and the other rows stay as they are.
+    DownloadCenter.progress.intValue
+    val d = DownloadCenter.get(first.key) ?: first
+    val present = DownloadCenter.isPresent(d)
     Focusable(onClick, Modifier.fillMaxWidth(), key = "dl:${d.key}", shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.01f, onLongClick = onLong) { f ->
         Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(downloadName(d), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                downloadStatus(d), color = if (d.state == Download.FAILED) Palette.danger else Palette.dim,
+                if (present) downloadStatus(d) else DownloadPlaces.NOT_CONNECTED,
+                color = if (d.state == Download.FAILED || !present) Palette.danger else Palette.dim,
                 fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (!d.done) {
@@ -139,6 +151,67 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             PillButton("Back", onDismiss, key = "dla:back", fill = true)
         }
     }
+}
+
+/**
+ * What the Download buttons call: queues the downloads, or, on a TV with no drive, says to connect one and offers
+ * the setting. Returns the function to call with what to download.
+ */
+@Composable
+fun rememberDownloadStarter(): (List<Download>) -> Unit {
+    val ctx = LocalContext.current
+    var noDrive by remember { mutableStateOf(false) }
+    if (noDrive) NoDriveDialog { noDrive = false }
+    return { wanted -> if (DownloadCenter.enqueue(ctx, wanted) == DownloadCenter.Start.NO_DRIVE) noDrive = true }
+}
+
+@Composable
+private fun NoDriveDialog(onDismiss: () -> Unit) {
+    val app = RelayApp.instance
+    val nav = LocalNav.current
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    TvDialog(onDismiss, width = 560.dp) {
+        Text("Connect a drive to download", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Downloads on a TV are saved only to external storage: a USB drive or SD card, or a network folder. " +
+                "Connect one, then choose it in Settings \u2192 Library & guide \u2192 Downloads.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(
+                "Open Download settings", {
+                    onDismiss()
+                    nav.pop(app.ui.focus)
+                    Dest.SETTINGS.open(app.ui)
+                },
+                key = "nodrive:settings", focusRequester = first, fill = true,
+            )
+            PillButton("Back", onDismiss, key = "nodrive:back", fill = true)
+        }
+    }
+}
+
+/** The Download button on a title's page: the only part of the page that follows the bytes. */
+@Composable
+fun DownloadPill(itemKey: String, pillKey: String, onStart: () -> Unit, onOpen: (Download) -> Unit) {
+    DownloadCenter.tick.intValue
+    DownloadCenter.progress.intValue
+    val d = DownloadCenter.get(itemKey)
+    PillButton(downloadButtonLabel(d), { if (d == null) onStart() else onOpen(d) }, icon = RelayIcons.Download, key = pillKey)
+}
+
+/** "Download season N", or, once all of it is queued, a way to the Downloads list. */
+@Composable
+fun SeasonDownloadPill(episodes: List<dev.relay.tv.data.Episode>, season: Int, pillKey: String, onStart: () -> Unit, onOpenList: () -> Unit) {
+    DownloadCenter.tick.intValue
+    val have = episodes.count { DownloadCenter.get("ep:${it.id}") != null }
+    val all = have == episodes.size
+    PillButton(
+        if (all) "Season $season is in Downloads" else "Download season $season",
+        { if (all) onOpenList() else onStart() },
+        icon = RelayIcons.Download, key = pillKey,
+    )
 }
 
 /** A small status line for the Download button on a title's page. */

@@ -88,10 +88,10 @@ object Playback {
 
     /** A downloaded copy plays from its file first; the provider's addresses follow it in case the file can't be read. */
     private fun withDownload(item: PlayItem): PlayItem {
-        val f = dev.relay.tv.data.DownloadCenter.localFile(item.key) ?: return item
+        val where = dev.relay.tv.data.DownloadCenter.localUri(item.key) ?: return item
         val kind = if (item.kind == "movie") "movie" else "episode"
         return item.copy(
-            urls = listOf(android.net.Uri.fromFile(f).toString()) + app.api.streamUrls(kind, item.streamId, item.ext),
+            urls = listOf(where) + app.api.streamUrls(kind, item.streamId, item.ext),
             externalUrls = 1, sourceLabel = "Downloaded",
         )
     }

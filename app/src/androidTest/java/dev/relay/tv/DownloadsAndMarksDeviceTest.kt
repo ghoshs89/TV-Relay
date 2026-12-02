@@ -29,6 +29,8 @@ class DownloadsAndMarksDeviceTest {
     private val provider = "http://10.0.2.2:8099"
 
     private fun configure() {
+        // The emulators have no USB drive; a TV would refuse to save anywhere else.
+        DownloadCenter.allowOwnStorageForTest = true
         instrumentation.runOnMainSync {
             val acc = Account("Test", listOf(provider), "bench", "bench")
             app.store.account = acc
@@ -51,7 +53,7 @@ class DownloadsAndMarksDeviceTest {
         }
         val d = DownloadCenter.get(key)
         assertTrue("The download should finish, not ${d?.state}: ${d?.error}", d?.done == true)
-        val file = DownloadCenter.localFile(key)
+        val file = DownloadCenter.localUri(key)?.let { java.io.File(android.net.Uri.parse(it).path.orEmpty()) }
         assertTrue("The finished file should exist", file != null && file.length() > 0)
         assertTrue("Named for people, inside Relay/Movies", file!!.path.contains("Relay/Movies/Demo film (2026)"))
         instrumentation.runOnMainSync { DownloadCenter.remove(key) }

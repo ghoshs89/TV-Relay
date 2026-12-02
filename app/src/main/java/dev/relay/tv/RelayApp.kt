@@ -107,6 +107,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         }
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)
+        // Why did the last run end? Android knows even when no crash was caught (memory, native code).
+        dev.relay.tv.data.ExitReasons.logNew(this)
         dev.relay.tv.player.TimeshiftBuffer.cleanLeftovers(cacheDir)
         dev.relay.tv.update.Updater.cleanStaging(this)
         dev.relay.tv.data.DeviceTier.current = deviceTier()

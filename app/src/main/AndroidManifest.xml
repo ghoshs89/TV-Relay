@@ -47,6 +47,10 @@
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.youtube.googletv" />
         <package android:name="com.google.android.youtube" />
+        <!-- Whether this TV has a folder picker for downloads to a network folder. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
         <!-- Voice key on Relay's keyboard. -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />

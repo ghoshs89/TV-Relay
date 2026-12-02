@@ -106,9 +106,19 @@ class SourcesDeviceTest {
             compose.onNodeWithText("Choose a source").assertIsDisplayed()
             compose.onNodeWithText("Film.2160p.WEB-DL.HEVC.DDP5.1").assertIsDisplayed()
             compose.onNodeWithText("Film.2160p.BluRay.HEVC.Atmos").assertIsDisplayed()
-            // Word chips: "[TB+] Fake 4K" is Ready; "Fake Alt 4K" says nothing, so Unverified (each also in the legend).
-            assertTrue(compose.onAllNodesWithText("Ready").fetchSemanticsNodes().size >= 2)
-            assertTrue(compose.onAllNodesWithText("Unverified").fetchSemanticsNodes().size >= 2)
+            // The legends name the colours and count them: "[TB+] Fake 4K" is Ready; "Fake Alt 4K" says nothing, so Unverified.
+            assertTrue(compose.onAllNodesWithText("Ready").fetchSemanticsNodes().size == 1)
+            assertTrue(compose.onAllNodesWithText("Unverified").fetchSemanticsNodes().size == 1)
+            // Pressing a legend shows only those copies; pressing it again shows all.
+            fun rows() = compose.onAllNodes(androidx.compose.ui.test.hasText("Film.", substring = true)).fetchSemanticsNodes().size
+            val all = rows()
+            assertTrue("The test copies should be listed", all >= 2)
+            compose.onNodeWithText("Unverified").performClick()
+            compose.waitForIdle()
+            assertTrue("Unverified alone shows fewer copies than all (${rows()} of $all)", rows() < all)
+            compose.onNodeWithText("Unverified").performClick()
+            compose.waitForIdle()
+            assertEquals("A second press shows all again", all, rows())
             // The "i" opens that copy's details.
             compose.onAllNodesWithText("i").onFirst().performClick()
             compose.onNodeWithText("Release").assertIsDisplayed()

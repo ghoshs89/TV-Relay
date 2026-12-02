@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,6 +144,26 @@ fun SettingsTab() {
     var confirmNewKey by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var syncNote by remember { mutableStateOf<String?>(null) }
+
+    // Downloads: a folder chosen with Android's picker (a network drive shown by a file manager). Only offered where
+    // the device has a picker.
+    var driveTick by remember { mutableIntStateOf(0) }
+    val canPickFolder = remember {
+        ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), 0) != null
+    }
+    var folderNote by remember { mutableStateOf<String?>(null) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            store.settings = store.settings.copy(downloadDir = uri.toString())
+            AppLog.i("Downloads", "A folder was chosen for downloads")
+        } catch (e: Exception) {
+            folderNote = "Couldn't keep access to that folder: ${e.message}"
+        }
+    }
 
     // Phones: back up to / restore from a file through Android's file picker.
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -401,21 +422,36 @@ fun SettingsTab() {
                         val ctx = LocalContext.current
                         // Reading each drive's free space touches the disk: done off the screen thread, so moving
                         // through Settings on a slow TV stick never waits on it.
-                        val places by produceState(emptyList<dev.relay.tv.data.DownloadPlace>(), s.downloadDir) {
-                            value = withContext(Dispatchers.IO) { dev.relay.tv.data.DownloadCenter.places(ctx) }
+                        val places by produceState<List<dev.relay.tv.data.DownloadPlace>?>(null, s.downloadDir, driveTick) {
+                            value = withContext(Dispatchers.IO) { dev.relay.tv.data.DownloadCenter.places(ctx, s.downloadDir) }
                         }
-                        val chosen = places.firstOrNull { it.path == s.downloadDir } ?: places.firstOrNull()
+                        val list = places
+                        val chosen = list?.let { dev.relay.tv.data.DownloadPlaces.pick(it, s.downloadDir) }
                         Setting(
                             "Where downloads are saved",
-                            if (chosen == null) "Looking at the drives…"
-                            else "${chosen.label} · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" +
-                                if (places.size > 1) " · Select to switch drive" else "",
+                            when {
+                                list == null -> "Looking at the drives…"
+                                chosen == null -> "No external storage connected. Connect a USB drive, or choose a network folder below."
+                                else -> chosen.label + (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +
+                                    if (list.size > 1) " · Select to switch" else ""
+                            },
                             kidsLocked,
                         ) {
-                            if (chosen != null) {
-                                val next = places[(places.indexOf(chosen) + 1) % places.size]
-                                store.settings = s.copy(downloadDir = if (next === places.first()) "" else next.path)
-                            }
+                            if (list != null && chosen != null && list.size > 1) {
+                                val next = list[(list.indexOf(chosen) + 1) % list.size]
+                                store.settings = s.copy(downloadDir = next.path)
+                            } else driveTick++
+                        }
+                    }
+                    if (canPickFolder) {
+                        item {
+                            Setting(
+                                "Choose a folder for downloads",
+                                folderNote
+                                    ?: if (dev.relay.tv.data.DownloadSinks.isTree(s.downloadDir)) "Using a chosen folder · Select to choose another"
+                                    else "A network drive or any folder your file manager shows",
+                                kidsLocked,
+                            ) { pickFolder.launch(null) }
                         }
                     }
                     item {

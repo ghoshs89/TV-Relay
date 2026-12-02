@@ -108,6 +108,19 @@ object MarkActions {
         }
     }
 
+    /**
+     * Every key this profile has seen, worked out once: marked watched, or (with no mark either way) finished in
+     * history. Pages with hundreds of episodes use this instead of asking per episode.
+     */
+    fun watchedSet(pid: String): Set<String> {
+        val store = RelayApp.instance.store
+        val marks = store.marks(pid)
+        val out = HashSet<String>()
+        for (e in store.history(pid)) if (e.finished && marks[e.key]?.watched != false) out += e.key
+        for ((k, m) in marks) if (m.watched == true) out += k
+        return out
+    }
+
     /** True when the profile has seen [key], by its mark or, with no mark, by finishing it. */
     fun isWatched(pid: String, key: String): Boolean {
         val store = RelayApp.instance.store

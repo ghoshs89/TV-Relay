@@ -318,6 +318,8 @@ class DocumentationScreenshotsTest {
 
     /** The Rate choices on the film page, then a real download from the demo provider and the Downloads screen. */
     private fun captureThumbsAndDownloads(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
+        // The emulator has no USB drive, and a TV saves downloads only to one: let this run use its own storage.
+        dev.relay.tv.data.DownloadCenter.allowOwnStorageForTest = true
         try {
             compose.onAllNodes(hasText("Rate")).onFirst().performClick()
             waitFor("How was it?")

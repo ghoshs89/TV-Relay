@@ -153,9 +153,8 @@ fun MovieDetailScreen(m: Movie) {
     val mWatched = dev.relay.tv.data.MarkActions.isWatched(pid, mKey)
     val mThumb = store.mark(pid, mKey)?.thumb ?: 0
     val mTmdb = (info?.tmdbId ?: m.tmdbId ?: tmdb?.id)?.toIntOrNull()
-    DownloadCenter.tick.intValue
     val canDownload = app.session.profile?.kids != true
-    val mDownload = DownloadCenter.get(mKey)
+    val startDownload = rememberDownloadStarter()
     var downloadActions by remember { mutableStateOf<Download?>(null) }
     downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     var thumbOpen by remember { mutableStateOf(false) }
@@ -248,10 +247,8 @@ fun MovieDetailScreen(m: Movie) {
                         { thumbOpen = true }, icon = RelayIcons.ThumbUp, key = "md:thumb",
                     )
                     if (canDownload) {
-                        PillButton(
-                            downloadButtonLabel(mDownload),
-                            { if (mDownload == null) DownloadCenter.enqueue(ctx, listOf(movieDownload(m, ext))) else downloadActions = mDownload },
-                            icon = RelayIcons.Download, key = "md:download",
+                        DownloadPill(
+                            mKey, "md:download", { startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
                         )
                     }
                 }
@@ -385,11 +382,14 @@ fun SeriesDetailScreen(s: Series) {
     val sKey = dev.relay.tv.data.Marks.seriesKey(s.id)
     val seasonNow = season ?: seasonKeys.firstOrNull()
     val seasonEps = seasonNow?.let { seasons[it] }.orEmpty()
-    val allWatched = all.isNotEmpty() && all.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
-    val seasonWatched = seasonEps.isNotEmpty() && seasonEps.all { dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(it.id)) }
+    // Built once per change of marks or history: a long show (236 episodes) is not re-checked per redraw.
+    store.historyVersion.intValue
+    val watchedSet = remember(pid, store.version.intValue, store.historyVersion.intValue) { dev.relay.tv.data.MarkActions.watchedSet(pid) }
+    val allWatched = all.isNotEmpty() && all.all { dev.relay.tv.data.Marks.episodeKey(it.id) in watchedSet }
+    val seasonWatched = seasonEps.isNotEmpty() && seasonEps.all { dev.relay.tv.data.Marks.episodeKey(it.id) in watchedSet }
     val sThumb = store.mark(pid, sKey)?.thumb ?: 0
-    DownloadCenter.tick.intValue
     val canDownload = app.session.profile?.kids != true
+    val startDownload = rememberDownloadStarter()
     downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     thumbFor?.let { (k, label) ->
         val ep = all.firstOrNull { dev.relay.tv.data.Marks.episodeKey(it.id) == k }
@@ -401,7 +401,7 @@ fun SeriesDetailScreen(s: Series) {
     }
     episodeMenu?.let { e ->
         val ek = dev.relay.tv.data.Marks.episodeKey(e.id)
-        val eWatched = dev.relay.tv.data.MarkActions.isWatched(pid, ek)
+        val eWatched = ek in watchedSet
         val h = history.firstOrNull { it.key == ek }
         EpisodeMenuDialog(
             "S${e.season} E${e.number}  ${e.title}", eWatched, store.mark(pid, ek)?.thumb ?: 0,
@@ -412,7 +412,7 @@ fun SeriesDetailScreen(s: Series) {
             },
             onRate = { thumbFor = ek to "${displayTitle(s.name)} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
-            onDownload = if (canDownload) ({ DownloadCenter.enqueue(ctx, listOf(episodeDownload(s, e))) }) else null,
+            onDownload = if (canDownload) ({ startDownload(listOf(episodeDownload(s, e))) }) else null,
             onDismiss = { episodeMenu = null },
         )
     }
@@ -510,18 +510,13 @@ fun SeriesDetailScreen(s: Series) {
                         { thumbFor = sKey to displayTitle(s.name) }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
                     )
                     if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
-                        val have = seasonEps.count { DownloadCenter.get("ep:${it.id}") != null }
-                        PillButton(
-                            if (have == seasonEps.size) "Season $seasonNow is in Downloads" else "Download season $seasonNow",
-                            {
-                                if (have == seasonEps.size) {
-                                    nav.pop(app.ui.focus)
-                                    Dest.DOWNLOADS.open(app.ui)
-                                } else {
-                                    DownloadCenter.enqueue(ctx, seasonEps.map { episodeDownload(s, it) })
-                                }
+                        SeasonDownloadPill(
+                            seasonEps, seasonNow, "sd:download",
+                            onStart = { startDownload(seasonEps.map { episodeDownload(s, it) }) },
+                            onOpenList = {
+                                nav.pop(app.ui.focus)
+                                Dest.DOWNLOADS.open(app.ui)
                             },
-                            icon = RelayIcons.Download, key = "sd:download",
                         )
                     }
                 }
@@ -571,7 +566,7 @@ fun SeriesDetailScreen(s: Series) {
                         width = if (compact) 210.dp else 250.dp,
                         aspect = 16f / 9f,
                         subtitle = when {
-                            dev.relay.tv.data.MarkActions.isWatched(pid, dev.relay.tv.data.Marks.episodeKey(e.id)) -> "Watched"
+                            dev.relay.tv.data.Marks.episodeKey(e.id) in watchedSet -> "Watched"
                             h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
                             e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
                             else -> null

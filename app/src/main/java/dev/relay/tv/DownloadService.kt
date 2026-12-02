@@ -17,6 +17,8 @@ import dev.relay.tv.data.Download
 import dev.relay.tv.data.DownloadCenter
 import dev.relay.tv.data.DownloadGate
 import dev.relay.tv.data.DownloadNames
+import dev.relay.tv.data.DownloadPlaces
+import dev.relay.tv.data.DownloadSinks
 import dev.relay.tv.data.DownloadRetry
 import dev.relay.tv.data.Downloader
 import java.io.File
@@ -97,15 +99,24 @@ class DownloadService : Service() {
 
     private fun process(app: RelayApp, first: Download) {
         val ctx = applicationContext
+        // Where it goes: the place it already has, else the chosen one. On a TV that is a drive or a network folder only.
+        val place = first.dir.ifEmpty { DownloadCenter.target(ctx, app.store.settings.downloadDir) }
+        if (place == null) {
+            DownloadCenter.update(first.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NO_DRIVE) }
+            return
+        }
         var d = DownloadCenter.update(first.key) {
-            val dir = if (it.dir.isNotEmpty()) File(it.dir) else DownloadCenter.chosen(ctx, app.store.settings.downloadDir)
-            val name = it.file.ifEmpty { DownloadNames.unique(DownloadNames.forDownload(it), it.streamId, DownloadCenter.namesTaken(dir.absolutePath, it.key)) }
-            it.copy(state = Download.RUNNING, dir = dir.absolutePath, file = name, error = null)
+            val name = it.file.ifEmpty { DownloadNames.unique(DownloadNames.forDownload(it), it.streamId, DownloadCenter.namesTaken(place, it.key)) }
+            it.copy(state = Download.RUNNING, dir = place, file = name, error = null)
         } ?: return
-        val target = File(d.dir, d.file)
-        val part = File(d.dir, d.file + ".part")
-        if (target.isFile && target.length() > 0) {
-            DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = target.length(), total = target.length()) }
+        val sink = DownloadSinks.of(ctx, place, d.file)
+        if (!sink.present()) {
+            // The drive is out; it carries on by itself once it is back (see DownloadCenter.resumeWaiting).
+            DownloadCenter.update(d.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
+            return
+        }
+        sink.completeSize()?.let { size ->
+            DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = size, total = size) }
             return
         }
         val urls = app.api.streamUrls(if (d.kind == "movie") "movie" else "episode", d.streamId, d.ext)
@@ -131,8 +142,8 @@ class DownloadService : Service() {
             }
             val url = urls[urlIndex.coerceAtMost(urls.lastIndex)]
             val outcome = downloader.fetch(
-                url, headers, part,
-                free = { DownloadCenter.freeBytes(File(d.dir)) },
+                url, headers, sink.part,
+                free = { sink.freeBytes().let { f -> if (f < 0) Long.MAX_VALUE else f } },
                 stopNow = {
                     when {
                         !still(d.key) -> if (DownloadCenter.get(d.key) == null) Downloader.Stop.CANCEL else Downloader.Stop.PAUSE
@@ -147,19 +158,19 @@ class DownloadService : Service() {
             )
             when (outcome) {
                 is Downloader.Outcome.Done -> {
-                    target.parentFile?.mkdirs()
-                    target.delete()
-                    if (!part.renameTo(target)) {
+                    val size = sink.complete()
+                    if (size == null) {
                         DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Could not save the file") }
                         return
                     }
-                    DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = target.length(), total = target.length(), error = null) }
-                    AppLog.i("Downloads", "Finished ${d.key} (${target.length() / 1_000_000} MB)")
+                    val where = sink.uri()
+                    DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = size, total = size, error = null, uri = where) }
+                    AppLog.i("Downloads", "Finished ${d.key} (${size / 1_000_000} MB)")
                     return
                 }
                 is Downloader.Outcome.Stopped -> {
                     if (outcome.why == Downloader.Stop.CANCEL) {
-                        part.delete()
+                        sink.part.delete()
                         return
                     }
                     // Paused by the viewer: leave it. Held by the gate or the time limit: loop, which waits.
@@ -195,6 +206,11 @@ class DownloadService : Service() {
                     }
                 }
                 is Downloader.Outcome.Interrupted -> {
+                    // A drive pulled out mid-way looks like a broken write: say so, and wait for it.
+                    if (!sink.present()) {
+                        DownloadCenter.update(d.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
+                        return
+                    }
                     attempt++
                     if (attempt >= DownloadRetry.MAX_TRIES) {
                         if (urlIndex < urls.lastIndex) {
@@ -218,9 +234,12 @@ class DownloadService : Service() {
 
     private fun gateClosed(app: RelayApp) = DownloadGate.closed(app.store.settings, DownloadCenter.metered(applicationContext))
 
+    private val throttle = dev.relay.tv.data.NotificationThrottle()
+
     private fun updateNotification(d: Download, note: String?) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val pct = (d.fraction * 100).toInt()
+        if (!throttle.shouldShow(pct, note, android.os.SystemClock.elapsedRealtime())) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTE_ID, build(d.title + (d.subtitle?.let { " · $it" } ?: ""), pct, note))
     }
 
