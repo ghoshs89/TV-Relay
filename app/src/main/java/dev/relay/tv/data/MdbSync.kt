@@ -3,6 +3,13 @@ package dev.relay.tv.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,12 +32,16 @@ class MdbSync(client: OkHttpClient, private val cache: RatingsCache, private val
         /** Some calls failed; keep the ops that were not sent. */
         data class Partial(val sent: Set<MdbOp>) : Result
         /** The key was refused or the daily budget is used: nothing to retry until it changes. */
-        data class Stopped(val reason: String) : Result
+        data class Stopped(val reason: String, val sent: Set<MdbOp> = emptySet()) : Result
         data object Nothing : Result
     }
 
     /** Sends [ops] (newest per target); the result says which were delivered. */
-    suspend fun send(apiKey: String, ops: List<MdbOp>): Result = withContext(Dispatchers.IO) {
+    suspend fun send(
+        apiKey: String,
+        ops: List<MdbOp>,
+        start: (Call, Callback) -> Boolean = { call, callback -> call.enqueue(callback); true },
+    ): Result = withContext(Dispatchers.IO) {
         if (apiKey.isBlank() || ops.isEmpty()) return@withContext Result.Nothing
         val sent = LinkedHashSet<MdbOp>()
         var failed = false
@@ -42,11 +53,12 @@ class MdbSync(client: OkHttpClient, private val cache: RatingsCache, private val
             for (batch in MdbSyncBody.batches(MdbSyncBody.pick(ops, watched, adding), watched, adding)) {
                 if (!cache.spend()) return@withContext if (sent.isEmpty()) Result.Stopped("daily request budget used") else Result.Partial(sent)
                 try {
-                    val code = post("$base/$path?apikey=$apiKey", batch.body)
+                    val code = post("$base/$path?apikey=$apiKey", batch.body, start)
+                        ?: return@withContext Result.Stopped("Sharing was changed", sent)
                     when {
                         // Only what this request carried is done; a later request that fails leaves its own changes waiting.
                         code in 200..299 -> sent += batch.ops
-                        code == 401 || code == 403 -> return@withContext Result.Stopped("MDBList refused the key")
+                        code == 401 || code == 403 -> return@withContext Result.Stopped("MDBList refused the key", sent)
                         code == 429 -> {
                             cache.pauseToday()
                             return@withContext if (sent.isEmpty()) Result.Stopped("MDBList limit reached") else Result.Partial(sent)
@@ -67,9 +79,21 @@ class MdbSync(client: OkHttpClient, private val cache: RatingsCache, private val
         if (failed) Result.Partial(sent) else Result.Sent
     }
 
-    private fun post(url: String, body: JsonObject): Int {
+    private suspend fun post(url: String, body: JsonObject, start: (Call, Callback) -> Boolean): Int? {
         val req = Request.Builder().url(url).header("Accept", "application/json")
             .post(Jsons.json.encodeToString(JsonObject.serializer(), body).toRequestBody("application/json".toMediaType())).build()
-        return http.newCall(req).execute().use { it.code }
+        val call = http.newCall(req)
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            val accepted = start(call, object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { continuation.resume(it.code) }
+                }
+            })
+            if (!accepted) continuation.resume(null)
+        }
     }
 }

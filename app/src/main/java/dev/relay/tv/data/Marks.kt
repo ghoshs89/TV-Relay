@@ -92,6 +92,9 @@ data class MdbOp(
     val episode: Int? = null,
     val rating: Int = 0,
     val at: Long = 0L,
+    val opId: String = "",
+    val profileId: String = "",
+    val destinationId: String = "",
 ) {
     val family: String get() = (if (kind == "watch" || kind == "unwatch") "w" else "r") + ":" + (if (tv) "s" else "m") + ":$tmdb:${season ?: ""}:${episode ?: ""}"
 }

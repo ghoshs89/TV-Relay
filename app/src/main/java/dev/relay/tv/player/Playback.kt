@@ -10,6 +10,7 @@ import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Channel
 import dev.relay.tv.data.EpgEntry
 import dev.relay.tv.data.Episode
+import dev.relay.tv.data.DownloadCenter
 import dev.relay.tv.data.KidsLimits
 import dev.relay.tv.data.LazyItems
 import dev.relay.tv.data.Movie
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 object Playback {
     private val app get() = RelayApp.instance
     private val pid get() = app.session.profileId
+    private var launchVersion = 0L
 
     /** Every play request passes the profile's restrictions here; blocked items never reach the player. */
     private fun launch(ctx: Context, req: PlayRequest): Boolean {
@@ -48,11 +50,46 @@ object Playback {
             Toast.makeText(ctx, "Not available on this profile", Toast.LENGTH_SHORT).show()
             return false
         }
-        app.pendingPlay = ok
+        val launchId = ++launchVersion
+        val owner = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+        if (!ok.live && ok.items.any { it.urls.isEmpty() && (it.kind == "movie" || it.kind == "episode") }) {
+            val account = DownloadCenter.accountId()
+            val downloads = DownloadCenter.list().filter { it.done && it.uri != null }.associateBy { it.key }
+            val chosen = ok.items[ok.index].takeIf { it.urls.isEmpty() }?.let { downloads[it.key] }
+            fun start(available: Boolean) {
+                if (launchId != launchVersion || pid != ok.profileId || DownloadCenter.accountId() != account || owner?.isDestroyed == true || owner?.isFinishing == true) return
+                val withFiles = ok.items.mapIndexed { index, item ->
+                    val download = if (item.urls.isEmpty()) downloads[item.key] else null
+                    if (download == null || (index == ok.index && !available)) item
+                    else item.copy(
+                        urls = listOf(requireNotNull(download.uri)) + app.api.streamUrls(item.kind, item.streamId, item.ext),
+                        externalUrls = 1, sourceLabel = "Downloaded", downloadId = download.localId,
+                    )
+                }
+                val access = app.catalog.restrictions(app.session.restrict(app.store.settings))
+                access.admit(ok.copy(items = withFiles, downloadAccountId = account))?.let { open(ctx, it) }
+            }
+            if (chosen == null) {
+                start(true)
+            } else {
+                app.appScope.launch {
+                    val available = DownloadCenter.available(chosen)
+                    if (launchId != launchVersion || pid != ok.profileId || DownloadCenter.accountId() != account || owner?.isDestroyed == true || owner?.isFinishing == true) return@launch
+                    if (!available) Toast.makeText(ctx, "Drive unavailable. Trying your IPTV copy.", Toast.LENGTH_SHORT).show()
+                    start(available)
+                }
+            }
+            return true
+        }
+        open(ctx, ok)
+        return true
+    }
+
+    private fun open(ctx: Context, request: PlayRequest) {
+        app.pendingPlay = request
         val intent = Intent(ctx, PlayerActivity::class.java)
         if (ctx !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(intent)
-        return true
     }
 
     /** Entries for live channels, created only as the player reaches them (see [LazyItems]). */
@@ -86,18 +123,9 @@ object Playback {
         AppLog.d("Player", "Play request for ${visible.size} channels built in ${SystemClock.elapsedRealtime() - t} ms")
     }
 
-    /** A downloaded copy plays from its file first; the provider's addresses follow it in case the file can't be read. */
-    private fun withDownload(item: PlayItem): PlayItem {
-        val where = dev.relay.tv.data.DownloadCenter.localUri(item.key) ?: return item
-        val kind = if (item.kind == "movie") "movie" else "episode"
-        return item.copy(
-            urls = listOf(where) + app.api.streamUrls(kind, item.streamId, item.ext),
-            externalUrls = 1, sourceLabel = "Downloaded",
-        )
-    }
-
     /** Plays a finished download; downloaded episodes of the same show follow it, in order. */
     fun downloaded(ctx: Context, d: dev.relay.tv.data.Download, resumeMs: Long = 0): Boolean {
+        if (d.accountId.isEmpty() || d.accountId != DownloadCenter.accountId() || DownloadCenter.ready(d.key)?.localId != d.localId) return false
         val siblings = if (d.kind == "episode" && d.seriesId != null) {
             dev.relay.tv.data.DownloadCenter.list()
                 .filter { it.done && it.kind == "episode" && it.seriesId == d.seriesId }
@@ -106,11 +134,9 @@ object Playback {
             listOf(d)
         }.ifEmpty { listOf(d) }
         val items = siblings.map {
-            withDownload(
-                PlayItem(
-                    key = it.key, kind = it.kind, title = it.title, subtitle = it.subtitle, image = it.image,
-                    streamId = it.streamId, ext = it.ext, seriesId = it.seriesId, resumeMs = if (it.key == d.key) resumeMs else 0,
-                ),
+            PlayItem(
+                key = it.key, kind = it.kind, title = it.title, subtitle = it.subtitle, image = it.image,
+                streamId = it.streamId, ext = it.ext, seriesId = it.seriesId, resumeMs = if (it.key == d.key) resumeMs else 0,
             )
         }
         return launch(ctx, PlayRequest(pid, items, items.indexOfFirst { it.key == d.key }.coerceAtLeast(0)))
@@ -122,11 +148,9 @@ object Playback {
             PlayRequest(
                 pid,
                 listOf(
-                    withDownload(
-                        PlayItem(
-                            key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year,
-                            image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
-                        ),
+                    PlayItem(
+                        key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year,
+                        image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
                     ),
                 ),
                 0,
@@ -177,12 +201,10 @@ object Playback {
     fun episodes(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long): Boolean {
         if (all.isEmpty()) return false
         val items = all.mapIndexed { i, e ->
-            withDownload(
-                PlayItem(
+            PlayItem(
                     key = "ep:${e.id}", kind = "episode", title = s.name,
                     subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
                     streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
-                ),
             )
         }
         return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
@@ -201,12 +223,10 @@ object Playback {
 
     /** Resume a single history entry (used when the series episode list isn't loaded). */
     fun resume(ctx: Context, e: WatchEntry, resumeMs: Long = if (e.inProgress) e.position else 0) {
-        val item = withDownload(
-            PlayItem(
-                key = e.key, kind = e.kind, title = e.title, subtitle = e.subtitle, image = e.image,
-                streamId = e.streamId, ext = e.ext, seriesId = e.seriesId,
-                resumeMs = resumeMs,
-            ),
+        val item = PlayItem(
+            key = e.key, kind = e.kind, title = e.title, subtitle = e.subtitle, image = e.image,
+            streamId = e.streamId, ext = e.ext, seriesId = e.seriesId,
+            resumeMs = resumeMs,
         )
         launch(ctx, PlayRequest(pid, listOf(item), 0, live = e.kind == "live"))
     }

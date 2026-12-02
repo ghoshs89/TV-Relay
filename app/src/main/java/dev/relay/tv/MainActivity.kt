@@ -61,6 +61,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val storageReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            dev.relay.tv.data.DownloadCenter.driveChanged()
+            dev.relay.tv.data.DownloadCenter.recover()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addDataScheme("file")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, storageReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
+        dev.relay.tv.data.DownloadCenter.foreground = true
+        dev.relay.tv.data.DownloadCenter.recover()
+    }
+
+    override fun onStop() {
+        dev.relay.tv.data.DownloadCenter.foreground = false
+        unregisterReceiver(storageReceiver)
+        super.onStop()
+    }
+
     /** Drops what is left of a long press that already acted (see [LongPressGuard]). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount)) return true

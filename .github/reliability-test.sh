@@ -46,7 +46,7 @@ adb root
 adb wait-for-device
 adb shell am force-stop dev.relay.tv
 prefs=/data/user/0/dev.relay.tv/shared_prefs
-python3 - "$tmp/relay.xml" <<'PY'
+python3 - "$tmp/relay.xml" "$(basename "$baseline")" <<'PY'
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -65,6 +65,8 @@ data = {
                       "streamId": "100001", "ext": "mp4", "position": 60000,
                       "duration": 600000, "updated": 1795520000000}],
 }
+if sys.argv[2] == "Relay-1.0.221.apk":
+    data["mdb_out"] = [{"kind": "watch", "tv": False, "tmdb": 123, "at": 1795520000000}]
 xml = ET.Element("map")
 for key, value in data.items():
     ET.SubElement(xml, "string", name=key).text = json.dumps(value)
@@ -77,7 +79,40 @@ adb shell "mkdir -p $prefs && owner=\$(stat -c '%u:%g' /data/user/0/dev.relay.tv
   cp /data/local/tmp/relay-upgrade-fixture.xml $prefs/relay.xml &&
   chown \$owner $prefs/relay.xml && chmod 660 $prefs/relay.xml &&
   restorecon -R $prefs"
+if [[ "$(basename "$baseline")" == "Relay-1.0.221.apk" ]]; then
+  dir=/data/user/0/dev.relay.tv/files
+  python3 - "$tmp/downloads.json" "$dir" <<'PYFIXTURE'
+import json
+import sys
+
+path, directory = sys.argv[1:]
+records = [
+    dict(key=f"movie:{i}", kind="movie", title=name, streamId=str(i), ext="ts",
+         dir=folder, file=f"{name}.ts", state=state, bytes=5, total=5)
+    for i, name, state, folder in (
+        (1, "completed", "DONE", directory),
+        (2, "partial", "RUNNING", directory),
+        (3, "paused", "PAUSED", directory + "/missing-drive"),
+    )
+]
+with open(path, "w") as out:
+    json.dump(records, out)
+PYFIXTURE
+  adb push "$tmp/downloads.json" /data/local/tmp/relay-legacy-downloads.json
+  adb shell "mkdir -p $dir &&
+    owner=\$(stat -c '%u:%g' /data/user/0/dev.relay.tv) &&
+    cp /data/local/tmp/relay-legacy-downloads.json $dir/downloads.json &&
+    printf 'media' > $dir/completed.ts &&
+    printf 'part' > $dir/partial.ts.part &&
+    chown \$owner $dir $dir/downloads.json $dir/completed.ts $dir/partial.ts.part &&
+    restorecon -R $dir"
+fi
 bash .github/smoke-test.sh "$apk"
+if [[ "$(basename "$baseline")" == "Relay-1.0.221.apk" ]]; then
+  test "$(adb shell cat "$dir/completed.ts")" = "media"
+  test "$(adb shell cat "$dir/partial.ts.part")" = "part"
+  echo "Upgrade preserved the completed file and unfinished partial."
+fi
 adb pull "$prefs/relay.xml" "$tmp/upgraded.xml"
 python3 - "$tmp/relay.xml" "$tmp/upgraded.xml" <<'PY'
 import json
@@ -88,6 +123,8 @@ before, after = (dict((node.attrib["name"], node.text) for node in ET.parse(p).g
 for key in ("profiles", "fav_fixture", "hist_fixture", "settings"):
     assert json.loads(before[key]) == json.loads(after[key]), f"Upgrade changed {key}"
 assert before["last_profile"] == after["last_profile"]
+if "mdb_out" in before:
+    assert json.loads(after.get("mdb_out", "[]")) == [], "Legacy MDBList operations survived upgrade"
 print("Signed upgrade preserved profiles, parental approvals, favourite, watch entry, resume position and settings.")
 PY
 adb uninstall dev.relay.tv

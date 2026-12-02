@@ -41,6 +41,36 @@ class DownloadsAndMarksDeviceTest {
         }
     }
 
+    @Test fun accountIdSurvivesBackupEditsButSeparatesProviderReplacement() {
+        configure()
+        instrumentation.runOnMainSync {
+            val old = checkNotNull(app.store.account)
+            val id = app.store.downloadAccountId()
+            app.store.editAccount(old.copy(hosts = old.hosts + "https://backup.example", password = "rotated"))
+            assertEquals(id, app.store.downloadAccountId())
+            app.store.account = old.copy(hosts = listOf("https://different.example"))
+            assertFalse(id == app.store.downloadAccountId())
+            app.store.account = old
+            assertEquals(id, app.store.downloadAccountId())
+        }
+    }
+
+    @Test fun choosingAnExistingFilenameLeavesTheOriginalAlone() {
+        val folder = java.io.File(app.cacheDir, "download-collision-${java.util.UUID.randomUUID()}")
+        try {
+            val original = java.io.File(folder, "Relay/Movies/Demo.ts")
+            original.parentFile?.mkdirs()
+            original.writeText("original bytes")
+            val sink = dev.relay.tv.data.DownloadSink(app, folder.absolutePath)
+            val created = sink.create("Relay/Movies/Demo.ts", partial = false)
+            assertFalse(android.net.Uri.parse(created).path == original.path)
+            sink.delete(created)
+            assertEquals("original bytes", original.readText())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test fun aFilmDownloadsAndItsFileIsThere() {
         configure()
         val key = "movie:100001"
@@ -53,7 +83,7 @@ class DownloadsAndMarksDeviceTest {
         }
         val d = DownloadCenter.get(key)
         assertTrue("The download should finish, not ${d?.state}: ${d?.error}", d?.done == true)
-        val file = DownloadCenter.localUri(key)?.let { java.io.File(android.net.Uri.parse(it).path.orEmpty()) }
+        val file = DownloadCenter.ready(key)?.uri?.let { java.io.File(android.net.Uri.parse(it).path.orEmpty()) }
         assertTrue("The finished file should exist", file != null && file.length() > 0)
         assertTrue("Named for people, inside Relay/Movies", file!!.path.contains("Relay/Movies/Demo film (2026)"))
         instrumentation.runOnMainSync { DownloadCenter.remove(key) }
@@ -82,10 +112,9 @@ class DownloadsAndMarksDeviceTest {
             // The provider is gone: its address now leads nowhere, so only the file can play.
             instrumentation.runOnMainSync {
                 val gone = Account("Test", listOf("http://127.0.0.1:9"), "bench", "bench")
-                app.store.account = gone
                 app.api.account = gone
                 dev.relay.tv.player.PlayerActivity.statsOnThisSession = true
-                Playback.downloaded(app, d)
+                assertTrue(Playback.downloaded(app, d))
             }
             var stats = ""
             var shown = true

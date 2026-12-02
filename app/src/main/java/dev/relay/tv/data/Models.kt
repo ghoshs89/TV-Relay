@@ -381,6 +381,7 @@ data class PlayItem(
     val sourceLabel: String? = null,
     /** Request headers an add-on asked for, per address (`behaviorHints.proxyHeaders`). */
     val urlHeaders: Map<String, Map<String, String>> = emptyMap(),
+    val downloadId: String? = null,
 )
 
 data class PlayRequest(
@@ -392,6 +393,7 @@ data class PlayRequest(
     val vetted: Boolean = false,
     /** Live: other versions (HD, FHD, backup) of a channel by stream id, best first; null when versions aren't merged. */
     val fallbacks: ((Int) -> List<String>)? = null,
+    val downloadAccountId: String? = null,
 )
 
 // ---------- Tolerant JSON access (providers mix strings, numbers and nulls) ----------

@@ -108,7 +108,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)
         // Why did the last run end? Android knows even when no crash was caught (memory, native code).
-        dev.relay.tv.data.ExitReasons.logNew(this)
+        appScope.launch(Dispatchers.IO) { dev.relay.tv.data.ExitReasons.logNew(this@RelayApp) }
         dev.relay.tv.player.TimeshiftBuffer.cleanLeftovers(cacheDir)
         dev.relay.tv.update.Updater.cleanStaging(this)
         dev.relay.tv.data.DeviceTier.current = deviceTier()
@@ -172,8 +172,13 @@ class RelayApp : Application(), ImageLoaderFactory {
         ratings = Ratings(http, java.io.File(filesDir, "ratings.json"))
         mdbSync = dev.relay.tv.data.MdbSync(http, ratings.cache)
         dev.relay.tv.data.DownloadCenter.init(this)
-        if (dev.relay.tv.data.DownloadCenter.next() != null) DownloadService.start(this)
+        store.onDownloadAccountChanged = {
+            dev.relay.tv.data.DownloadCenter.accountChanged()
+            appScope.launch { dev.relay.tv.player.PlayerActivity.current?.get()?.onProviderAccountChanged() }
+        }
         // Changes made while offline (or before the app was closed) are sent shortly after start.
+        store.onMdbConsentChanged = dev.relay.tv.data.MarkActions::consentChanged
+        store.mdbOutbox() // Discard unstamped operations before scheduling a send.
         dev.relay.tv.data.MarkActions.kick(30_000L)
         enricher = dev.relay.tv.data.MetadataEnricher(catalog, tmdb, ratings, { store.settings }, appScope)
         ratings.onMeta = { key, found -> enricher.onRatingsMeta(key, found) }

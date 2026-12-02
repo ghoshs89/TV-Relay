@@ -93,13 +93,59 @@ class Store(ctx: Context) {
     /** Saves anything still waiting. Called when the app stops, and before a backup is read or restored. */
     fun flush() = behind.flush()
 
+    private val accountLock = Any()
+    private var downloadAccountIds: Map<String, String>? = null
+    private var activeDownloadAccount: Pair<Account, String>? = null
+    @Volatile var onDownloadAccountChanged: (() -> Unit)? = null
+
     var account: Account?
         get() = read<Account?>("account", null)
-        set(v) = write("account", v)
+        set(value) { setAccount(value, editing = false) }
+
+    fun editAccount(value: Account) = setAccount(value, editing = true)
+
+    private fun downloadAccountKey(account: Account): String {
+        val hosts = account.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.distinct().sorted()
+        val text = Jsons.json.encodeToString(listOf(account.username) + hosts)
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+    }
+
+    private fun downloadId(value: Account, preserve: String? = null): String {
+        val cached = activeDownloadAccount
+        if (preserve == null && cached != null && cached.first == value) return cached.second
+        val ids = downloadAccountIds ?: read<Map<String, String>>("download_account_ids", emptyMap())
+        val key = downloadAccountKey(value)
+        val id = preserve ?: ids[key] ?: java.util.UUID.randomUUID().toString()
+        if (ids[key] != id) {
+            val next = ids + (key to id)
+            check(prefs.edit().putString("download_account_ids", Jsons.json.encodeToString(next)).commit())
+            downloadAccountIds = next
+        }
+        activeDownloadAccount = value to id
+        return id
+    }
+
+    fun downloadAccountId(): String? = synchronized(accountLock) { account?.let { downloadId(it) } }
+
+    private fun setAccount(value: Account?, editing: Boolean) {
+        val changed = synchronized(accountLock) {
+            val old = account
+            val previousId = old?.let { downloadId(it) }
+            val canPreserve = editing && old != null && value != null && old.username == value.username &&
+                old.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.intersect(
+                    value.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.toSet(),
+                ).isNotEmpty()
+            val nextId = value?.let { downloadId(it, previousId.takeIf { canPreserve }) }
+            write("account", value)
+            previousId != nextId
+        }
+        if (changed) onDownloadAccountChanged?.invoke()
+    }
 
     var profiles: List<Profile>
         get() = read<List<Profile>>("profiles", emptyList())
-        set(v) = write("profiles", v)
+        set(v) { withMdbConsent { write("profiles", v) } }
 
     var onSourcesConfigChanged: (() -> Unit)? = null
 
@@ -112,7 +158,7 @@ class Store(ctx: Context) {
             val updated = SettingsSplit.stamp(old, v, stamps, System.currentTimeMillis())
             val shared = updated !== stamps
             if (shared) write("settings_at", updated, sync = false)
-            write("settings", v, sync = shared)
+            withMdbConsent { write("settings", v, sync = shared) }
             if (old.torboxKey != v.torboxKey || old.addonUrls != v.addonUrls) onSourcesConfigChanged?.invoke()
         }
 
@@ -232,18 +278,89 @@ class Store(ctx: Context) {
 
     // ---------- Waiting for MDBList (this screen only) ----------
 
-    /** Changes made here that MDBList has not been told about yet (see [MdbSync]). Never synced between screens. */
-    fun mdbOutbox(): List<MdbOp> = read<List<MdbOp>>("mdb_out", emptyList())
+    private val mdbLock = Any()
+    private var mdbGeneration = 0L
+    private var mdbCall: okhttp3.Call? = null
+    var onMdbConsentChanged: (() -> Unit)? = null
 
-    /** Adds [op], replacing an earlier change to the same target (the newest word on it is the one that counts). */
-    fun mdbQueue(op: MdbOp) {
-        write("mdb_out", (mdbOutbox().filterNot { it.family == op.family } + op).takeLast(2000), sync = false)
+    private val mdbSecret: ByteArray by lazy {
+        val saved = prefs.getString("mdb_destination_secret", null)
+        if (saved != null) android.util.Base64.decode(saved, android.util.Base64.NO_WRAP)
+        else ByteArray(32).also { bytes ->
+            java.security.SecureRandom().nextBytes(bytes)
+            check(prefs.edit().putString("mdb_destination_secret", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)).commit())
+        }
     }
 
-    /** Takes sent changes off the list, unless a newer change to the same target was queued meanwhile. */
+    class MdbConsent(val profileId: String, val destinationId: String, val key: String, val generation: Long) {
+        fun matches(op: MdbOp) = op.opId.isNotEmpty() && op.profileId == profileId && op.destinationId == destinationId
+    }
+
+    private fun mdbConsent(): MdbConsent? {
+        val s = settings
+        val profile = MdbProfile.pick(profiles, s.mdbSyncProfile) ?: return null
+        if (s.ratingsKey.isBlank()) return null
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(mdbSecret, "HmacSHA256"))
+        val destination = android.util.Base64.encodeToString(mac.doFinal(s.ratingsKey.encodeToByteArray()), android.util.Base64.NO_WRAP)
+        return MdbConsent(profile, destination, s.ratingsKey, mdbGeneration)
+    }
+
+    private fun withMdbConsent(change: () -> Unit) {
+        val changed = synchronized(mdbLock) {
+            val old = mdbConsent()
+            change()
+            val next = mdbConsent()
+            val changed = old?.profileId != next?.profileId || old?.destinationId != next?.destinationId
+            if (changed) {
+                mdbGeneration++
+                mdbCall?.cancel()
+                val pending = read<List<MdbOp>>("mdb_out", emptyList())
+                if (pending.isNotEmpty()) write("mdb_out", emptyList<MdbOp>(), sync = false)
+                flush()
+            }
+            changed
+        }
+        if (changed) onMdbConsentChanged?.invoke()
+    }
+
+    private fun currentMdbOps(consent: MdbConsent?): List<MdbOp> {
+        val all = read<List<MdbOp>>("mdb_out", emptyList())
+        val ready = if (consent == null) emptyList() else all.filter(consent::matches)
+        if (ready.size != all.size) write("mdb_out", ready, sync = false)
+        return ready
+    }
+
+    fun mdbOutbox(): List<MdbOp> = synchronized(mdbLock) { currentMdbOps(mdbConsent()) }
+
+    fun mdbBatch(): Pair<MdbConsent, List<MdbOp>>? = synchronized(mdbLock) {
+        val consent = mdbConsent()
+        val ops = currentMdbOps(consent)
+        if (consent == null || ops.isEmpty()) null else consent to ops
+    }
+
+    fun mdbQueue(profile: String, op: MdbOp) {
+        synchronized(mdbLock) {
+            val consent = mdbConsent() ?: return
+            if (profile != consent.profileId) return
+            val next = op.copy(opId = java.util.UUID.randomUUID().toString(), profileId = profile, destinationId = consent.destinationId)
+            write("mdb_out", (currentMdbOps(consent).filterNot { it.family == op.family } + next).takeLast(2000), sync = false)
+        }
+    }
+
+    fun mdbStart(consent: MdbConsent, call: okhttp3.Call, callback: okhttp3.Callback): Boolean = synchronized(mdbLock) {
+        if (consent.generation != mdbGeneration) return@synchronized false
+        mdbCall = call
+        call.enqueue(callback)
+        true
+    }
+
     fun mdbDone(sent: Collection<MdbOp>) {
         if (sent.isEmpty()) return
-        write("mdb_out", mdbOutbox().filterNot { it in sent }, sync = false)
+        synchronized(mdbLock) {
+            val ids = sent.mapTo(HashSet()) { it.opId }
+            write("mdb_out", currentMdbOps(mdbConsent()).filterNot { it.opId in ids }, sync = false)
+        }
     }
 
     // ---------- History / resume ----------
@@ -347,7 +464,7 @@ class Store(ctx: Context) {
     // ---------- Backup ----------
 
     /** Everything a backup holds (format 2), without the login, PINs or keys. */
-    fun exportJson(appVersion: String): String {
+    fun exportJson(appVersion: String, forPhone: Boolean = false): String {
         flush()
         val ps = profiles
         val b = BackupFile(
@@ -357,7 +474,7 @@ class Store(ctx: Context) {
             lockedProfiles = ps.filter { !it.pin.isNullOrEmpty() }.map { it.id },
             favourites = ps.associate { it.id to favs(it.id) }.filterValues { it.isNotEmpty() },
             history = ps.associate { it.id to history(it.id) }.filterValues { it.isNotEmpty() },
-            settings = settings,
+            settings = if (forPhone) settings.copy(xmltvUrl = "") else settings,
             channels = channelCustom,
             pinnedCategories = pinnedCats,
             liveSort = read<Map<String, Int>>("livesort", emptyMap()),
@@ -377,7 +494,7 @@ class Store(ctx: Context) {
      * not valid nothing changes. PINs stay for profiles that already exist on this device; the
      * login, the parent PIN and API keys on this device are kept.
      */
-    fun importJson(text: String): RestoreResult {
+    fun importJson(text: String, fromPhone: Boolean = false): RestoreResult {
         flush()
         val b = Backups.decode(text)
         val oldPins = profiles.associate { it.id to it.pin }
@@ -389,6 +506,7 @@ class Store(ctx: Context) {
             logUntil = local.logUntil,
             // A drive that was on the other device's list isn't on this one.
             downloadDir = local.downloadDir,
+            xmltvUrl = if (fromPhone) local.xmltvUrl else b.settings.xmltvUrl,
         )
         // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
         // while the API keys (kept from this screen) keep their own stamps.
@@ -417,8 +535,10 @@ class Store(ctx: Context) {
         b.marks.filterKeys { it in ids }.forEach { (pid, m) -> put("marks_$pid", j.encodeToString(m)) }
         if (lastProfileId !in ids) edit.remove("last_profile")
         // Applied in one write so a restore can't stop halfway.
-        if (!edit.commit()) throw java.io.IOException("Couldn't save the restored data")
-        cache.clear()
+        withMdbConsent {
+            if (!edit.commit()) throw java.io.IOException("Couldn't save the restored data")
+            cache.clear()
+        }
         // A restore is a change made now, so with sync on it spreads to the other screens.
         listOf("profiles", "settings", "chcustom", "pincats", "livesort", "reminders").forEach { touched[it] = t }
         ids.forEach { touched["fav_$it"] = t; touched["hist_$it"] = t; touched["dis_$it"] = t; touched["marks_$it"] = t }
@@ -587,7 +707,7 @@ class Store(ctx: Context) {
         val mergedSettings = mergeSharedSettings(snapshot.settings, target.settings, cur.settings)
         val settingsChanged = if (mergedSettings != cur.settings) {
             // Not through the setter: a change that came from another screen is not a change made here.
-            write("settings", mergedSettings)
+            withMdbConsent { write("settings", mergedSettings) }
             if (cur.settings.torboxKey != mergedSettings.torboxKey || cur.settings.addonUrls != mergedSettings.addonUrls) {
                 onSourcesConfigChanged?.invoke()
             }

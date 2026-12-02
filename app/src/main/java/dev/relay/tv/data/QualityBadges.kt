@@ -1,7 +1,7 @@
 package dev.relay.tv.data
 
 /**
- * Which quality badges a copy gets, as file names in assets/badges/ (without ".svg"), in the order
+ * Which quality badges a copy gets, as label IDs, in the order
  * they are drawn: resolution, source, HDR, audio, channels, IMAX. Pure so it can be tested.
  */
 object QualityBadges {
@@ -51,8 +51,10 @@ object QualityBadges {
         if (t.imaxEnhanced) add("imax-e") else if (t.imax) add("imax")
     }
 
-    /** Plain words for a badge, shown when its picture file is missing. */
+    /** Display label for each quality badge. */
     fun text(name: String): String = when (name) {
+        "480p", "720p", "1080p", "1440p" -> name
+        "ac4" -> "AC-4"
         "dv" -> "DV"
         "hdr10p" -> "HDR10+"
         "hdr10" -> "HDR10"

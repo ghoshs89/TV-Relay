@@ -35,7 +35,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
-import dev.relay.tv.companion.CompanionDialog
 import dev.relay.tv.companion.QrCode
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
@@ -46,11 +45,11 @@ import dev.relay.tv.data.TorBoxClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class TorBoxSubDialog { SIGN_IN, FROM_PHONE, ADD_ADDON, IMPORT_STREMIO }
+private enum class TorBoxSubDialog { SIGN_IN, ADD_ADDON, IMPORT_STREMIO }
 
 /**
  * TorBox and add-ons in Settings: sign in to TorBox with a TV QR code, add Stremio add-ons (AIOStreams, Duck-Tools,
- * or any manifest.json URL) directly in-app or from the phone companion page, import stream add-ons once from a
+ * or any manifest.json URL) directly on the device, import stream add-ons once from a
  * Stremio account, run end-to-end "Test sources" checks, or remove individual add-ons. Keys and full add-on URLs
  * are never shown or logged.
  */
@@ -81,17 +80,6 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
     when (sub) {
         TorBoxSubDialog.SIGN_IN -> {
             TorBoxSignIn(onDone = { sub = null })
-            return
-        }
-        TorBoxSubDialog.FROM_PHONE -> {
-            CompanionDialog(
-                onDismiss = { sub = null },
-                onSignedIn = {},
-                title = "TorBox and add-ons from your phone",
-                subtitle = "Your phone must be on the same Wi-Fi. Open the page and use \"TorBox and add-ons\" to open AIOStreams or " +
-                    "Duck-Tools and paste or manage your manifest.json links. Use this screen directly for TorBox sign-in or Stremio import.",
-                scope = dev.relay.tv.companion.CompanionScope.KEYS,
-            )
             return
         }
         TorBoxSubDialog.ADD_ADDON -> {
@@ -169,12 +157,6 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 { sub = TorBoxSubDialog.IMPORT_STREMIO },
                 key = "tb:import_stremio",
                 modifier = Modifier.testTag("import_stremio_button"),
-            )
-            PillButton(
-                "From my phone",
-                { sub = TorBoxSubDialog.FROM_PHONE },
-                key = "tb:phone",
-                modifier = Modifier.testTag("torbox_phone_button"),
             )
             if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
                 PillButton(

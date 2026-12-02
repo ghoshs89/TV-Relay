@@ -4,132 +4,145 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.webkit.MimeTypeMap
-import androidx.documentfile.provider.DocumentFile
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
 
-/**
- * Where one download's bytes go: a folder on a drive ([DirSink]) or a folder chosen with Android's folder picker,
- * which is how a network share shows up ([TreeSink]). The downloader only sees [part].
- */
-interface DownloadSink {
-    val part: PartFile
-
-    /** True when the place can be reached now (a drive that is plugged in; a folder we still may write to). */
-    fun present(): Boolean
-
-    /** The size of the finished file if it is already there, else null. */
-    fun completeSize(): Long?
-
-    /** Makes what was written the finished file; its size, or null if that failed. */
-    fun complete(): Long?
-
-    /** Room left, or -1 when the place can't say (a network folder). */
-    fun freeBytes(): Long
-
-    /** The finished file's address when it is a document (not a plain file). */
-    fun uri(): String?
-
-    fun deleteAll()
-}
-
-/** A folder on a drive: `<dir>/<file>.part` while downloading, renamed to `<dir>/<file>` when done. */
-class DirSink(private val dir: String, private val file: String) : DownloadSink {
-    private val target get() = File(dir, file)
-    private val partial get() = File(dir, "$file.part")
-    override val part: PartFile = LocalPart(partial)
-
-    override fun present(): Boolean = try {
-        val d = File(dir)
-        d.isDirectory && Environment.getExternalStorageState(d).let { it == Environment.MEDIA_MOUNTED || it == Environment.MEDIA_UNKNOWN }
-    } catch (e: Exception) {
-        false
+/** Creates new files and opens them by the handle returned at creation. */
+class DownloadSink(private val ctx: Context, private val place: String) {
+    private val tree get() = DownloadSinks.isTree(place)
+    private val resolver get() = ctx.contentResolver
+    private fun root(): Uri {
+        val uri = Uri.parse(place)
+        return DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
     }
 
-    override fun completeSize(): Long? = target.takeIf { it.isFile && it.length() > 0 }?.length()
-
-    override fun complete(): Long? {
-        target.parentFile?.mkdirs()
-        target.delete()
-        return if (partial.renameTo(target)) target.length() else null
+    private fun children(dir: Uri): Map<String, Pair<String, String>> {
+        val listUri = DocumentsContract.buildChildDocumentsUriUsingTree(dir, DocumentsContract.getDocumentId(dir))
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        return resolver.query(listUri, columns, null, null, null)?.use { rows ->
+            buildMap {
+                while (rows.moveToNext()) put(rows.getString(1), rows.getString(0) to rows.getString(2))
+            }
+        } ?: throw IOException("Could not list the download folder")
     }
+    private fun file(handle: String) = File(requireNotNull(Uri.parse(handle).path))
 
-    override fun freeBytes(): Long = DownloadCenter.freeBytes(File(dir))
-    override fun uri(): String? = null
-
-    override fun deleteAll() {
-        target.delete()
-        partial.delete()
-    }
-}
-
-/** A folder chosen with Android's picker; the file is written under its final name (no rename across providers). */
-class TreeSink(private val ctx: Context, private val tree: String, private val relative: String) : DownloadSink {
-    private fun root(): DocumentFile? = try {
-        DocumentFile.fromTreeUri(ctx, Uri.parse(tree))
-    } catch (e: Exception) {
-        null
-    }
-
-    /** The file's document; made (with the folders on its way) when [create]. */
-    private fun doc(create: Boolean): DocumentFile? {
-        var cur = root() ?: return null
-        val names = relative.split('/').filter { it.isNotEmpty() }
-        for ((i, n) in names.withIndex()) {
-            val last = i == names.lastIndex
-            val found = cur.findFile(n)
-            cur = when {
-                found != null -> found
-                !create -> return null
-                last -> cur.createFile(mimeFor(n), n) ?: return null
-                else -> cur.createDirectory(n) ?: return null
+    fun present(): Boolean = runCatching {
+        if (tree) {
+            ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == place && it.isWritePermission } &&
+                resolver.query(root(), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)
+                    ?.use { it.moveToFirst() } == true
+        } else {
+            val dir = File(place)
+            dir.isDirectory && Environment.getExternalStorageState(dir).let {
+                it == Environment.MEDIA_MOUNTED || it == Environment.MEDIA_UNKNOWN
             }
         }
-        return cur
-    }
+    }.getOrDefault(false)
 
-    override val part: PartFile = object : PartFile {
-        override fun length(): Long = doc(false)?.length() ?: 0L
-        override fun delete() {
-            doc(false)?.delete()
+    fun freeBytes(): Long = if (tree) Long.MAX_VALUE else DownloadCenter.freeBytes(File(place))
+
+    fun create(relative: String, partial: Boolean): String {
+        val names = relative.split('/')
+        val leaf = names.last()
+        if (tree) {
+            var dir = root()
+            for (name in names.dropLast(1)) {
+                val existing = children(dir)[name]
+                if (existing != null && existing.second != Document.MIME_TYPE_DIR) {
+                    throw IOException("Download folder name already in use")
+                }
+                dir = if (existing != null) DocumentsContract.buildDocumentUriUsingTree(dir, existing.first)
+                    else DocumentsContract.createDocument(resolver, dir, Document.MIME_TYPE_DIR, name)
+                        ?: throw IOException("Could not create the download folder")
+            }
+            val existing = children(dir)
+            for (index in 0..999) {
+                val name = numbered(leaf, index)
+                if (name in existing) continue
+                val mime = if (partial) "application/octet-stream"
+                    else MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+                        ?: "application/octet-stream"
+                val created = DocumentsContract.createDocument(resolver, dir, mime, name)
+                    ?: throw IOException("Could not create a new download document")
+                if (existing.values.any { it.first == DocumentsContract.getDocumentId(created) }) {
+                    throw IOException("The storage provider returned an existing document")
+                }
+                return created.toString()
+            }
+        } else {
+            val dir = File(place, names.dropLast(1).joinToString("/"))
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create the download folder")
+            for (index in 0..999) {
+                val target = File(dir, numbered(leaf, index))
+                if (target.createNewFile()) return Uri.fromFile(target).toString()
+            }
         }
+        throw IOException("Could not find a free download filename")
+    }
 
-        override fun append(): OutputStream {
-            val d = doc(true) ?: throw IOException("could not create the file in that folder")
-            // "wa" adds to a partial file; "w" starts an empty one. Some shares refuse to append: that download then restarts.
-            val mode = if (d.length() > 0) "wa" else "w"
-            return ctx.contentResolver.openOutputStream(d.uri, mode) ?: throw IOException("could not open the file in that folder")
+    private fun numbered(name: String, index: Int): String {
+        if (index == 0) return name
+        val dot = name.lastIndexOf('.')
+        return if (dot <= 0) "$name ($index)" else name.substring(0, dot) + " ($index)" + name.substring(dot)
+    }
+
+    fun length(handle: String): Long =
+        if (tree) resolver.query(Uri.parse(handle), arrayOf(Document.COLUMN_SIZE), null, null, null)
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L } ?: 0L
+        else file(handle).length()
+
+    private fun output(handle: String, append: Boolean) =
+        if (tree) ctx.contentResolver.openOutputStream(Uri.parse(handle), if (append) "wa" else "wt")
+            ?: throw IOException("Could not write to the download document")
+        else java.io.FileOutputStream(file(handle), append)
+
+    fun part(handle: String): PartFile = object : PartFile {
+        override fun length() = length(handle)
+        override fun delete() = output(handle, false).use {}
+        override fun append() = try {
+            output(handle, length() > 0)
+        } catch (e: IOException) {
+            if (length() == 0L) throw e
+            delete()
+            throw IOException("The storage provider refused to append", e)
         }
     }
 
-    override fun present(): Boolean = try {
-        val held = ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isWritePermission }
-        held && root()?.exists() == true
-    } catch (e: Exception) {
-        false
+    fun copy(from: String, to: String, still: () -> Boolean): Long {
+        val input = (if (tree) ctx.contentResolver.openInputStream(Uri.parse(from)) else file(from).inputStream())
+            ?: throw IOException("Could not read the partial download")
+        return input.use { source ->
+            output(to, false).use copy@{ target ->
+                val buffer = ByteArray(128 * 1024)
+                var copied = 0L
+                while (still()) {
+                    val n = source.read(buffer)
+                    if (n < 0) return@copy copied
+                    target.write(buffer, 0, n)
+                    copied += n
+                }
+                throw java.io.InterruptedIOException()
+            }
+        }
     }
 
-    override fun completeSize(): Long? = null
-    override fun complete(): Long? = doc(false)?.length()?.takeIf { it > 0 }
-    override fun freeBytes(): Long = -1L
-    override fun uri(): String? = doc(false)?.uri?.toString()
-    override fun deleteAll() {
-        doc(false)?.delete()
+    fun delete(handle: String) {
+        if (tree) DocumentsContract.deleteDocument(resolver, Uri.parse(handle)) else file(handle).delete()
     }
-
-    private fun mimeFor(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 }
 
 object DownloadSinks {
     fun isTree(place: String) = place.startsWith("content:")
 
-    fun of(ctx: Context, place: String, file: String): DownloadSink = if (isTree(place)) TreeSink(ctx, place, file) else DirSink(place, file)
-
-    /** Name shown for a folder chosen with the picker. */
     fun treeLabel(ctx: Context, tree: String): String = try {
-        DocumentFile.fromTreeUri(ctx, Uri.parse(tree))?.name?.let { "Folder: $it" } ?: "Chosen folder"
+        val uri = Uri.parse(tree)
+        val doc = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+        ctx.contentResolver.query(doc, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0)?.let { name -> "Folder: $name" } else null }
+            ?: "Chosen folder"
     } catch (e: Exception) {
         "Chosen folder"
     }

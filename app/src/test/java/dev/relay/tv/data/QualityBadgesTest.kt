@@ -3,7 +3,6 @@ package dev.relay.tv.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.io.File
 
 class QualityBadgesTest {
     private fun badges(name: String) = QualityBadges.of(SourceParser.traits(name))
@@ -55,15 +54,11 @@ class QualityBadgesTest {
     }
 
     @Test
-    fun everyBadgeNameHasAPictureFile() {
-        val dir = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/assets/badges") }.first { it.exists() }
-        val names = listOf(
-            "4k", "1440p", "1080p", "720p", "480p", "remux", "bluray", "webdl", "webrip", "hdtv", "dvdrip", "dvdscr", "cam",
-            "dv", "hdr10p", "hdr10", "hdr", "hlg", "atmos", "truehd", "dtsx", "dtshdma", "dtshd", "dts", "ddp", "dd", "aac", "opus",
-            "71", "51", "20", "10", "imax-e", "imax",
-        )
-        val missing = names.filter { !File(dir, "$it.svg").exists() }
-        assertEquals(emptyList<String>(), missing)
+    fun labelsPreserveResolutionAndCodecSpelling() {
+        assertEquals("1080p", QualityBadges.text("1080p"))
+        assertEquals("1440p", QualityBadges.text("1440p"))
+        assertEquals("AC-4", QualityBadges.text("ac4"))
+        assertEquals("DTS-HD MA", QualityBadges.text("dtshdma"))
+        assertEquals("HDR10+", QualityBadges.text("hdr10p"))
     }
 }

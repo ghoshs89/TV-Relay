@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -226,6 +227,25 @@ class MarksTest {
         } finally {
             srv.shutdown()
         }
+    }
+
+    @Test
+    fun consentIsCheckedForEachBatch() = runBlocking {
+        val sync = MdbSync(OkHttpClient(), RatingsCache(null, { at }))
+        val watch = MdbOp("watch", false, 1, at = at)
+        val rate = MdbOp("rate", false, 1, rating = 8, at = at)
+        var checks = 0
+        val result = sync.send("demo", listOf(watch, rate)) { call, callback ->
+            if (++checks > 1) false
+            else {
+                callback.onResponse(call, okhttp3.Response.Builder()
+                    .request(call.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(ByteArray(0).toResponseBody()).build())
+                true
+            }
+        }
+        assertEquals(2, checks)
+        assertEquals(MdbSync.Result.Stopped("Sharing was changed", setOf(watch)), result)
     }
 
     @Test

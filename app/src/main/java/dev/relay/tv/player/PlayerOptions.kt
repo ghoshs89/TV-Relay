@@ -72,7 +72,7 @@ object AudioTracks {
     }
 }
 
-/** Quality badge names (files in assets/badges/) for what is really playing, read from the stream's own formats. */
+/** Quality badge IDs for what is really playing, read from the stream's own formats. */
 object StreamBadges {
     @OptIn(UnstableApi::class)
     fun of(video: Format?, audio: Format?): List<String> = buildList {

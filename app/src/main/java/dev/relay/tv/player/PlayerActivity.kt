@@ -320,7 +320,8 @@ class PlayerActivity : ComponentActivity() {
         val r = app.pendingPlay
         val lock = app.session.profileSwitchLock(app.store)
         if (r == null || r.items.isEmpty() || app.api.account == null ||
-            (lock != null && r.profileId != lock.profileId)
+            (lock != null && r.profileId != lock.profileId) ||
+            (r.downloadAccountId != null && r.downloadAccountId != dev.relay.tv.data.DownloadCenter.accountId())
         ) {
             finish()
             return
@@ -1211,7 +1212,10 @@ class PlayerActivity : ComponentActivity() {
     // ---------- Events ----------
 
     private val listener = object : Player.Listener {
-        override fun onPlayerError(error: PlaybackException) = handleError(error)
+        override fun onPlayerError(error: PlaybackException) {
+            playingDownloadId = null
+            handleError(error)
+        }
 
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) {
@@ -1226,11 +1230,13 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (req.live) return
+            val previousDownloadId = playingDownloadId
+            playingDownloadId = null
             hostAttempt = 0
             activeHeaderScope = SourceHeaders.scopeFor(currentItem(), 0)
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) showBackdrop(currentItem())
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration) }
+                lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration, previousDownloadId) }
             }
             lastItem = currentItem()
             lastDuration = 0
@@ -1243,6 +1249,7 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY) {
+                playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
                 val activeUrl = currentItem()?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
                 AppLog.d("Player", "Ready: ${currentItem()?.title} via ${hostOf(activeUrl)}")
@@ -1943,10 +1950,10 @@ class PlayerActivity : ComponentActivity() {
         val item = currentItem() ?: return
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         lastDuration = dur
-        record(item, if (finished) dur else player.currentPosition, dur)
+        record(item, if (finished) dur else player.currentPosition, dur, localDownloadBeingPlayed())
     }
 
-    private fun record(item: PlayItem, position: Long, duration: Long) {
+    private fun record(item: PlayItem, position: Long, duration: Long, downloadId: String?) {
         if (item.kind != "movie" && item.kind != "episode") return
         val entry = WatchEntry(
             key = item.key, kind = item.kind, title = item.title, subtitle = item.subtitle,
@@ -1956,12 +1963,23 @@ class PlayerActivity : ComponentActivity() {
         app.store.record(req.profileId, entry)
         // The first time this title reaches its end in this session: it counts as watched everywhere.
         if (entry.finished && finishedKeys.add(item.key)) dev.relay.tv.data.MarkActions.onFinished(req.profileId, item)
+        if (entry.finished && downloadId != null && req.downloadAccountId == dev.relay.tv.data.DownloadCenter.accountId()) {
+            finishedDownloads += downloadId
+        }
         val pid = req.profileId
         val ctx = applicationContext
         app.appScope.launch(Dispatchers.IO) { WatchNext.update(ctx, pid, entry) }
     }
 
     private val finishedKeys = HashSet<String>()
+    private val finishedDownloads = HashSet<String>()
+    private var playingDownloadId: String? = null
+
+    private fun localDownloadBeingPlayed(): String? {
+        val item = currentItem() ?: return null
+        val uri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        return item.downloadId.takeIf { uri != null && uri == item.urls.firstOrNull() }
+    }
 
     private fun hostOf(url: String?): String = url?.let { android.net.Uri.parse(it).host } ?: "?"
 
@@ -2030,18 +2048,28 @@ class PlayerActivity : ComponentActivity() {
         finish()
     }
 
+    internal fun onProviderAccountChanged() {
+        if (::req.isInitialized && req.downloadAccountId != null &&
+            req.downloadAccountId != dev.relay.tv.data.DownloadCenter.accountId()) {
+            if (::player.isInitialized) player.stop()
+            finish()
+        }
+    }
+
     override fun onDestroy() {
         if (current?.get() === this) current = null
         // Progress and kids viewing time are sent to the other screens now, not every few seconds.
         app.sync.afterPlayback()
-        // Watched downloads go now, if that is turned on, and not while the file could still be playing.
-        if (finishedKeys.isNotEmpty()) dev.relay.tv.data.DownloadCenter.sweepWatched(req.profileId, app.store.settings.downloadDeleteWatched)
         handler.removeCallbacksAndMessages(null)
         stopTimeshift()
         if (::frameRate.isInitialized) frameRate.restore()
         if (::player.isInitialized) {
             player.removeListener(listener)
             player.release()
+        }
+        if (::req.isInitialized && app.store.settings.downloadDeleteWatched && req.downloadAccountId != null &&
+            req.downloadAccountId == dev.relay.tv.data.DownloadCenter.accountId()) {
+            finishedDownloads.forEach(dev.relay.tv.data.DownloadCenter::removeId)
         }
         // Let the play list go, unless a newer request (Play on TV, a reminder) is already waiting.
         if (isFinishing && openedWith != null && app.pendingPlay === openedWith) app.pendingPlay = null

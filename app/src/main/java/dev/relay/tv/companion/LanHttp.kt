@@ -130,6 +130,8 @@ object LanHttp {
     fun respond(sock: Socket, code: Int, type: String, bytes: ByteArray, extra: String = "") {
         val status = when (code) {
             200 -> "OK"
+            202 -> "Accepted"
+            400 -> "Bad Request"
             403 -> "Forbidden"
             404 -> "Not Found"
             409 -> "Conflict"

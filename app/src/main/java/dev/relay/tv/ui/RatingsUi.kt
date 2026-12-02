@@ -40,7 +40,7 @@ val RtGreen = Color(0xFF5BB85D)
 private val Popcorn = Color(0xFFF5C451)
 
 /**
- * A picture bundled in the app's assets folder (logos and badges ship as SVG files there so one
+ * A picture bundled in the app's assets folder (rating logos ship as SVG files there so one
  * folder can be swapped without touching code). Draws nothing until it has loaded.
  */
 @Composable

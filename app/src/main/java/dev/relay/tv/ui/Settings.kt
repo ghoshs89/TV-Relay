@@ -115,9 +115,7 @@ fun SettingsTab() {
     var backupNote by remember { mutableStateOf<String?>(null) }
     var companion by remember { mutableStateOf(false) }
     // The key rows first ask how the key will arrive; "Send from my phone" opens the phone page.
-    var keyChoice by remember { mutableStateOf<Edit?>(null) }
     var torboxOpen by remember { mutableStateOf(false) }
-    var keysFromPhone by remember { mutableStateOf<Edit?>(null) }
     var lipSync by remember { mutableStateOf(false) }
     var offsetDialog by remember { mutableStateOf(false) }
     var managingGroup by remember { mutableStateOf<ChannelGroup?>(null) }
@@ -374,7 +372,7 @@ fun SettingsTab() {
                     }
                     item {
                         Setting("TMDB API key (optional)", tmdbStatus ?: if (s.tmdbKey.isBlank()) "Not set" else "Set", kidsLocked) {
-                            keyChoice = Edit.TMDB
+                            gate.run("Parent PIN to change the TMDB key") { edit = Edit.TMDB }
                         }
                     }
                     item {
@@ -382,7 +380,7 @@ fun SettingsTab() {
                             "Ratings and MDBList sync (MDBList key)",
                             ratingsStatus ?: if (s.ratingsKey.isBlank()) "Not set" else "Set · ${app.ratings.cache.usedToday} lookups today",
                             kidsLocked,
-                        ) { keyChoice = Edit.RATINGS }
+                        ) { gate.run("Parent PIN to change the MDBList key") { edit = Edit.RATINGS } }
                     }
                     item {
                         Setting(
@@ -680,7 +678,7 @@ fun SettingsTab() {
                                         val next = cur.netOf(st.host).next()
                                         val nets = cur.hosts.associateWith { cur.netOf(it) } + (st.host to next)
                                         val updated = cur.copy(hostNets = dev.relay.tv.data.Account.netsFor(cur.hosts, nets))
-                                        store.account = updated
+                                        store.editAccount(updated)
                                         app.api.account = updated
                                         AppLog.i("Api", "Server ${st.host} now marked for ${next.label}")
                                     }
@@ -728,6 +726,11 @@ fun SettingsTab() {
                             }
                         }
                     } else {
+                        item {
+                            Setting("Replace GitHub token", "Enter a new token on this device", kidsLocked) {
+                                gate.run("Parent PIN to replace the sync token") { syncSetup = true }
+                            }
+                        }
                         val st = app.sync.status
                         item {
                             Info(
@@ -836,7 +839,7 @@ fun SettingsTab() {
                 }
                 SettingsPage.BACKUP -> {
                     item {
-                        Setting("Phone companion", "Sign in, back up or restore from your phone", kidsLocked) {
+                        Setting("Phone companion", "Manage the library, logs and backups from your phone", kidsLocked) {
                             gate.run("Parent PIN for the phone companion") { companion = true }
                         }
                     }
@@ -1039,23 +1042,8 @@ fun SettingsTab() {
         }
     }
 
-    if (companion) {
-        CompanionDialog(
-            onDismiss = { companion = false },
-            onSignedIn = { app.appScope.launch { app.catalog.load() } },
-        )
-    }
-    if (syncSetup) {
-        CompanionDialog(
-            onDismiss = { syncSetup = false },
-            onSignedIn = { app.appScope.launch { app.catalog.load() } },
-            title = "Turn on sync from your phone",
-            subtitle = "Your phone must be on the same Wi-Fi. Open the page, find \"Sync between screens\", paste your private GitHub " +
-                "repository and its token, and press Turn on sync. This window closes when sync is on.",
-            onSync = { ok, _ -> if (ok) syncSetup = false },
-            scope = dev.relay.tv.companion.CompanionScope.SYNC,
-        )
-    }
+    if (companion) CompanionDialog(onDismiss = { companion = false })
+    if (syncSetup) SyncCredentialsDialog(onDismiss = { syncSetup = false })
     if (joinSync) {
         JoinSyncDialog(onDismiss = { joinSync = false }, onJoined = { joinSync = false; app.appScope.launch { app.catalog.load() } })
     }
@@ -1120,25 +1108,6 @@ fun SettingsTab() {
         )
     }
     if (torboxOpen) TorBoxDialog(onDismiss = { torboxOpen = false })
-    keyChoice?.let { which ->
-        KeySourceDialog(
-            title = if (which == Edit.TMDB) "TMDB API key" else "MDBList API key",
-            onPhone = { keyChoice = null; gate.run("Parent PIN to send keys from a phone") { keysFromPhone = which } },
-            onType = { keyChoice = null; edit = which },
-            onDismiss = { keyChoice = null },
-        )
-    }
-    keysFromPhone?.let {
-        CompanionDialog(
-            onDismiss = { keysFromPhone = null },
-            onSignedIn = { app.appScope.launch { app.catalog.load() } },
-            title = "Send API keys from your phone",
-            subtitle = "Your phone must be on the same Wi-Fi. Open the page, paste the key under \"Keys for scores and artwork\" " +
-                "and press Save keys. The key is checked before it is saved, and this window closes when it arrives.",
-            onKeys = { keysFromPhone = null },
-            scope = dev.relay.tv.companion.CompanionScope.KEYS,
-        )
-    }
     if (lipSync) {
         StepperDialog(
             title = "Lip-sync adjustment",
@@ -1363,25 +1332,6 @@ private fun Setting(label: String, value: String, locked: Boolean, danger: Boole
         label, onClick, Modifier.width(900.dp), key = "set:$label",
         trailing = value.ifBlank { null }, textColor = if (danger) Palette.danger else Palette.text,
     )
-}
-
-/** Asks how a key will arrive: typed on the TV, or pasted on a phone (much easier). */
-@Composable
-private fun KeySourceDialog(title: String, onPhone: () -> Unit, onType: () -> Unit, onDismiss: () -> Unit) {
-    val first = remember { FocusRequester() }
-    InitialFocus(first)
-    TvDialog(onDismiss, width = 520.dp) {
-        Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Text(
-            "Typing a key with the remote is slow. Scan a code with your phone and paste it there instead.",
-            fontSize = Type.small, color = Palette.dim,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Send from my phone", onPhone, primary = true, focusRequester = first)
-            PillButton("Type it here", onType)
-        }
-        PillButton("Cancel", onDismiss)
-    }
 }
 
 @Composable

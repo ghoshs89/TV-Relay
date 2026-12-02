@@ -18,10 +18,9 @@ import dev.relay.tv.data.DownloadCenter
 import dev.relay.tv.data.DownloadGate
 import dev.relay.tv.data.DownloadNames
 import dev.relay.tv.data.DownloadPlaces
-import dev.relay.tv.data.DownloadSinks
+import dev.relay.tv.data.DownloadSink
 import dev.relay.tv.data.DownloadRetry
 import dev.relay.tv.data.Downloader
-import java.io.File
 
 /**
  * Carries the download queue out one title at a time (providers limit how many connections an account may
@@ -35,6 +34,7 @@ class DownloadService : Service() {
     private var worker: Thread? = null
     private var lastStartId = 0
     @Volatile private var timedOut = false
+    @Volatile private var currentTransfer: DownloadCenter.Transfer? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,26 +56,32 @@ class DownloadService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         AppLog.w("Downloads", "Android's time limit for background downloads was reached; stopping until Relay is opened again")
         timedOut = true
-        worker?.interrupt()
+        currentTransfer?.cancel(Downloader.Stop.PAUSE)
+        synchronized(lock) { worker?.interrupt() }
         stopSelf()
     }
 
     override fun onDestroy() {
         timedOut = true
-        worker?.interrupt()
+        currentTransfer?.cancel(Downloader.Stop.PAUSE)
+        synchronized(lock) { worker?.interrupt() }
         super.onDestroy()
     }
 
     private fun run() {
         val app = RelayApp.instance
         val me = Thread.currentThread()
+        var stopId: Int? = null
         try {
             while (!timedOut) {
                 val d = DownloadCenter.next()
                 if (d == null) {
                     val done = synchronized(lock) {
                         if (DownloadCenter.next() == null) {
-                            if (worker === me) worker = null
+                            if (worker === me) {
+                                worker = null
+                                stopId = lastStartId
+                            }
                             true
                         } else {
                             false
@@ -83,154 +89,185 @@ class DownloadService : Service() {
                     }
                     if (done) break else continue
                 }
-                process(app, d)
+                val transfer = DownloadCenter.claim(d)
+                if (transfer == null) {
+                    Thread.sleep(100)
+                    continue
+                }
+                currentTransfer = transfer
+                try {
+                    process(app, transfer)
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w("Downloads", "Could not finish a download: ${e.javaClass.simpleName}")
+                    changeRunning(d.localId) { it.copy(state = Download.FAILED, error = "Could not save the download") }
+                } finally {
+                    changeRunning(d.localId) { it.copy(state = Download.QUEUED) }
+                    DownloadCenter.release(transfer)
+                    currentTransfer = null
+                }
             }
         } catch (e: InterruptedException) {
             AppLog.d("Downloads", "The download worker was stopped")
         } catch (e: Exception) {
             AppLog.w("Downloads", "The download service stopped on an error", e)
         } finally {
-            synchronized(lock) { if (worker === me) worker = null }
-            // Only if no newer start command arrived: otherwise a worker started since keeps the service (and its notification).
-            val id = synchronized(lock) { lastStartId }
-            if (stopSelfResult(id)) stopForeground(STOP_FOREGROUND_REMOVE)
+            synchronized(lock) {
+                if (worker === me) {
+                    worker = null
+                    stopId = lastStartId
+                }
+            }
+            stopId?.let(::stopSelfResult)
         }
     }
 
-    private fun process(app: RelayApp, first: Download) {
+    private fun changeRunning(id: String, durable: Boolean = false, change: (Download) -> Download) =
+        DownloadCenter.update(id, durable = durable) { if (it.state == Download.RUNNING) change(it) else it }
+
+    private fun process(app: RelayApp, transfer: DownloadCenter.Transfer) {
+        val first = transfer.download
+        val id = first.localId
         val ctx = applicationContext
-        // Where it goes: the place it already has, else the chosen one. On a TV that is a drive or a network folder only.
-        val place = first.dir.ifEmpty { DownloadCenter.target(ctx, app.store.settings.downloadDir) }
-        if (place == null) {
-            DownloadCenter.update(first.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NO_DRIVE) }
+        fun allowed() = transfer.stop == null && !timedOut && DownloadCenter.accountId() == first.accountId
+        if (!allowed()) return
+        val place = first.dir.ifEmpty { DownloadCenter.target(ctx, app.store.settings.downloadDir).orEmpty() }
+        if (place.isEmpty()) {
+            DownloadCenter.update(id) {
+                if (it.state == Download.QUEUED) it.copy(state = Download.PAUSED, error = DownloadPlaces.NO_DRIVE) else it
+            }
             return
         }
-        var d = DownloadCenter.update(first.key) {
-            val name = it.file.ifEmpty { DownloadNames.unique(DownloadNames.forDownload(it), it.streamId, DownloadCenter.namesTaken(place, it.key)) }
-            it.copy(state = Download.RUNNING, dir = place, file = name, error = null)
+        var d = DownloadCenter.update(id) {
+            if (it.state != Download.QUEUED || transfer.stop != null) it
+            else it.copy(state = Download.RUNNING, dir = place, file = it.file.ifEmpty { DownloadNames.forDownload(it) }, error = null)
         } ?: return
-        val sink = DownloadSinks.of(ctx, place, d.file)
+        fun still() = allowed() && DownloadCenter.running(id)
+        if (!still()) return
+        val sink = DownloadSink(ctx, place)
+        fun disconnected() {
+            changeRunning(id) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
+        }
         if (!sink.present()) {
-            // The drive is out; it carries on by itself once it is back (see DownloadCenter.resumeWaiting).
-            DownloadCenter.update(d.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
+            disconnected()
             return
         }
-        sink.completeSize()?.let { size ->
-            DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = size, total = size) }
+        val partial = d.partialUri ?: sink.create("relay-$id.part", partial = true).also { handle ->
+            try {
+                val saved = changeRunning(id, durable = true) { it.copy(partialUri = handle) }
+                if (saved?.partialUri != handle) {
+                    sink.delete(handle)
+                    return
+                }
+                d = saved
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw java.io.IOException("Could not record the partial download", e)
+            }
+        }
+        fun complete(bytes: Long) {
+            if (!still()) return
+            val pending = changeRunning(id, durable = true) { it.copy(finalizingBytes = bytes) } ?: return
+            if (pending.state != Download.RUNNING) return
+            if (sink.length(partial) != bytes) {
+                changeRunning(id) { it.copy(state = Download.FAILED, error = "The partial download changed") }
+                return
+            }
+            val target = pending.uri ?: sink.create(pending.file, partial = false).also { handle ->
+                val saved = changeRunning(id, durable = true) { it.copy(uri = handle) }
+                if (saved?.uri != handle) {
+                    sink.delete(handle)
+                    return
+                }
+            }
+            if (!still()) return
+            try {
+                if (sink.copy(partial, target, ::still) != bytes || sink.length(target) != bytes) {
+                    throw java.io.IOException("Downloaded file size changed during copy")
+                }
+            } catch (e: java.io.IOException) {
+                if (!still()) return
+                if (!sink.present()) disconnected()
+                else changeRunning(id) { it.copy(state = Download.FAILED, error = "Could not save the file") }
+                return
+            }
+            if (!still()) return
+            val done = changeRunning(id, durable = true) {
+                it.copy(state = Download.DONE, bytes = bytes, total = bytes, error = null, finalizingBytes = 0)
+            }
+            if (done?.done == true) {
+                runCatching { sink.delete(partial) }
+                DownloadCenter.update(id) { it.copy(partialUri = null) }
+                AppLog.i("Downloads", "Finished ${d.key} (${bytes / 1_000_000} MB)")
+            }
+        }
+        if (d.finalizingBytes > 0) {
+            complete(d.finalizingBytes)
             return
         }
-        val urls = app.api.streamUrls(if (d.kind == "movie") "movie" else "episode", d.streamId, d.ext)
+        if (app.api.account != app.store.account || !still()) return
+        val urls = app.api.streamUrls(d.kind, d.streamId, d.ext)
         if (urls.isEmpty()) {
-            DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Not signed in to a provider") }
+            changeRunning(id) { it.copy(state = Download.FAILED, error = "No provider address available") }
             return
         }
         val downloader = Downloader(app.http)
-        // The same agent the player and the provider API use: some providers turn others away.
         val headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
-        var attempt = 0
-        var urlIndex = 0
-        var refused = 0
-        while (true) {
-            // Wait here while someone is watching or the connection is metered; nothing is lost, the part file stays.
-            while (gateClosed(app) && still(d.key)) {
-                updateNotification(d, "Waiting")
-                Thread.sleep(2_000)
-            }
-            if (!still(d.key) || timedOut) {
-                if (timedOut) DownloadCenter.update(d.key) { if (it.state == Download.RUNNING) it.copy(state = Download.QUEUED) else it }
-                return
-            }
-            val url = urls[urlIndex.coerceAtMost(urls.lastIndex)]
-            val outcome = downloader.fetch(
-                url, headers, sink.part,
-                free = { sink.freeBytes().let { f -> if (f < 0) Long.MAX_VALUE else f } },
-                stopNow = {
-                    when {
-                        !still(d.key) -> if (DownloadCenter.get(d.key) == null) Downloader.Stop.CANCEL else Downloader.Stop.PAUSE
-                        gateClosed(app) || timedOut -> Downloader.Stop.PAUSE
-                        else -> null
-                    }
-                },
-                progress = { have, total ->
-                    d = DownloadCenter.update(d.key, force = false) { it.copy(bytes = have, total = if (total > 0) total else it.total) } ?: d
-                    updateNotification(d, null)
-                },
-            )
-            when (outcome) {
-                is Downloader.Outcome.Done -> {
-                    val size = sink.complete()
-                    if (size == null) {
-                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Could not save the file") }
-                        return
-                    }
-                    val where = sink.uri()
-                    DownloadCenter.update(d.key) { it.copy(state = Download.DONE, bytes = size, total = size, error = null, uri = where) }
-                    AppLog.i("Downloads", "Finished ${d.key} (${size / 1_000_000} MB)")
-                    return
+        for (url in urls) {
+            val urlId = Downloader.urlIdentity(url)
+            var attempt = 0
+            while (attempt < DownloadRetry.MAX_TRIES) {
+                while (gateClosed(app) && still()) {
+                    updateNotification(d, "Waiting")
+                    Thread.sleep(2_000)
                 }
-                is Downloader.Outcome.Stopped -> {
-                    if (outcome.why == Downloader.Stop.CANCEL) {
-                        sink.part.delete()
+                if (!still()) return
+                val outcome = downloader.fetch(
+                    url, headers, sink.part(partial), free = sink::freeBytes,
+                    stopNow = {
+                        transfer.stop ?: if (!still() || gateClosed(app)) Downloader.Stop.PAUSE else null
+                    },
+                    representation = d.representation, validator = d.validator, expectedTotal = d.total,
+                    onCall = transfer::attach,
+                    onResponse = { validator, total ->
+                        d = changeRunning(id, durable = true) {
+                            it.copy(representation = urlId, validator = validator, total = total)
+                        } ?: d
+                    },
+                    progress = { have, total ->
+                        d = DownloadCenter.update(id, force = false) { it.copy(bytes = have, total = total) } ?: d
+                        updateNotification(d, null)
+                    },
+                )
+                if (!still()) return
+                when (outcome) {
+                    is Downloader.Outcome.Done -> {
+                        complete(outcome.bytes)
                         return
                     }
-                    // Paused by the viewer: leave it. Held by the gate or the time limit: loop, which waits.
-                    if (DownloadCenter.get(d.key)?.state == Download.PAUSED) return
-                    if (timedOut) {
-                        DownloadCenter.update(d.key) { it.copy(state = Download.QUEUED) }
+                    is Downloader.Outcome.Stopped -> continue
+                    is Downloader.Outcome.Empty, is Downloader.Outcome.Refused -> break
+                    is Downloader.Outcome.NoSpace -> {
+                        changeRunning(id) {
+                            it.copy(state = Download.FAILED, error = "Not enough space: needs ${outcome.needed / 1_000_000} MB")
+                        }
                         return
                     }
-                }
-                Downloader.Outcome.Empty -> {
-                    if (urlIndex < urls.lastIndex) {
-                        urlIndex++
-                        attempt = 0
-                    } else {
-                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The provider sent an empty file") }
-                        return
-                    }
-                }
-                is Downloader.Outcome.NoSpace -> {
-                    val need = outcome.needed / 1_000_000
-                    val have = outcome.free / 1_000_000
-                    DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "Not enough space: needs $need MB, has $have MB") }
-                    return
-                }
-                is Downloader.Outcome.Refused -> {
-                    refused = outcome.code
-                    if (urlIndex < urls.lastIndex) {
-                        urlIndex++
-                        attempt = 0
-                    } else {
-                        DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The provider refused it (HTTP $refused)") }
-                        return
-                    }
-                }
-                is Downloader.Outcome.Interrupted -> {
-                    // A drive pulled out mid-way looks like a broken write: say so, and wait for it.
-                    if (!sink.present()) {
-                        DownloadCenter.update(d.key) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
-                        return
-                    }
-                    attempt++
-                    if (attempt >= DownloadRetry.MAX_TRIES) {
-                        if (urlIndex < urls.lastIndex) {
-                            urlIndex++
-                            attempt = 0
-                        } else {
-                            DownloadCenter.update(d.key) { it.copy(state = Download.FAILED, error = "The connection kept breaking (${outcome.reason})") }
+                    is Downloader.Outcome.Interrupted -> {
+                        if (!sink.present()) {
+                            disconnected()
                             return
                         }
-                    } else {
-                        AppLog.d("Downloads", "${d.key}: ${outcome.reason}; trying again in ${DownloadRetry.delayMs(attempt - 1) / 1000} s")
-                        Thread.sleep(DownloadRetry.delayMs(attempt - 1))
+                        if (++attempt < DownloadRetry.MAX_TRIES) {
+                            updateNotification(d, "Retrying download")
+                            Thread.sleep(DownloadRetry.delayMs(attempt - 1))
+                        }
                     }
                 }
             }
         }
+        changeRunning(id) { it.copy(state = Download.FAILED, error = "The provider could not finish the download") }
     }
-
-    /** True while the download should go on: it is still in the list and the viewer has not paused it. */
-    private fun still(key: String): Boolean = DownloadCenter.get(key)?.state == Download.RUNNING
 
     private fun gateClosed(app: RelayApp) = DownloadGate.closed(app.store.settings, DownloadCenter.metered(applicationContext))
 

@@ -81,7 +81,7 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
   <tr><td><b>Quality badges</b></td><td>Choose a source rows, a copy's details and Stats for nerds show badges for resolution, HDR, Dolby Vision, Atmos, DTS, channels, Remux and IMAX instead of a line of text *(pre-release)*</td></tr>
   <tr><td><b>Watched and thumbs</b></td><td><b>Mark watched</b> on a film, a series, a season or one episode, and <b>Rate</b> with Netflix's three answers (Not for me, I like this, Love this). They sync between your screens, nudge Recommended for you, and can be sent to your MDBList account *(pre-release)*</td></tr>
   <tr><td><b>Downloads</b></td><td>Save a film, an episode or a whole season on the device for watching later, with or without a connection. Choose once in Settings where they go: a TV saves only to a USB drive, an SD card or a network folder, a phone may also use its own storage *(pre-release)*</td></tr>
-  <tr><td><b>Extras</b></td><td>TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), API keys sent from your phone, programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
+  <tr><td><b>Extras</b></td><td>TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
 </table>
 
 ## Install
@@ -124,7 +124,7 @@ Open the APK from the Releases page and allow your browser to install apps when 
 
 ## First run
 
-1. Enter a name for the playlist, the server address, any backup servers (comma separated), your username and password. A phone can fill this in for you: scan the QR code on the sign-in screen.
+1. Enter a name for the playlist, the server address, any backup servers (comma separated), your username and password. Enter these details in Relay on the device you are setting up.
 2. Relay checks the login and downloads your channels, movies, and series. First-load time depends on the provider and the size of the library. Later starts can use the saved catalog.
 3. Pick or create a profile.
 4. Set up your library (once, skippable): put your languages in order and untick Live TV countries you never watch. Both can be changed later in Settings → Library & guide.
@@ -279,19 +279,9 @@ A restore validates the whole file before replacing your data. A damaged backup,
 
 **Restoring while sync is on:** Relay asks first, because the restored items count as changes made on this screen and spread to your other screens. To restore on this screen only, stop syncing on it first, restore, and join again afterwards. Before the first sync and before a merged file from your other screens is applied, Relay saves a safety copy of this screen's data (the last three are kept), so a sync that does something unexpected can be undone by restoring that copy.
 
-Treat backup files as personal: they include your viewing history, and an external guide address can contain your provider login if the provider builds it that way.
+Treat backups as personal because they include viewing history. Phone companion backups omit the external guide address because it can contain a provider login.
 
-The phone companion (Settings → Backup & phone) is a page a phone on the same Wi-Fi opens by scanning a QR code. It can sign the TV in, **send API keys** (they are checked before they are saved, and a saved key is never shown on the page), turn on **sync** or replace its token, download a backup and restore one, and **edit your library** with the phone's keyboard: hide, show or pin categories and whole countries, reorder or remove favourite channels, and rename channels. It exists only while that screen is open, and its address includes a random code.
-
-Other screens open the same page for one job only, and it refuses anything else:
-
-| Opened from | The page offers |
-|---|---|
-| Settings → Backup & phone → **Phone companion** (parent PIN when one is set) | Everything above |
-| The sign-in screen | Sign-in (plus the pairing link for *I already use Relay on another screen*) |
-| **Send from my phone** on a key row (parent PIN when one is set) | API keys only |
-| **Turn on sync** (parent PIN when one is set) | Sync set-up only |
-| **Join sync from another screen** (parent PIN in Settings when one is set) | Pairing on the home network and the pairing link only |
+Open **Settings → Backup & phone → Phone companion** to manage the library, remove add-ons, download logs, or transfer a backup from a phone on the same Wi-Fi. A restore needs confirmation on the TV. The page closes with the TV dialog. Enter provider credentials, API keys, add-on installation URLs and sync tokens directly in Relay.
 
 Both the phone companion page and the Play on TV receiver answer only requests addressed to the TV's own address and port, and reject cross-site browser posts, so a web page open on another device can't reach them.
 
@@ -337,7 +327,7 @@ If Relay shows **Sync paused** because it was set up with the app repository, yo
 
 </details>
 
-**Turn it on (first screen):** Settings → Account & sync → **Turn on sync** (parent PIN if you have one). Scan the QR code with your phone, open the page, find *Sync between screens*, type the repository as `your-name/relay-sync`, paste the token and press **Turn on sync**. Relay checks that the repository is private and that the token can write to it, makes the household key, and does the first sync. The window closes when it is on, and Settings shows the status and the list of screens.
+**Turn it on (first screen):** Settings → Account & sync → **Turn on sync** (parent PIN if you have one). Enter the repository as `your-name/relay-sync` and the token in the Relay dialog, then choose **Save**. Relay checks that the repository is private and that the token can write to it, makes the household key, and does the first sync. The window closes when it is on, and Settings shows the status and the list of screens.
 
 **Add another screen:**
 
@@ -347,7 +337,7 @@ If Relay shows **Sync paused** because it was set up with the app repository, yo
 
 The new screen keeps a safety copy of what it had before it joins, then brings its favourites and history together with the others'.
 
-If your Wi-Fi stops the screens from finding each other (some routers block this between devices), and the screen that already syncs is a **phone**: on the phone choose **Add a screen** → **Copy pairing link**, scan the new TV's QR code with the same phone, paste the link into the *Join sync* box on that page and press **Join** on the TV. Anyone who has the link can join your sync, so don't share it. A TV can't pass the pairing link to a phone yet, so this fallback needs the first screen to be a phone.
+If the screens cannot discover each other, copy the pairing link on the screen that already syncs. If you can get the link into the receiving device's clipboard, choose **Paste pairing link on this device** there, then confirm **Join**. Keep the link private because it grants access to your household sync.
 
 <details>
 <summary><b>What is shared and what stays on each screen</b></summary>
@@ -391,8 +381,8 @@ Two households never mix: the file is tied to the provider account, and a screen
 <summary><b>Removing a screen, a lost screen, a new token, stopping</b></summary>
 
 - **Remove a screen** (Settings → Account & sync) only takes it off the list. A screen that still has the key puts itself back the next time it syncs.
-- **A lost or sold screen:** on a screen you still have, choose **New household key**. The file is sealed again, and a screen with the old key can no longer open it. Because the old token can still change the file even though it can't read it, also make a new GitHub token (as above) and delete the old one in GitHub. Paste the new token on this screen: Settings → Backup & phone → Phone companion, scan the code, and use *Replace the token* under *Sync between screens*. Then, on each of your other screens, choose **Join again from another screen** (it appears once the status says the key or token no longer works) and add it from this one; the new token travels with the pairing.
-- **The token expired or was removed:** the status says *The sync token was refused*. Make a new token as above and paste it under *Replace the token* on the phone page (Settings → Backup & phone → Phone companion). The token is kept on each screen, not in the shared file, so every screen needs it; the quick way is **Join again from another screen** on the others.
+- **A lost or sold screen:** on a screen you still have, choose **New household key**. The file is sealed again, and a screen with the old key can no longer open it. Because the old token can still change the file even though it can't read it, also make a new GitHub token (as above) and delete the old one in GitHub. Paste the new token on this screen: Settings → Account & sync → **Replace GitHub token**. Then, on each of your other screens, choose **Join again from another screen** (it appears once the status says the key or token no longer works) and add it from this one; the new token travels with the pairing.
+- **The token expired or was removed:** the status says *The sync token was refused*. Make a new token as above and enter it in Settings → Account & sync → **Replace GitHub token**. The token is kept on each screen, not in the shared file, so every screen needs it; the quick way is **Join again from another screen** on the others.
 - **Stop syncing on this screen** keeps everything on it, forgets the repository, token and key, and takes it off the list. The others keep going. Signing out on a screen that syncs stops sync there too, because the login would otherwise come back from the other screens.
 - The token and key are kept in Relay's private storage on each screen, and are removed from every log line. They aren't in backups.
 
@@ -439,9 +429,9 @@ Each title is matched to your library by its TMDB number, or by title and year, 
 
 With a [TorBox](https://torbox.app) account, films and series that are **already in your IPTV library** can also play from better copies: 4K, HDR or Dolby Vision, better sound. Without one, nothing changes: Relay plays your IPTV copies as always.
 
-- **Set up** under Settings → Library & guide → **TorBox and add-ons (optional)** (parent PIN): **Sign in to TorBox** shows a code and a QR code to approve on your phone; nothing to type. Or use **From my phone** to paste your TorBox key or add-on addresses on the phone page. One TorBox account per household, shared by sync.
-- **Adding add-ons:** **Add add-on** on the TV (type or paste from the clipboard), or the phone page. New add-ons are added to your list (tick **Replace** on the phone page to start over), and each one has its own **Remove**. Pasting an add-on's setup page instead of its install link, or a metadata-only add-on, is refused with a note on what to copy instead.
-- **AIOStreams and Duck-Tools:** the TV dialog and the phone page have buttons that open their setup pages. Set one up with your TorBox key there, then paste its **Install / Manifest** link (ending in `manifest.json`). These are third-party services, not part of Relay or TorBox.
+- **Set up** under Settings → Library & guide → **TorBox and add-ons (optional)** (parent PIN): **Sign in to TorBox** shows a code and a QR code to approve on your phone; nothing to type. One TorBox account per household, shared by sync.
+- **Adding add-ons:** **Add add-on** in Relay accepts typing or pasting from the device clipboard. Each add-on has its own **Remove** action. Pasting an add-on's setup page instead of its install link, or a metadata-only add-on, is refused with a note on what to copy instead.
+- **AIOStreams and Duck-Tools:** the Relay dialog has buttons that open their setup pages. Set one up with your TorBox key there, then paste its **Install / Manifest** link (ending in `manifest.json`). These are third-party services, not part of Relay or TorBox.
 - **Copy TorBox key** (on the TV only) is there so you can paste your key into such a setup page. It goes to the clipboard, which other apps can read, and is cleared after 60 seconds; the log notes the copy, without the key. The phone page never sends the key out.
 - **Import from Stremio** copies the stream add-ons from your Stremio account (handy after Duck-Tools QuickStart). Sign in with your Stremio email and password, or paste an authKey (for Google or Apple Stremio logins), on the TV. Relay signs in to Stremio once, reads the add-on list, and signs out again; your Stremio details are never saved, synced or logged. It isn't on the phone page, which runs over plain HTTP on your Wi-Fi.
 - **Where copies come from:**
@@ -474,7 +464,7 @@ With a [TorBox](https://torbox.app) account, films and series that are **already
 <details>
 <summary><b>Ratings, and watched marks and thumbs for MDBList</b></summary>
 
-Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList key (mdblist.com: sign in, then Preferences → API). Choose **Send from my phone**, scan the code and paste the key on the page; a key is checked before it is saved and you see the result on both screens. Or choose **Type it here**.
+Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList key (mdblist.com: sign in, then Preferences → API). Enter the key in the MDBList API key dialog on the device. Relay reports whether the key works.
 
 **The ratings row.** Film and series pages show every score MDBList has for the title, each with its logo and the score as that site writes it: IMDb 7.4, TMDB 75%, Trakt 75%, Letterboxd 3.7, Rotten Tomatoes critics (a tomato, or a splat below 60%) and audience (popcorn), Metacritic 79, and Metacritic users, Roger Ebert and MyAnimeList where MDBList has them as small lettered chips. Only sources that have a score appear. The Home picture shows IMDb and Rotten Tomatoes. Without an MDBList key the row shows TMDB's score (from your TMDB key) so pages are not empty. Relay's own "x.x/10" is gone. Certified Fresh and Verified Hot are not in MDBList's data, so they are not shown.
 
@@ -484,7 +474,7 @@ Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList ke
 - **Scores on posters** (on by default) shows the Rotten Tomatoes critics score on posters of titles you've already opened. It never makes extra lookups.
 - Titles are matched by their TMDB ID. Without one, Relay searches by title and year and shows a score only when there's exactly one match.
 
-**Watched and thumbs.** They are kept per profile and shared between your screens like favourites. With an MDBList key, **Send watched and thumbs to MDBList** (Settings, below the key) picks one grown-up profile whose marks go to your MDBList account, so a household's viewing doesn't mix in one account; **Off** stops it, and a kids profile never sends anything. What is sent is only the TMDB number, the time and, for a thumb, the number 3 (Not for me), 8 (I like this) or 10 (Love this). Changes are sent a few seconds later in one batch and tried again if the connection fails; a change made offline goes when Relay next starts. Taking a thumb back removes the rating from MDBList. Marks from MDBList are not read back into Relay.
+**Watched and thumbs.** They are kept per profile and shared between your screens like favourites. With an MDBList key, **Send watched and thumbs to MDBList** (Settings, below the key) picks one grown-up profile whose marks go to your MDBList account, so a household's viewing doesn't mix in one account; **Off** stops it, and a kids profile never sends anything. What is sent is only the TMDB number, the time and, for a thumb, the number 3 (Not for me), 8 (I like this) or 10 (Love this). Changes are sent a few seconds later in one batch and tried again if the connection fails; a change made offline goes when Relay next starts. Turning sharing off, changing the sharing profile, or replacing the key clears pending sends for the previous selection. Local marks and ratings are kept. Taking a thumb back removes the rating from MDBList. Marks from MDBList are not read back into Relay.
 
 </details>
 
@@ -494,14 +484,14 @@ Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList ke
 Settings → Library & guide → Downloads.
 
 - **A TV saves downloads only to external storage:** a USB drive or SD card Android gives Relay a folder on, or a **network folder** chosen with **Choose a folder for downloads** (Android's folder picker; a file-manager app that shows your NAS makes it appear there). Never the TV's own small storage. With nothing connected the **Download** button stays, and says to connect a drive, with a button to this setting; nothing is queued. A phone may also use its own storage. Select **Where downloads are saved** to switch drive; it shows the free space (not known for a network folder). The folder is chosen here once, not per download; a drive's folder is inside Relay's own, so no storage permission is needed.
-- **If the drive is unplugged,** its downloads show **Drive not connected** and carry on when it is back; a finished one can't be played until then. Playing such a title uses your IPTV copy. Downloads made before this change on a TV's own storage still play and can be deleted.
-- **Network folders:** free space can't be checked, and a pause resumes only if the share accepts appending (otherwise that download starts again).
-- **Pause downloads while watching** (on): a download holds still while a film or channel plays and carries on afterwards. **Download on Wi-Fi only**: waits while the connection is metered, for phones on mobile data. **Delete a download after I've watched it** (off; the file goes when you leave the player, or when you open Downloads).
+- **If the drive is unplugged,** its downloads show **Drive not connected** and carry on when it is back; a finished one can't be played until then. Playing such a title uses your IPTV copy. Entries from 1.0.221 or earlier appear under **Previous downloads** for adult profiles. **Forget entry** removes the entry and leaves its file in place. Download again to restore in-app offline playback.
+- **Network folders:** free space can't be checked, and a pause resumes when the share supports append and the provider verifies the same file. Relay restarts from the beginning when it cannot safely resume. Keep room for a temporary copy while a download moves into its final filename.
+- **Pause downloads while watching** (on): a download holds still while a film or channel plays and carries on afterwards. **Download on Wi-Fi only**: waits while the connection is metered, for phones on mobile data. **Delete a download after I've watched it** (off; the completed local copy goes after you leave the player).
 - Downloads run **one at a time**, because IPTV providers limit how many connections an account may use. They carry on in the background with a notification, pick up where they stopped after a dropped connection or a restart, and are refused up front when the drive hasn't room (they keep 100 MB free).
 - Files are named `Relay/Movies/Title (Year).mkv` and `Relay/Series/Show/Season 01/S01E02 Title.mkv` inside the chosen folder.
 - **Downloads** in the sidebar (More on a phone) lists them with progress; OK plays a finished one, and downloaded episodes of the same show play on in order. Playing a title from its page uses the downloaded file first, so it works offline.
 - What is saved is the library's own copy from your provider. Links to the provider carry your login, so they are built when a download starts and never written down or logged. Copies from TorBox and add-ons can't be downloaded yet.
-- Kids profiles can't start downloads and see only downloads of titles they may open. Downloads are per device and are not synced or backed up.
+- Kids profiles can't start downloads and see only downloads of titles they may open. Downloads belong to the IPTV account and device where they were made. Switch back to that account to use its queue and files. Downloads are not synced or backed up.
 - Android 15 limits how long this kind of background service may run in a day; when the limit is reached, downloads wait and carry on the next time Relay is opened.
 
 </details>
@@ -509,7 +499,7 @@ Settings → Library & guide → Downloads.
 <details>
 <summary><b>TMDB artwork and details</b></summary>
 
-Settings → Library & guide → TMDB API key, then **Send from my phone** (or **Type it here**). A free key from themoviedb.org (Settings → API) adds better backdrops, ratings, age certifications, genres, clickable cast filmographies (showing matching movies and series in your library) and trailers to movie and series pages, a full summary where the provider's is cut short, and background language/dubbed classification. Without it, Relay uses your provider's own information. Either the 32-character "API Key" or the longer "API Read Access Token" works, and spaces, quotes or a leading `api_key=` in what you paste are ignored.
+Settings → Library & guide → TMDB API key. Enter the key on the device. A free key from themoviedb.org (Settings → API) adds better backdrops, ratings, age certifications, genres, clickable cast filmographies (showing matching movies and series in your library) and trailers to movie and series pages, a full summary where the provider's is cut short, and background language/dubbed classification. Without it, Relay uses your provider's own information. Either the 32-character "API Key" or the longer "API Read Access Token" works, and spaces, quotes or a leading `api_key=` in what you paste are ignored.
 
 </details>
 
@@ -529,7 +519,7 @@ To get the logs off a **TV**, open the phone companion (Settings → Backup & ph
 
 **Updates stopped arriving:** Settings → About & diagnostics (or **Update** at the bottom of the sidebar on a TV, or in the bottom bar on a phone) shows why. **Update channel** lets each screen stay on **Stable only** (the default) or opt in to **Stable and beta pre-releases**. GitHub limits how often an unnamed visitor may ask (60 an hour per network), so several screens on one network checking at once can be told to wait; it clears by itself. If the repository is private, sign in to GitHub, download the latest APK, and install it over your existing copy. See [update access](#update-access).
 
-**Sync status** (Settings → Account & sync): *Sync paused* means this screen still points at the app repository. Follow the [household migration steps](#sync-between-screens). *In sync, N minutes ago* is normal. *Waiting for the network* means the last try couldn't reach GitHub; it retries by itself. *The sync token was refused* or *can't be found with this token*: the token expired, was removed, or doesn't cover the repository; make a new one (Contents: read and write) and paste it under *Replace the token* on the phone page. *This screen's sync key doesn't open the file*: the household key was changed; choose **Join again from another screen**. *This screen is signed in to a different provider account*: sync is for one account; sign in with the same one or stop syncing here. *Update Relay on this screen to keep syncing*: another screen has a newer Relay that writes a newer file format; install the update. A message about the repository being public or the token being unable to write appears when sync is turned on; fix the repository or token and try again.
+**Sync status** (Settings → Account & sync): *Sync paused* means this screen still points at the app repository. Follow the [household migration steps](#sync-between-screens). *In sync, N minutes ago* is normal. *Waiting for the network* means the last try couldn't reach GitHub; it retries by itself. *The sync token was refused* or *can't be found with this token*: the token expired, was removed, or doesn't cover the repository; make a new one (Contents: read and write) and enter it in Settings → Account & sync → **Replace GitHub token**. *This screen's sync key doesn't open the file*: the household key was changed; choose **Join again from another screen**. *This screen is signed in to a different provider account*: sync is for one account; sign in with the same one or stop syncing here. *Update Relay on this screen to keep syncing*: another screen has a newer Relay that writes a newer file format; install the update. A message about the repository being public or the token being unable to write appears when sync is turned on; fix the repository or token and try again.
 
 **Phones and TVs:** Relay decides once, when it starts, whether the device is a recent phone (six or more processor cores, plenty of memory, not a TV) or anything else. A recent phone reads more of the library at once, waits less before loading guide text and searching, and fades posters in; a TV keeps the gentler settings it has always had. Buttons are thumb-sized on touch screens only. The first lines of the logs say which was chosen (*Device tier: fast* or *standard*) and the numbers in force.
 
@@ -730,7 +720,7 @@ flowchart TB
 | `data/Store` | Everything personal: profiles, favourites, history, settings and the login. Sync, backups and the phone page all read and write it. |
 | `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps in the *pre-release*), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
 | `sync/` | Keeps screens the same through one encrypted file; also pairing a new screen, and Play on TV: on a TV with Relay open it listens on the home network for a phone of the same household. |
-| `companion/` | A scoped web server on the TV for the phone: sign-in, API keys, sync set-up, backup and restore, library editing and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
+| `companion/` | A scoped web server for backup transfer, library editing, add-on removal and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
 | `telemetry/` | Sends opt-in daily usage rollups and user-triggered, scrubbed crash and diagnostic log uploads to the optional Cloudflare Worker (`tools/telemetry-worker/`). |
 | `update/` | Compares the installed build number with the latest GitHub Release (or pre-release, when opted in), verifies the downloaded package and signing key, and installs the APK. |
 | `tv/` | Puts movies and episodes in progress on the Google TV home screen; choosing one opens Relay at `relay://resume`. |
@@ -819,6 +809,6 @@ Built by [Soumalya Ghosh](https://github.com/ghoshs89) with contributions from [
 
 Built with Jetpack Compose, Media3 ExoPlayer, the Jellyfin FFmpeg audio decoder for Dolby and DTS (GPL-3.0), OkHttp, Coil and kotlinx.serialization. The wordmark uses Space Grotesk (SIL Open Font License).
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings are provided through MDBList. The rating logos (IMDb, Rotten Tomatoes, Metacritic, Trakt, Letterboxd, TMDB) and the quality badges (from [player-badges](https://github.com/skoruppa/player-badges)) are trademarks or artwork of their owners; Relay is not affiliated with them. Where each file came from and its licence status is in [docs/THIRD-PARTY-ASSETS.md](docs/THIRD-PARTY-ASSETS.md).
+This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings are provided through MDBList. The rating logos (IMDb, Rotten Tomatoes, Metacritic, Trakt, Letterboxd, TMDB) are trademarks or artwork of their owners; Relay is not affiliated with them. Where each file came from and its licence status is in [docs/THIRD-PARTY-ASSETS.md](docs/THIRD-PARTY-ASSETS.md).
 
 Relay is for personal use and comes with no licence to redistribute.

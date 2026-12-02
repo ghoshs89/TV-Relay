@@ -69,9 +69,9 @@ fun DownloadsTab() {
     val access = remember(restrict, app.catalog.libraryVersion, app.catalog.kidsGate()) { app.catalog.restrictions(restrict) }
     var acting by remember { mutableStateOf<Download?>(null) }
     LaunchedEffect(Unit) {
-        DownloadCenter.sweepWatched(pid, store.settings.downloadDeleteWatched)
         // A drive that was out and is back: its downloads carry on.
         withContext(Dispatchers.IO) { DownloadCenter.resumeWaiting(ctx) }
+        if (DownloadCenter.next() != null) dev.relay.tv.DownloadService.start(ctx)
     }
 
     // Kids see only downloads of titles they may open.
@@ -79,6 +79,8 @@ fun DownloadsTab() {
         if (d.kind == "episode") d.seriesId?.let { access.allowsTitle(true, it) } ?: false
         else d.key.removePrefix("movie:").toIntOrNull()?.let { access.allowsTitle(false, it) } ?: false
     }.sortedWith(compareBy<Download>({ it.kind }, { it.title.lowercase() }, { it.season ?: 0 }, { it.episode ?: 0 }))
+
+    val previous = if (app.session.profile?.kids == false) DownloadCenter.previous() else emptyList()
 
     Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 24.dp)) {
         Text("Downloads", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
@@ -89,11 +91,11 @@ fun DownloadsTab() {
             color = Palette.dim, fontSize = Type.small,
         )
         Spacer(Modifier.height(12.dp))
-        if (all.isEmpty()) {
+        if (all.isEmpty() && previous.isEmpty()) {
             EmptyState("Nothing downloaded yet. Open a film or an episode and choose Download.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                items(all, key = { it.key }) { d ->
+                items(all, key = { it.localId }) { d ->
                     DownloadRow(d, onClick = {
                         if (d.done) {
                             val h = store.entry(pid, d.key)
@@ -102,6 +104,12 @@ fun DownloadsTab() {
                             acting = d
                         }
                     }, onLong = { acting = d })
+                }
+                if (previous.isNotEmpty()) {
+                    item { Text("Previous downloads", color = Palette.text, fontWeight = FontWeight.Bold) }
+                    items(previous, key = { it.localId }) { d ->
+                        PillButton(downloadName(d), { acting = d }, key = "legacy:${d.localId}", fill = true)
+                    }
                 }
             }
         }
@@ -112,15 +120,28 @@ fun DownloadsTab() {
 @Composable
 private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit) {
     // Only this row follows the bytes: the page and the other rows stay as they are.
-    DownloadCenter.progress.intValue
-    val d = DownloadCenter.get(first.key) ?: first
-    val present = DownloadCenter.isPresent(d)
+    if (first.state == Download.RUNNING) DownloadCenter.progress.intValue
+    val d = if (first.state == Download.RUNNING) DownloadCenter.get(first.key) ?: first else first
+    var present by remember(d.localId, d.uri) { mutableStateOf<Boolean?>(null) }
+    val drive = if (d.done) DownloadCenter.driveVersion.intValue else 0
+    LaunchedEffect(d.localId, d.uri, d.done, drive) {
+        if (d.done) {
+            do {
+                present = DownloadCenter.available(d)
+                if (present == false) kotlinx.coroutines.delay(15_000)
+            } while (present == false)
+        }
+    }
     Focusable(onClick, Modifier.fillMaxWidth(), key = "dl:${d.key}", shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.01f, onLongClick = onLong) { f ->
         Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(downloadName(d), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (present) downloadStatus(d) else DownloadPlaces.NOT_CONNECTED,
-                color = if (d.state == Download.FAILED || !present) Palette.danger else Palette.dim,
+                when {
+                    !d.done || present == true -> downloadStatus(d)
+                    present == null -> "Checking drive…"
+                    else -> "Drive unavailable"
+                },
+                color = if (d.state == Download.FAILED || present == false) Palette.danger else Palette.dim,
                 fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (!d.done) {
@@ -140,14 +161,19 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
     InitialFocus(first)
     TvDialog(onDismiss, width = 520.dp) {
         Text(downloadName(d).clip(80), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        if (d.accountId.isEmpty()) {
+            Text("This entry predates download ownership tracking. Forgetting it leaves the media file in place.", fontSize = Type.small, color = Palette.dim)
+            PillButton("Forget entry", { DownloadCenter.removeId(d.localId); onDismiss() }, key = "dla:forget", focusRequester = first)
+            return@TvDialog
+        }
         Text(downloadStatus(d), fontSize = Type.small, color = if (d.state == Download.FAILED) Palette.danger else Palette.dim)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 d.done -> PillButton("Play", { onDismiss(); Playback.downloaded(ctx, d) }, icon = Icons.Filled.PlayArrow, key = "dla:play", focusRequester = first, fill = true)
-                d.active -> PillButton("Pause", { DownloadCenter.pause(d.key); onDismiss() }, icon = Icons.Filled.Close, key = "dla:pause", focusRequester = first, fill = true)
-                else -> PillButton(if (d.state == Download.FAILED) "Try again" else "Resume", { DownloadCenter.resume(ctx, d.key); onDismiss() }, icon = Icons.Filled.Refresh, key = "dla:resume", focusRequester = first, fill = true)
+                d.active -> PillButton("Pause", { if (DownloadCenter.get(d.key)?.localId == d.localId) DownloadCenter.pause(d.key); onDismiss() }, icon = Icons.Filled.Close, key = "dla:pause", focusRequester = first, fill = true)
+                else -> PillButton(if (d.state == Download.FAILED) "Try again" else "Resume", { if (DownloadCenter.get(d.key)?.localId == d.localId) DownloadCenter.resume(ctx, d.key); onDismiss() }, icon = Icons.Filled.Refresh, key = "dla:resume", focusRequester = first, fill = true)
             }
-            PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.remove(d.key); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
+            PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.removeId(d.localId); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
             PillButton("Back", onDismiss, key = "dla:back", fill = true)
         }
     }
@@ -196,7 +222,8 @@ private fun NoDriveDialog(onDismiss: () -> Unit) {
 @Composable
 fun DownloadPill(itemKey: String, pillKey: String, onStart: () -> Unit, onOpen: (Download) -> Unit) {
     DownloadCenter.tick.intValue
-    DownloadCenter.progress.intValue
+    val current = DownloadCenter.get(itemKey)
+    if (current?.state == Download.RUNNING) DownloadCenter.progress.intValue
     val d = DownloadCenter.get(itemKey)
     PillButton(downloadButtonLabel(d), { if (d == null) onStart() else onOpen(d) }, icon = RelayIcons.Download, key = pillKey)
 }

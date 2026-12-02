@@ -36,6 +36,12 @@ data class Download(
     val addedAt: Long = 0L,
     /** For a download kept in a folder chosen with Android's folder picker: the finished file's document address. */
     val uri: String? = null,
+    val localId: String = "",
+    val accountId: String = "",
+    val partialUri: String? = null,
+    val finalizingBytes: Long = 0,
+    val representation: String? = null,
+    val validator: String? = null,
 ) {
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
@@ -164,7 +170,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
      * gets the bytes written and the total (0 when unknown) at most a few times a second.
      */
     fun fetch(url: String, headers: Map<String, String>, part: File, free: () -> Long, stopNow: () -> Stop?, progress: (Long, Long) -> Unit): Outcome =
-        fetch(url, headers, LocalPart(part), free, stopNow, progress)
+        fetch(url, headers, LocalPart(part), free, stopNow, progress = progress)
 
     fun fetch(
         url: String,
@@ -172,37 +178,63 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
         part: PartFile,
         free: () -> Long,
         stopNow: () -> Stop?,
+        representation: String? = null,
+        validator: String? = null,
+        expectedTotal: Long = 0,
+        onCall: (okhttp3.Call?) -> Unit = {},
+        onResponse: (String?, Long) -> Unit = { _, _ -> },
         progress: (Long, Long) -> Unit,
     ): Outcome {
-        var have = part.length()
-        val req = Request.Builder().url(url).apply {
-            headers.forEach { (k, v) -> header(k, v) }
-            if (have > 0) header("Range", "bytes=$have-")
-        }.build()
+        var have = 0L
+        val urlId = urlIdentity(url)
         try {
-            http.newCall(req).execute().use { resp ->
-                var total: Long
-                when (resp.code) {
+            have = part.length()
+            if (have > 0 && (representation != urlId || validator == null)) {
+                part.delete()
+                have = 0
+            }
+            val req = Request.Builder().url(url).apply {
+                headers.forEach { (k, v) -> header(k, v) }
+                header("Accept-Encoding", "identity")
+                if (have > 0) {
+                    header("Range", "bytes=$have-")
+                    if (validator != null) header("If-Range", validator)
+                }
+            }.build()
+            val call = http.newCall(req)
+            onCall(call)
+            call.execute().use { resp ->
+                val tag = resp.header("ETag")?.takeIf { it.startsWith('"') && it.endsWith('"') && it.length <= 256 }
+                val total = when (resp.code) {
                     206 -> {
-                        total = resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: 0L
-                        if (total == 0L) total = (resp.body?.contentLength() ?: -1L).takeIf { it > 0 }?.plus(have) ?: 0L
+                        val range = CONTENT_RANGE.matchEntire(resp.header("Content-Range").orEmpty())
+                        val start = range?.groupValues?.get(1)?.toLongOrNull()
+                        val end = range?.groupValues?.get(2)?.toLongOrNull()
+                        val size = range?.groupValues?.get(3)?.toLongOrNull()
+                        val responseLength = resp.body?.contentLength() ?: -1
+                        if (have == 0L || start != have || size == null || size <= have || end != size - 1 ||
+                            (expectedTotal > 0 && size != expectedTotal) || (tag != null && tag != validator) ||
+                            (responseLength >= 0 && responseLength != size - have)
+                        ) {
+                            if (have > 0) part.delete()
+                            return Outcome.Interrupted(0, 0, "Invalid resume range")
+                        }
+                        size
                     }
                     200 -> {
-                        // The server ignored the range: start again rather than glue the file to itself.
                         if (have > 0) {
                             part.delete()
                             have = 0
                         }
-                        total = (resp.body?.contentLength() ?: -1L).coerceAtLeast(0L)
+                        (resp.body?.contentLength() ?: -1L).coerceAtLeast(0L)
                     }
                     416 -> {
-                        val size = resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                        if (size != null && size == have) return Outcome.Done(have)
-                        part.delete()
-                        return Outcome.Interrupted(0, 0, "the file changed on the server")
+                        if (have > 0) part.delete()
+                        return Outcome.Interrupted(0, 0, "The file changed on the server")
                     }
                     else -> return Outcome.Refused(resp.code)
                 }
+                onResponse(if (resp.code == 206) validator else tag, total)
                 val body = resp.body ?: return Outcome.Interrupted(have, total, "empty answer")
                 if (total > 0) {
                     val needed = total - have
@@ -241,15 +273,25 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                     part.delete()
                     return Outcome.Empty
                 }
-                return if (total > 0 && written < total) Outcome.Interrupted(written, total, "the connection ended early") else Outcome.Done(written)
+                return if (total > 0 && written != total) Outcome.Interrupted(written, total, "Unexpected file size") else Outcome.Done(written)
             }
         } catch (e: IOException) {
-            return Outcome.Interrupted(part.length(), 0, e.javaClass.simpleName)
+            val bytes = runCatching { part.length() }.getOrDefault(have)
+            return stopNow()?.let { Outcome.Stopped(it, bytes, 0) }
+                ?: Outcome.Interrupted(bytes, 0, e.javaClass.simpleName)
+        } finally {
+            onCall(null)
         }
     }
 
     companion object {
         /** Kept free on the drive after a download so the TV doesn't run out of room for itself. */
+        private val CONTENT_RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+
+        fun urlIdentity(url: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(url.encodeToByteArray())
+                .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+
         const val SPARE_BYTES = 100L * 1024 * 1024
 
         /** How much is written between looks at the drive when the server gave no size. */

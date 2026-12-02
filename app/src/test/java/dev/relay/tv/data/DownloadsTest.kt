@@ -1,6 +1,7 @@
 package dev.relay.tv.data
 
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -15,6 +16,39 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class DownloadsTest {
+    @Test
+    fun wrongRangeOffsetIsRefusedBeforeAppending() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(206).message("Partial Content").header("Content-Range", "bytes 2-3/4")
+                .body("cd".toResponseBody()).build()
+        }.build()
+        val url = "https://provider.example/film"
+        val part = tmp.newFile().apply { writeText("a") }
+        val result = Downloader(client).fetch(
+            url, emptyMap(), LocalPart(part), roomy, { null },
+            representation = Downloader.urlIdentity(url), validator = "\"demo\"", expectedTotal = 4,
+        ) { _, _ -> }
+        assertTrue(result is Downloader.Outcome.Interrupted)
+        assertFalse(part.exists())
+    }
+
+    @Test
+    fun switchingEndpointsRestartsTheOwnedPartial() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            assertEquals(null, chain.request().header("Range"))
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK").body("new bytes".toResponseBody()).build()
+        }.build()
+        val part = tmp.newFile().apply { writeText("old") }
+        val result = Downloader(client).fetch(
+            "https://backup.example/film", emptyMap(), LocalPart(part), roomy, { null },
+            representation = Downloader.urlIdentity("https://provider.example/film"), validator = "\"demo\"",
+        ) { _, _ -> }
+        assertEquals(Downloader.Outcome.Done(9), result)
+        assertEquals("new bytes", part.readText())
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val body = ByteArray(300_000) { (it % 251).toByte() }
@@ -31,7 +65,7 @@ class DownloadsTest {
                 val from = range?.removePrefix("bytes=")?.substringBefore('-')?.toLongOrNull()
                 return if (honourRange && from != null) {
                     if (from >= body.size) MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${body.size}")
-                    else MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
+                    else MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-${body.size - 1}/${body.size}").setHeader("ETag", "\"demo\"")
                         .setBody(Buffer().write(body, from.toInt(), body.size - from.toInt()))
                 } else {
                     MockResponse().setResponseCode(200).setBody(Buffer().write(body))
@@ -43,7 +77,12 @@ class DownloadsTest {
     }
 
     private fun fetch(srv: MockWebServer, part: File, free: () -> Long = roomy, stop: () -> Downloader.Stop? = { null }) =
-        Downloader(OkHttpClient()).fetch(srv.url("/f.mp4").toString(), emptyMap(), part, free, stop) { _, _ -> }
+        srv.url("/f.mp4").toString().let { url ->
+            Downloader(OkHttpClient()).fetch(
+                url, emptyMap(), LocalPart(part), free, stop,
+                representation = Downloader.urlIdentity(url), validator = "\"demo\"", expectedTotal = body.size.toLong(),
+            ) { _, _ -> }
+        }
 
     @Test
     fun aWholeFileIsWritten() {
@@ -87,13 +126,13 @@ class DownloadsTest {
     }
 
     @Test
-    fun aFileAlreadyCompleteIsDoneWithoutDownloadingAgain() {
+    fun aRangeRefusalCannotMarkAFileComplete() {
         val srv = serve()
         try {
             val part = File(tmp.root, "d.part")
             part.writeBytes(body)
-            assertEquals(Downloader.Outcome.Done(body.size.toLong()), fetch(srv, part))
-            assertTrue(part.readBytes().contentEquals(body))
+            assertTrue(fetch(srv, part) is Downloader.Outcome.Interrupted)
+            assertFalse(part.exists())
         } finally {
             srv.shutdown()
         }

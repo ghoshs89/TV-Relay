@@ -44,8 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.companion.Accounts
-import dev.relay.tv.companion.CompanionPanel
-import dev.relay.tv.companion.rememberCompanion
 import dev.relay.tv.data.Account
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.HostNet
@@ -116,7 +114,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
         scope.launch {
             busy = true
             err = null
-            val e = Accounts.signIn(acc)
+            val e = Accounts.signIn(acc, editing = existing != null && app.store.account == existing)
             busy = false
             if (e == null) {
                 onDone()
@@ -124,29 +122,6 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
                 err = e
             }
         }
-    }
-
-    // Phone companion: details sent from a phone fill the form, then sign in.
-    var wide by remember { mutableStateOf(false) }
-    val companionUrl = if (wide) {
-        rememberCompanion(scope = dev.relay.tv.companion.CompanionScope.LOGIN) { form ->
-            val acc = Accounts.fromForm(form, name.ifBlank { "My IPTV" })
-            if (acc == null) {
-                err = "Your phone sent incomplete details: server, username and password are needed."
-                note = null
-            } else {
-                name = acc.name
-                host = acc.hosts.first()
-                backups = acc.hosts.drop(1).joinToString(", ")
-                nets = acc.hosts.associateWith { acc.netOf(it) }
-                user = acc.username
-                pass = acc.password
-                note = "Received from your phone."
-                submit()
-            }
-        }
-    } else {
-        null
     }
 
     val intro: @Composable () -> Unit = {
@@ -194,7 +169,6 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
 
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val isWide = maxWidth >= 760.dp
-        LaunchedEffect(isWide) { wide = isWide }
         if (!isWide) {
             // Phones and narrow windows: one scrolling column so the keyboard never hides a field.
             Column(
@@ -214,12 +188,6 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
                     intro()
                     Spacer(Modifier.height(20.dp))
                     help()
-                    Spacer(Modifier.height(24.dp))
-                    CompanionPanel(
-                        companionUrl,
-                        "Or sign in from your phone",
-                        "Scan the code on the same Wi-Fi and paste your provider's message there.",
-                    )
                 }
                 Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState())) {
                     form()

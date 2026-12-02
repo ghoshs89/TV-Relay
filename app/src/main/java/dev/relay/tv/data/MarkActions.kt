@@ -5,6 +5,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * What the Watched and thumbs buttons do: keep the mark, make history follow (a title marked watched
@@ -14,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 object MarkActions {
     private var job: Job? = null
     private var failures = 0
+    private val sender = Mutex()
 
     /** True when this profile's marks go to MDBList. */
     fun syncs(pid: String): Boolean {
@@ -42,7 +45,7 @@ object MarkActions {
             }
         }
         if (queue && tmdb != null && syncs(pid)) {
-            store.mdbQueue(MdbOp(if (watched) "watch" else "unwatch", tv, tmdb, season, episode, at = System.currentTimeMillis()))
+            store.mdbQueue(pid, MdbOp(if (watched) "watch" else "unwatch", tv, tmdb, season, episode, at = System.currentTimeMillis()))
             kick()
         }
     }
@@ -68,7 +71,7 @@ object MarkActions {
         if (season == null) setWatched(pid, Marks.seriesKey(s.id), watched, true, tmdb, queue = false)
         val store = RelayApp.instance.store
         if (tmdb != null && syncs(pid)) {
-            store.mdbQueue(MdbOp(if (watched) "watch" else "unwatch", true, tmdb, season, null, at = System.currentTimeMillis()))
+            store.mdbQueue(pid, MdbOp(if (watched) "watch" else "unwatch", true, tmdb, season, null, at = System.currentTimeMillis()))
             kick()
         }
     }
@@ -103,7 +106,7 @@ object MarkActions {
         val tmdb = existing?.tmdb ?: knownTmdb(item)
         store.setMark(pid, item.key) { it.copy(watched = true, tmdb = tmdb ?: it.tmdb, season = season, episode = episode) }
         if (tmdb != null && syncs(pid) && (!tv || (season != null && episode != null))) {
-            store.mdbQueue(MdbOp("watch", tv, tmdb, season, episode, at = System.currentTimeMillis()))
+            store.mdbQueue(pid, MdbOp("watch", tv, tmdb, season, episode, at = System.currentTimeMillis()))
             kick()
         }
     }
@@ -134,7 +137,7 @@ object MarkActions {
         store.setMark(pid, key) { it.copy(thumb = thumb, tmdb = tmdb ?: it.tmdb, season = season, episode = episode) }
         if (tmdb != null && syncs(pid)) {
             val now = System.currentTimeMillis()
-            store.mdbQueue(if (thumb == 0) MdbOp("unrate", tv, tmdb, season, episode, at = now) else MdbOp("rate", tv, tmdb, season, episode, thumb, now))
+            store.mdbQueue(pid, if (thumb == 0) MdbOp("unrate", tv, tmdb, season, episode, at = now) else MdbOp("rate", tv, tmdb, season, episode, thumb, now))
             kick()
         }
     }
@@ -146,26 +149,32 @@ object MarkActions {
         job?.cancel()
         job = app.appScope.launch(Dispatchers.IO) {
             delay(delayMs)
-            flush()
+            app.appScope.launch(Dispatchers.IO) { flush() }
         }
     }
 
-    suspend fun flush() {
+    @Synchronized
+    fun consentChanged() {
+        job?.cancel()
+        failures = 0
+    }
+
+    suspend fun flush() = sender.withLock {
         val app = RelayApp.instance
-        val key = app.store.settings.ratingsKey
-        val ops = app.store.mdbOutbox()
-        if (key.isBlank() || ops.isEmpty()) return
-        when (val r = app.mdbSync.send(key, ops)) {
+        val (consent, ops) = app.store.mdbBatch() ?: return@withLock
+        when (val r = app.mdbSync.send(consent.key, ops) { call, callback -> app.store.mdbStart(consent, call, callback) }) {
             MdbSync.Result.Sent -> {
                 app.store.mdbDone(ops)
-                failures = 0
                 AppLog.i("MdbSync", "Sent ${ops.size} change(s) to MDBList")
             }
             is MdbSync.Result.Partial -> {
                 app.store.mdbDone(r.sent)
-                retry()
+                if (app.store.mdbBatch()?.first?.generation == consent.generation) retry()
             }
-            is MdbSync.Result.Stopped -> AppLog.w("MdbSync", "Waiting: ${r.reason}")
+            is MdbSync.Result.Stopped -> {
+                app.store.mdbDone(r.sent)
+                AppLog.w("MdbSync", "Waiting: ${r.reason}")
+            }
             MdbSync.Result.Nothing -> Unit
         }
     }

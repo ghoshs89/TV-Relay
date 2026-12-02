@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -35,47 +34,12 @@ import com.google.zxing.qrcode.QRCodeWriter
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Account
 import dev.relay.tv.data.AppLog
-import dev.relay.tv.data.HostLabels
-import dev.relay.tv.data.HostNet
-import dev.relay.tv.data.KeysResult
-import dev.relay.tv.data.ProviderText
-import dev.relay.tv.data.XtreamApi
 import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.Palette
 import dev.relay.tv.ui.PillButton
 import dev.relay.tv.ui.TvDialog
 import kotlinx.coroutines.launch
 import dev.relay.tv.ui.Type
-
-/** Starts the phone page while this composable is on screen; returns its URL (or null). */
-@Composable
-fun rememberCompanion(
-    onKeys: (KeysResult) -> Unit = {},
-    onSync: (Boolean, String) -> Unit = { _, _ -> },
-    scope: CompanionScope = CompanionScope.FULL,
-    onLogin: (LoginForm) -> Unit,
-): String? {
-    val latest by rememberUpdatedState(onLogin)
-    val latestKeys by rememberUpdatedState(onKeys)
-    val latestSync by rememberUpdatedState(onSync)
-    var url by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) {
-        val server = CompanionServer(
-            onLogin = { latest(it) }, onKeys = { latestKeys(it) }, onSync = { ok, text -> latestSync(ok, text) }, scope = scope,
-        )
-        url = try {
-            server.start()
-        } catch (e: Exception) {
-            AppLog.w("Companion", "Couldn't open phone page", e)
-            null
-        }
-        onDispose {
-            server.stop()
-            url = null
-        }
-    }
-    return url
-}
 
 @Composable
 fun QrCode(text: String, size: Dp) {
@@ -119,23 +83,8 @@ fun CompanionPanel(url: String?, title: String, subtitle: String) {
 
 object Accounts {
     /** Turns phone form input into an account (paste box wins for anything it contains). */
-    fun fromForm(f: LoginForm, fallbackName: String = "My IPTV"): Account? {
-        val parsed = ProviderText.parse(f.paste)
-        val hosts = (parsed.hosts + listOf(f.host) + f.backups.split(',', '\n', ' ', ';'))
-            .map { XtreamApi.normalizeHost(it) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        val user = (parsed.username ?: f.username).trim()
-        val pass = (parsed.password ?: f.password).trim()
-        if (hosts.isEmpty() || user.isEmpty() || pass.isEmpty()) return null
-        val vpnList = f.vpnHosts.split(',', '\n', ' ', ';').map { XtreamApi.normalizeHost(it) }.filter { it.isNotEmpty() }
-        val before = RelayApp.instance.store.account
-        val nets = HostLabels.merge(hosts, parsed.nets, vpnList) { h -> before?.netOf(h) ?: HostNet.ANY }
-        return Account(f.name.trim().ifEmpty { fallbackName }, hosts, user, pass, Account.netsFor(hosts, nets))
-    }
-
     /** Checks the login and saves it. Returns null on success or an error message. */
-    suspend fun signIn(acc: Account): String? {
+    suspend fun signIn(acc: Account, editing: Boolean = false): String? {
         val app = RelayApp.instance
         val prevAcc = app.api.account
         val prevHost = app.api.host
@@ -146,7 +95,7 @@ object Accounts {
             AppLog.i("Login", "Signed in via ${app.api.host} (${acc.hosts.size} server(s) saved)")
             // Only a different login (or a different set of servers) needs the library again; new server marks don't.
             val changed = !acc.sameLogin(prevAcc)
-            app.store.account = acc
+            if (editing) app.store.editAccount(acc) else app.store.account = acc
             app.store.activeHost = app.api.host
             if (changed) app.catalog.clear()
             null
@@ -163,53 +112,55 @@ object Accounts {
     }
 }
 
-/**
- * Settings → Phone companion: sign in, send keys, back up or restore from a phone browser.
- * [onKeys] is called when a key was saved or removed from the phone; the key rows in Settings use it
- * to close the window once the key has arrived.
- */
+/** Settings → Phone companion. Restores are staged until this screen confirms them. */
 @Composable
-fun CompanionDialog(
-    onDismiss: () -> Unit,
-    onSignedIn: () -> Unit,
-    title: String = "Phone companion",
-    subtitle: String = "Your phone must be on the same Wi-Fi. The page lets you sign in, send API keys, turn on sync, download a backup, or restore one. " +
-        "It closes when you close this window.",
-    onKeys: ((KeysResult) -> Unit)? = null,
-    /** Called after sync was turned on (or its token replaced) from the phone. */
-    onSync: ((Boolean, String) -> Unit)? = null,
-    /** What the page offers; the full page only from Settings → Phone companion. */
-    scope: CompanionScope = CompanionScope.FULL,
-) {
+fun CompanionDialog(onDismiss: () -> Unit) {
+    val app = RelayApp.instance
     val tasks = rememberCoroutineScope()
+    var url by remember { mutableStateOf<String?>(null) }
+    var backup by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var restoring by remember { mutableStateOf(false) }
     val close = remember { FocusRequester() }
     InitialFocus(close)
-    val url = rememberCompanion(onKeys = { r ->
-        status = r.lines.joinToString(". ")
-        onKeys?.invoke(r)
-    }, onSync = { ok, text ->
-        status = text
-        onSync?.invoke(ok, text)
-    }, scope = scope) { form ->
-        val acc = Accounts.fromForm(form, RelayApp.instance.store.account?.name ?: "My IPTV")
-        if (acc == null) {
-            status = "The phone sent incomplete details: server, username and password are needed."
-        } else {
-            status = "Signing in…"
-            tasks.launch {
-                val err = Accounts.signIn(acc)
-                status = err ?: "Signed in. Loading your channels…"
-                if (err == null) onSignedIn()
-            }
+    DisposableEffect(Unit) {
+        var open = true
+        val server = CompanionServer(onRestoreRequested = { if (open && !restoring) backup = it })
+        url = runCatching { server.start() }.getOrNull()
+        onDispose {
+            open = false
+            server.stop()
         }
     }
     TvDialog(onDismiss, width = 640.dp) {
-        Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        CompanionPanel(url, "Scan with your phone", subtitle)
-        status?.let { Text(it, color = Palette.accent, fontSize = Type.small) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Close", onDismiss, focusRequester = close)
+        Text("Phone companion", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        CompanionPanel(url, "Scan with your phone", "On the same Wi-Fi, manage your library, download logs or transfer a backup.")
+        if (backup != null) {
+            Text("Restore the backup sent from your phone? It replaces this screen's profiles, history and settings. If sync is on, restored data will sync.", color = Palette.dim, fontSize = Type.small)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton("Restore backup", {
+                    val payload = backup
+                    backup = null
+                    if (payload != null && !restoring) {
+                        restoring = true
+                        tasks.launch {
+                            try {
+                                val result = app.store.importJson(payload, fromPhone = true)
+                                app.catalog.applyCustom()
+                                Palette.neutral = app.store.settings.neutralTheme
+                                status = result.summary()
+                            } catch (_: Exception) {
+                                status = "Couldn't restore the backup."
+                            } finally {
+                                restoring = false
+                            }
+                        }
+                    }
+                }, danger = true)
+                PillButton("Discard backup", { backup = null })
+            }
         }
+        status?.let { Text(it, color = Palette.accent, fontSize = Type.small) }
+        PillButton("Close", onDismiss, focusRequester = close)
     }
 }
