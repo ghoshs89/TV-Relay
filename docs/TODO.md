@@ -45,6 +45,8 @@ Ratings, quality badges, watched marks and thumbs, and downloads (pre-release af
 
 | Item | What to look for |
 |---|---|
+| Offline playback (fix pass on 1.0.217) | Download a film, turn Wi-Fi off, play it from its page and from Downloads: it starts, and Stats for nerds (Info key) says **Source Downloaded**. Before the fix it streamed from the provider and failed offline. |
+| Finishing a film | With MDBList sync on for your profile, watch a film to the end: a few seconds later it is on mdblist.com as watched. With **Delete a download after I've watched it** on, its download is gone after you leave the player. |
 | Ratings row | A film page shows a row of logos with scores (IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes, Metacritic where MDBList has them) and the age certificate in a box; Relay's own "x.x/10" is gone. Check each logo draws (the TMDB, Trakt and IMDb ones are the likeliest to look wrong). The first time after updating, titles you saw before fetch their other scores. |
 | No key | Remove the MDBList key: the row shows only TMDB's score with the TMDB logo. |
 | Quality badges | Choose a source: each row shows badges (4K, Dolby Vision, Atmos, Remux ...) instead of text; **i** on a copy shows them larger; Stats for nerds in the player shows badges for what is really playing. |

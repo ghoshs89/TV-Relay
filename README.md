@@ -494,7 +494,7 @@ Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList ke
 Settings → Library & guide → Downloads.
 
 - **Where downloads are saved:** this device's storage, or any USB drive or SD card Android gives Relay a folder on; select the row to switch, and it shows the free space. The folder is chosen here once, not per download. It is inside Relay's own folder, so no storage permission is needed, and Android removes it if Relay is uninstalled.
-- **Pause downloads while watching** (on): a download holds still while a film or channel plays and carries on afterwards. **Download on Wi-Fi only**: waits while the connection is metered, for phones on mobile data. **Delete a download after I've watched it** (off).
+- **Pause downloads while watching** (on): a download holds still while a film or channel plays and carries on afterwards. **Download on Wi-Fi only**: waits while the connection is metered, for phones on mobile data. **Delete a download after I've watched it** (off; the file goes when you leave the player, or when you open Downloads).
 - Downloads run **one at a time**, because IPTV providers limit how many connections an account may use. They carry on in the background with a notification, pick up where they stopped after a dropped connection or a restart, and are refused up front when the drive hasn't room (they keep 100 MB free).
 - Files are named `Relay/Movies/Title (Year).mkv` and `Relay/Series/Show/Season 01/S01E02 Title.mkv` inside the chosen folder.
 - **Downloads** in the sidebar (More on a phone) lists them with progress; OK plays a finished one, and downloaded episodes of the same show play on in order. Playing a title from its page uses the downloaded file first, so it works offline.
