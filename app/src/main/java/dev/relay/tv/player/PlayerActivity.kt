@@ -845,6 +845,8 @@ class PlayerActivity : ComponentActivity() {
     /** Stops trying and offers Retry (and Next channel on live TV). */
     private fun showFailure(message: String) {
         AppLog.e("Player", "Gave up: $message (${currentItem()?.title})")
+        // The poster must not hide the failure panel.
+        backdropOn = false
         failPos = if (req.live) 0L else player.currentPosition
         player.stop()
         stopTimeshift()
@@ -1257,6 +1259,10 @@ class PlayerActivity : ComponentActivity() {
                     liveRetries = 0
                 }
                 if (player.duration != C.TIME_UNSET) lastDuration = player.duration
+                // A stream with sound but no picture never renders a first frame: the poster gives way to the controls.
+                if (backdropOn && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
+                    backdropOn = false
+                }
                 onReady()
             }
             if (state == Player.STATE_ENDED) {
@@ -1948,10 +1954,14 @@ class PlayerActivity : ComponentActivity() {
             position = position, duration = duration, updated = System.currentTimeMillis(),
         )
         app.store.record(req.profileId, entry)
+        // The first time this title reaches its end in this session: it counts as watched everywhere.
+        if (entry.finished && finishedKeys.add(item.key)) dev.relay.tv.data.MarkActions.onFinished(req.profileId, item)
         val pid = req.profileId
         val ctx = applicationContext
         app.appScope.launch(Dispatchers.IO) { WatchNext.update(ctx, pid, entry) }
     }
+
+    private val finishedKeys = HashSet<String>()
 
     private fun hostOf(url: String?): String = url?.let { android.net.Uri.parse(it).host } ?: "?"
 
@@ -2024,6 +2034,8 @@ class PlayerActivity : ComponentActivity() {
         if (current?.get() === this) current = null
         // Progress and kids viewing time are sent to the other screens now, not every few seconds.
         app.sync.afterPlayback()
+        // Watched downloads go now, if that is turned on, and not while the file could still be playing.
+        if (finishedKeys.isNotEmpty()) dev.relay.tv.data.DownloadCenter.sweepWatched(req.profileId, app.store.settings.downloadDeleteWatched)
         handler.removeCallbacksAndMessages(null)
         stopTimeshift()
         if (::frameRate.isInitialized) frameRate.restore()

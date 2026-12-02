@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +58,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -397,16 +399,23 @@ fun SettingsTab() {
                     item { Section("Downloads") }
                     item {
                         val ctx = LocalContext.current
-                        val places = remember(dev.relay.tv.data.DownloadCenter.tick.intValue) { dev.relay.tv.data.DownloadCenter.places(ctx) }
-                        val chosen = places.firstOrNull { it.path == s.downloadDir } ?: places.first()
+                        // Reading each drive's free space touches the disk: done off the screen thread, so moving
+                        // through Settings on a slow TV stick never waits on it.
+                        val places by produceState(emptyList<dev.relay.tv.data.DownloadPlace>(), s.downloadDir) {
+                            value = withContext(Dispatchers.IO) { dev.relay.tv.data.DownloadCenter.places(ctx) }
+                        }
+                        val chosen = places.firstOrNull { it.path == s.downloadDir } ?: places.firstOrNull()
                         Setting(
                             "Where downloads are saved",
-                            "${chosen.label} · ${"%.1f".format(chosen.freeBytes / 1e9)} GB free" +
+                            if (chosen == null) "Looking at the drives…"
+                            else "${chosen.label} · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" +
                                 if (places.size > 1) " · Select to switch drive" else "",
                             kidsLocked,
                         ) {
-                            val next = places[(places.indexOf(chosen) + 1) % places.size]
-                            store.settings = s.copy(downloadDir = if (next === places.first()) "" else next.path)
+                            if (chosen != null) {
+                                val next = places[(places.indexOf(chosen) + 1) % places.size]
+                                store.settings = s.copy(downloadDir = if (next === places.first()) "" else next.path)
+                            }
                         }
                     }
                     item {
@@ -426,7 +435,7 @@ fun SettingsTab() {
                     }
                     item {
                         val n = dev.relay.tv.data.DownloadCenter.list().size
-                        Setting("Open downloads", if (n == 0) "Nothing downloaded yet" else "$n title${if (n == 1) "" else "s"} · ${"%.1f".format(dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB", false) {
+                        Setting("Open downloads", if (n == 0) "Nothing downloaded yet" else "$n title${if (n == 1) "" else "s"} · ${String.format(java.util.Locale.US, "%.1f", dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB", false) {
                             dev.relay.tv.ui.Dest.DOWNLOADS.open(app.ui)
                         }
                     }

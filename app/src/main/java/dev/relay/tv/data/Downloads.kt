@@ -66,7 +66,7 @@ object DownloadNames {
 
     /** `Relay/Series/Show/Season 01/S01E02 Title.ext` */
     fun episode(show: String, season: Int, episode: Int, title: String, ext: String): String =
-        "Relay/Series/" + clean(show) + "/Season %02d/S%02dE%02d ".format(season, season, episode) + clean(title) + "." + extension(ext)
+        "Relay/Series/" + clean(show) + String.format(java.util.Locale.US, "/Season %02d/S%02dE%02d ", season, season, episode) + clean(title) + "." + extension(ext)
 
     /**
      * [name] as it is, unless another download already has it: then the library's own number goes before the

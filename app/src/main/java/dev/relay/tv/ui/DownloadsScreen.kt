@@ -45,7 +45,7 @@ internal fun downloadStatus(d: Download): String = when (d.state) {
     else -> "Didn't finish: ${d.error ?: "something went wrong"}"
 }
 
-internal fun sizeWords(b: Long): String = if (b >= 1_000_000_000L) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"
+internal fun sizeWords(b: Long): String = if (b >= 1_000_000_000L) String.format(java.util.Locale.US, "%.1f GB", b / 1e9) else "${b / 1_000_000} MB"
 
 /** What shows beside a title's name: "S1 E2 · Title" for an episode, the year for a film. */
 private fun downloadName(d: Download): String = if (d.kind == "episode") "${d.title}  ${d.subtitle.orEmpty()}" else d.title + (d.year?.let { " ($it)" } ?: "")

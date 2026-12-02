@@ -73,6 +73,24 @@ object DownloadCenter {
         return out
     }
 
+    /**
+     * Android 13 and newer hide the progress notification until it is allowed. Asked once, the first time a
+     * download is queued from a screen (never at start-up); the downloads run either way.
+     */
+    private fun askForNotificationsOnce(ctx: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val activity = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull() ?: return
+        if (activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val marker = File(activity.filesDir, "downloads.notifications-asked")
+        if (marker.exists()) return
+        try {
+            marker.writeText("1")
+            activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4102)
+        } catch (e: Exception) {
+            AppLog.d("Downloads", "Could not ask for notifications: ${e.javaClass.simpleName}")
+        }
+    }
+
     /** Adds downloads that are not already there (a failed or paused one is queued again). */
     fun enqueue(ctx: Context, wanted: List<Download>) {
         var added = 0
@@ -93,6 +111,7 @@ object DownloadCenter {
         save(true)
         bump()
         if (list().any { it.active }) dev.relay.tv.DownloadService.start(ctx)
+        if (added > 0) askForNotificationsOnce(ctx)
         AppLog.i("Downloads", "Queued $added download(s)")
     }
 

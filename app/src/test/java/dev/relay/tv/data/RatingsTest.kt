@@ -112,6 +112,22 @@ class RatingsTest {
     }
 
     @Test
+    fun scoresAreWrittenWithAPointWhateverTheDevicesLanguageIs() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            assertEquals("7.4", RatingSource.Imdb.text(74))
+            assertEquals("3.7", RatingSource.Letterboxd.text(74))
+            assertEquals("3.5", RatingSource.RogerEbert.text(88))
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("bn-BD"))
+            assertEquals("7.4", RatingSource.Imdb.text(74))
+            assertEquals("96%", RatingSource.Tomatoes.text(96))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    @Test
     fun scoresSavedByAnOlderVersionLoadAndAreFetchedAgainOnce() {
         val f = tmp.newFile("old-ratings.json")
         f.writeText("""{"entries":{"m:1":{"critics":93,"audience":88,"fetched":$now,"year":2001,"imdb":7.9}},"day":0,"used":0}""")

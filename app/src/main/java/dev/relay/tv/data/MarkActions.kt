@@ -73,6 +73,41 @@ object MarkActions {
         }
     }
 
+    private val episodeNumbers = Regex("""^S(\d+) E(\d+)""")
+
+    /** The title's TMDB number if Relay already knows it (a mark made on its page, or the title cache); never asks TMDB. */
+    private fun knownTmdb(item: PlayItem): Int? {
+        val app = RelayApp.instance
+        if (item.kind == "movie") {
+            val m = item.streamId.toIntOrNull()?.let { app.catalog.movieById[it] } ?: return null
+            return Tmdb.validTmdbId(m.tmdbId)?.toIntOrNull() ?: app.tmdb.cached(false, m.tmdbId, m.name, m.year)?.id?.toIntOrNull()
+        }
+        val s = item.seriesId?.let { app.catalog.seriesById[it] } ?: return null
+        return Tmdb.validTmdbId(s.tmdbId)?.toIntOrNull() ?: app.tmdb.cached(true, s.tmdbId, s.name, s.year)?.id?.toIntOrNull()
+    }
+
+    /**
+     * A film or episode was watched to its end. It becomes a watched mark (so the page says so and other screens
+     * learn of it) and, for the profile that sends to MDBList, a queued "watched" change. Does nothing the
+     * viewer didn't already do by hand: a title already marked watched is left alone.
+     */
+    fun onFinished(pid: String, item: PlayItem) {
+        if (item.kind != "movie" && item.kind != "episode") return
+        val store = RelayApp.instance.store
+        val tv = item.kind == "episode"
+        val existing = store.mark(pid, item.key)
+        if (existing?.watched == true) return
+        val numbers = if (tv) item.subtitle?.let { episodeNumbers.find(it) } else null
+        val season = numbers?.groupValues?.get(1)?.toIntOrNull()
+        val episode = numbers?.groupValues?.get(2)?.toIntOrNull()
+        val tmdb = existing?.tmdb ?: knownTmdb(item)
+        store.setMark(pid, item.key) { it.copy(watched = true, tmdb = tmdb ?: it.tmdb, season = season, episode = episode) }
+        if (tmdb != null && syncs(pid) && (!tv || (season != null && episode != null))) {
+            store.mdbQueue(MdbOp("watch", tv, tmdb, season, episode, at = System.currentTimeMillis()))
+            kick()
+        }
+    }
+
     /** True when the profile has seen [key], by its mark or, with no mark, by finishing it. */
     fun isWatched(pid: String, key: String): Boolean {
         val store = RelayApp.instance.store
@@ -92,6 +127,7 @@ object MarkActions {
     }
 
     /** Sends the waiting changes after [delayMs]; asking again meanwhile just moves the time. */
+    @Synchronized
     fun kick(delayMs: Long = 4_000L) {
         val app = RelayApp.instance
         job?.cancel()
@@ -122,6 +158,7 @@ object MarkActions {
     }
 
     /** Tries again later, a little longer each time (a minute, two, four ... up to an hour). */
+    @Synchronized
     private fun retry() {
         failures++
         kick(minOf(60L * 60_000L, 60_000L shl (failures - 1).coerceAtMost(6)))

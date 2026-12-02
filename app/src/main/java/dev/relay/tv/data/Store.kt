@@ -387,6 +387,8 @@ class Store(ctx: Context) {
         val newSettings = b.settings.copy(
             tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, torboxKey = local.torboxKey, addonUrls = local.addonUrls,
             logUntil = local.logUntil,
+            // A drive that was on the other device's list isn't on this one.
+            downloadDir = local.downloadDir,
         )
         // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
         // while the API keys (kept from this screen) keep their own stamps.

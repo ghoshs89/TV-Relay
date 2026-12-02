@@ -9,6 +9,7 @@ import dev.relay.tv.data.MarkActions
 import dev.relay.tv.data.Marks
 import dev.relay.tv.data.Profile
 import dev.relay.tv.data.WatchEntry
+import dev.relay.tv.player.Playback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,7 +55,60 @@ class DownloadsAndMarksDeviceTest {
         assertTrue("The finished file should exist", file != null && file.length() > 0)
         assertTrue("Named for people, inside Relay/Movies", file!!.path.contains("Relay/Movies/Demo film (2026)"))
         instrumentation.runOnMainSync { DownloadCenter.remove(key) }
+        DownloadCenter.flushForTest()
         assertFalse("Removing deletes the file", file.exists())
+    }
+
+    /**
+     * The test that matters most for downloads: with the provider gone, a finished download still plays, from the
+     * file, and Stats for nerds says so. (Before this was checked, the player could not open a file address at all and
+     * quietly streamed from the provider instead.)
+     */
+    @Test fun aDownloadedFilmPlaysFromTheDeviceWithTheProviderGone() {
+        configure()
+        val key = "movie:100001"
+        instrumentation.runOnMainSync { DownloadCenter.remove(key) }
+        val film = Download(key = key, kind = "movie", title = "Demo film", subtitle = "2026", streamId = "100001", ext = "ts", year = "2026")
+        instrumentation.runOnMainSync { DownloadCenter.enqueue(app, listOf(film)) }
+        val deadline = System.currentTimeMillis() + 90_000
+        while (System.currentTimeMillis() < deadline && DownloadCenter.get(key)?.done != true && DownloadCenter.get(key)?.state != Download.FAILED) {
+            Thread.sleep(500)
+        }
+        val d = DownloadCenter.get(key)!!
+        assertTrue("The download should finish, not ${d.state}: ${d.error}", d.done)
+        try {
+            // The provider is gone: its address now leads nowhere, so only the file can play.
+            instrumentation.runOnMainSync {
+                val gone = Account("Test", listOf("http://127.0.0.1:9"), "bench", "bench")
+                app.store.account = gone
+                app.api.account = gone
+                dev.relay.tv.player.PlayerActivity.statsOnThisSession = true
+                Playback.downloaded(app, d)
+            }
+            var stats = ""
+            var shown = true
+            val until = System.currentTimeMillis() + 40_000
+            while (System.currentTimeMillis() < until) {
+                instrumentation.runOnMainSync {
+                    val p = dev.relay.tv.player.PlayerActivity.current?.get()
+                    stats = p?.statsTextForTest.orEmpty()
+                    shown = p?.backdropShownForTest ?: true
+                }
+                if (stats.contains("playing") && !shown) break
+                Thread.sleep(500)
+            }
+            assertTrue("Stats should say where it plays from, but said: $stats", stats.contains("Downloaded"))
+            assertTrue("It should be playing, but said: $stats", stats.contains("playing"))
+            assertFalse("The poster should have given way to the picture", shown)
+        } finally {
+            instrumentation.runOnMainSync {
+                dev.relay.tv.player.PlayerActivity.current?.get()?.finish()
+                val back = Account("Test", listOf(provider), "bench", "bench")
+                app.store.account = back
+                app.api.account = back
+                DownloadCenter.remove(key)
+            }
+        }
     }
 
     @Test fun markingWatchedFinishesItAndKeepsTheThumb() {

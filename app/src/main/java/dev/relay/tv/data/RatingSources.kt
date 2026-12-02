@@ -35,14 +35,17 @@ enum class RatingSource(
 
     /** The score as the source writes it: "3.7", "79", "75%". */
     fun text(percent: Int): String = when (this) {
-        Imdb, MetacriticUser, MyAnimeList -> "%.1f".format(percent / 10.0)
-        Letterboxd -> "%.1f".format(percent / 20.0)
-        RogerEbert -> "%.1f".format(percent / 25.0)
+        Imdb, MetacriticUser, MyAnimeList -> one(percent / 10.0)
+        Letterboxd -> one(percent / 20.0)
+        RogerEbert -> one(percent / 25.0)
         Metacritic -> percent.toString()
         Tmdb, Trakt, Tomatoes, Popcorn -> "$percent%"
     }
 
     companion object {
+        /** One decimal place with a point, whatever language the device is set to ("7.4", never "7,4"). */
+        private fun one(v: Double): String = String.format(java.util.Locale.US, "%.1f", v)
+
         private val byAlias = entries.flatMap { s -> s.aliases.map { it to s } }.toMap()
 
         fun of(name: String?): RatingSource? = name?.lowercase()?.trim()?.let { byAlias[it] }
