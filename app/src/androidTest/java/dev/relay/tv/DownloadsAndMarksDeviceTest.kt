@@ -102,6 +102,8 @@ class DownloadsAndMarksDeviceTest {
             assertFalse("The poster should have given way to the picture", shown)
         } finally {
             instrumentation.runOnMainSync {
+                // Stats for nerds stays on for the rest of the session once on; other tests expect it off.
+                dev.relay.tv.player.PlayerActivity.statsOnThisSession = false
                 dev.relay.tv.player.PlayerActivity.current?.get()?.finish()
                 val back = Account("Test", listOf(provider), "bench", "bench")
                 app.store.account = back
