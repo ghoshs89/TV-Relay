@@ -165,15 +165,19 @@ fun MetaLine(parts: List<String>, certificate: String?) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (parts.isNotEmpty()) {
-            Text(parts.joinToString("  ·  "), color = Palette.dim, fontSize = Type.body)
+            Text(
+                parts.joinToString("  ·  "),
+                Modifier.align(Alignment.CenterVertically),
+                color = Palette.dim, fontSize = Type.body,
+            )
         }
         if (certificate != null) {
             Text(
                 certificate,
                 Modifier
+                    .align(Alignment.CenterVertically)
                     .border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 1.dp),
                 color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
