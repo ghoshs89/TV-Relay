@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -506,19 +507,22 @@ fun <T> Rail(
     content: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
-    Column(Modifier.padding(bottom = 20.dp)) {
-        Row(Modifier.padding(start = 48.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
-            if (hint != null) {
-                Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = if (maxWidth < 520.dp) 16.dp else 48.dp
+        Column(Modifier.padding(bottom = 20.dp)) {
+            Row(Modifier.padding(start = side, end = side, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
+                if (hint != null) {
+                    Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
+                }
             }
-        }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            items(items, key = key, contentType = { "card" }) { content(it) }
-            if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(items, key = key, contentType = { "card" }) { content(it) }
+                if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
+            }
         }
     }
 }
@@ -606,17 +610,20 @@ fun TvDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalFocusEnabled provides true) {
-        Column(
-            Modifier
-                .padding(horizontal = 24.dp)
-                .widthIn(max = width)
-                .fillMaxWidth()
-                .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .background(Palette.surface, RoundedCornerShape(16.dp))
-                .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content,
-        )
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val narrow = maxWidth < 520.dp
+                Column(
+                    Modifier
+                        .padding(horizontal = if (narrow) 12.dp else 24.dp)
+                        .widthIn(max = width)
+                        .fillMaxWidth()
+                        .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .background(Palette.surface, RoundedCornerShape(16.dp))
+                        .padding(if (narrow) 18.dp else 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

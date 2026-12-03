@@ -78,14 +78,14 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="true">
 
-        <!-- Landscape only on purpose: Relay is a video app for TVs and phones held sideways. -->
+        <!-- TVs are naturally landscape; phones follow the user's rotation while browsing and switch to landscape in PlayerActivity. -->
         <activity
             tools:ignore="DiscouragedApi"
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="unspecified"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

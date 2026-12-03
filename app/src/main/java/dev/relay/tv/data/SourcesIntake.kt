@@ -134,15 +134,16 @@ object SourcesIntake {
         return KeysResult(lines, changed = true)
     }
 
-    /** Validates and appends stream-capable add-ons imported from a Stremio account, respecting the add-on limit. */
+    /** Validates and appends stream-capable add-ons imported from a Stremio or Nuvio account, respecting the add-on limit. */
     suspend fun mergeImported(
         existingAddons: List<String>,
         imported: List<StremioImport.ImportedAddon>,
         checkAddon: suspend (String) -> AddonCheck,
         apply: (List<String>) -> Unit,
+        sourceName: String = "Stremio",
     ): KeysResult {
         if (imported.isEmpty()) {
-            return KeysResult(listOf("No stream add-ons found in that Stremio account."), changed = false)
+            return KeysResult(listOf("No stream add-ons found in that $sourceName account."), changed = false)
         }
         val lines = ArrayList<String>()
         val planned = existingAddons.toMutableList()

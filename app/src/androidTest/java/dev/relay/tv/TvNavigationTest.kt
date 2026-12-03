@@ -58,9 +58,9 @@ class TvNavigationTest {
             // Home first, so the tab switch below isn't undone by start-up.
             if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
-            check(scenario, tab = 1, ready = "All channels", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
-            check(scenario, tab = 2, ready = "Browse all categories", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
-            check(scenario, tab = 3, ready = "Browse all categories", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
+            check(scenario, tab = 1, ready = "All", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
+            check(scenario, tab = 2, ready = "Browse all", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Browse all", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
         }
     }
 
@@ -146,7 +146,7 @@ class TvNavigationTest {
         step(name, "See all opened")
         Thread.sleep(800)
         device.pressBack()
-        if (device.wait(Until.findObject(By.textContains("Browse all categories")), 10_000) == null) {
+        if (device.wait(Until.findObject(By.textContains("Browse all")), 10_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
         }
     }

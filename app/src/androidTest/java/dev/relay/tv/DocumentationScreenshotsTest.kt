@@ -125,8 +125,8 @@ class DocumentationScreenshotsTest {
                 capture(folder, "home", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 1 }
                 // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
-                waitFor("All channels")
-                focusOn("All channels", substring = false)
+                waitFor("All", substring = false)
+                focusOn("All", substring = false)
                 capture(folder, "live-tv", settleMs = 300)
                 scenario.onActivity { app.ui.liveGrid = true }
                 waitFor("Programme ", substring = true)
@@ -134,11 +134,11 @@ class DocumentationScreenshotsTest {
                 capture(folder, "guide", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 2 }
                 waitFor("Recently added")
-                focusOn("Browse all categories")
+                focusOn("Browse all")
                 capture(folder, "movies", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 3 }
                 waitFor("Recently added")
-                focusOn("Browse all categories")
+                focusOn("Browse all")
                 capture(folder, "series", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 5 }
                 waitFor("About & diagnostics")
@@ -247,7 +247,7 @@ class DocumentationScreenshotsTest {
     private fun captureSources(scenario: ActivityScenario<MainActivity>, folder: java.io.File) {
         scenario.onActivity { app.ui.tab = 2 }
         waitFor("Recently added")
-        focusOn("Browse all categories")
+        focusOn("Browse all")
         // Click the first poster: the first clickable item below the chips and the "Recently added" title.
         val poster = androidx.compose.ui.test.SemanticsMatcher("a poster") {
             it.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick) &&

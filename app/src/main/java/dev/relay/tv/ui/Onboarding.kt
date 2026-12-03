@@ -5,14 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -236,35 +236,44 @@ fun ProfilesScreen(onPick: (Profile) -> Unit) {
     }
     InitialFocus(first, profiles.size)
 
-    Column(
-        Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("Who's watching?", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.text)
-        Spacer(Modifier.height(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-            profiles.forEachIndexed { i, p ->
-                ProfileTile(
-                    name = p.name,
-                    color = Palette.avatars[p.color.coerceAtLeast(0) % Palette.avatars.size],
-                    locked = !p.pin.isNullOrEmpty(),
-                    kids = p.kids,
-                    focusRequester = if (i == 0) first else null,
-                    onClick = { if (p.pin.isNullOrEmpty()) onPick(p) else pinFor = p },
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Focusable({ gate.run("Parent PIN to add a profile") { adding = true } }, Modifier.size(132.dp), shape = CircleShape) { f ->
-                    Box(
-                        Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Add, null, tint = Palette.dim, modifier = Modifier.size(44.dp))
-                    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < 520.dp
+        val tileSize = if (narrow) 104.dp else 132.dp
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (narrow) 16.dp else 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("Who's watching?", fontSize = if (narrow) 30.sp else 40.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+            Spacer(Modifier.height(if (narrow) 24.dp else 40.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 20.dp else 36.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                profiles.forEachIndexed { i, p ->
+                    ProfileTile(
+                        name = p.name,
+                        color = Palette.avatars[p.color.coerceAtLeast(0) % Palette.avatars.size],
+                        locked = !p.pin.isNullOrEmpty(),
+                        kids = p.kids,
+                        size = tileSize,
+                        focusRequester = if (i == 0) first else null,
+                        onClick = { if (p.pin.isNullOrEmpty()) onPick(p) else pinFor = p },
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Add profile", color = Palette.dim, fontSize = Type.bodyLarge)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Focusable({ gate.run("Parent PIN to add a profile") { adding = true } }, Modifier.size(tileSize), shape = CircleShape) { f ->
+                        Box(
+                            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Add, null, tint = Palette.dim, modifier = Modifier.size(if (narrow) 36.dp else 44.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Add profile", color = Palette.dim, fontSize = Type.bodyLarge)
+                }
             }
         }
     }
@@ -309,13 +318,14 @@ private fun ProfileTile(
     color: Color,
     locked: Boolean,
     kids: Boolean,
+    size: androidx.compose.ui.unit.Dp = 132.dp,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Focusable(onClick, Modifier.size(132.dp), shape = CircleShape, focusRequester = focusRequester, scaleOnFocus = 1.1f) { _ ->
+        Focusable(onClick, Modifier.size(size), shape = CircleShape, focusRequester = focusRequester, scaleOnFocus = 1.1f) { _ ->
             Box(Modifier.fillMaxSize().background(color), contentAlignment = Alignment.Center) {
-                Text(initials(name).ifEmpty { "?" }, fontSize = 46.sp, fontWeight = FontWeight.Bold, color = Palette.bg)
+                Text(initials(name).ifEmpty { "?" }, fontSize = if (size < 120.dp) 36.sp else 46.sp, fontWeight = FontWeight.Bold, color = Palette.bg)
                 if (locked) {
                     Icon(
                         Icons.Filled.Lock, null, tint = Palette.bg,

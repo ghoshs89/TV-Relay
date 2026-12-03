@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -197,13 +199,23 @@ fun MovieDetailScreen(m: Movie) {
     val hasRatings = ratingsToShow(shownScore, tmdb?.rating).isNotEmpty()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Phones in landscape are short: smaller title, everything scrolls.
+        // Phones in landscape are short; phones in portrait are narrow: adapt padding and wrap buttons.
+        val portrait = maxWidth < 520.dp
         val compact = maxHeight < 480.dp
-        val side = if (compact) 28.dp else 64.dp
+        val side = when {
+            portrait -> 16.dp
+            compact -> 28.dp
+            else -> 64.dp
+        }
+        val topPad = when {
+            portrait -> 72.dp
+            compact -> 20.dp
+            else -> maxHeight * 0.22f
+        }
         FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: m.poster, wide = tmdb?.backdrop != null || info?.backdrop != null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (compact) 20.dp else maxHeight * 0.22f, bottom = 32.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topPad, bottom = 32.dp)) {
             Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
-                TitleOrLogo(m.name, tmdb?.logo, compact)
+                TitleOrLogo(m.name, tmdb?.logo, compact || portrait)
                 Spacer(Modifier.height(10.dp))
                 MetaLine(meta, cert)
                 if (hasRatings) {
@@ -211,7 +223,8 @@ fun MovieDetailScreen(m: Movie) {
                     RatingsRow(shownScore, tmdb?.rating)
                 }
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton(
                         if (resumable && entry != null) "Resume  ${fmtDuration(entry.position)}" else "Play",
                         { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
@@ -236,7 +249,8 @@ fun MovieDetailScreen(m: Movie) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton(
                         if (mWatched) "Mark unwatched" else "Mark watched",
                         { dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext)) },
@@ -449,12 +463,22 @@ fun SeriesDetailScreen(s: Series) {
     val hasRatings = ratingsToShow(shownScore, tmdb?.rating).isNotEmpty()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val portrait = maxWidth < 520.dp
         val compact = maxHeight < 480.dp
-        val side = if (compact) 28.dp else 64.dp
+        val side = when {
+            portrait -> 16.dp
+            compact -> 28.dp
+            else -> 64.dp
+        }
+        val topPad = when {
+            portrait -> 64.dp
+            compact -> 20.dp
+            else -> maxHeight * 0.18f
+        }
         FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: s.cover, wide = tmdb?.backdrop != null || info?.backdrop != null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (compact) 20.dp else maxHeight * 0.18f, bottom = 32.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topPad, bottom = 32.dp)) {
             Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
-                TitleOrLogo(s.name, tmdb?.logo, compact)
+                TitleOrLogo(s.name, tmdb?.logo, compact || portrait)
                 Spacer(Modifier.height(10.dp))
                 MetaLine(meta, cert)
                 if (hasRatings) {
@@ -462,7 +486,8 @@ fun SeriesDetailScreen(s: Series) {
                     RatingsRow(shownScore, tmdb?.rating)
                 }
                 Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (nextEp != null) {
                         val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
                         else "Play S${nextEp.season} E${nextEp.number}"
@@ -492,7 +517,8 @@ fun SeriesDetailScreen(s: Series) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton(
                         if (allWatched) "Mark series unwatched" else "Mark series watched",
                         { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null) },

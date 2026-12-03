@@ -61,9 +61,11 @@ class UiState {
     var movieLangFilter by mutableStateOf<String?>(null)
     var movieKindFilter by mutableStateOf<String?>(null)
     var movieDubbedFilter by mutableStateOf(false)
+    var movieSort by mutableStateOf(dev.relay.tv.data.TitleSort.DEFAULT)
     var seriesLangFilter by mutableStateOf<String?>(null)
     var seriesKindFilter by mutableStateOf<String?>(null)
     var seriesDubbedFilter by mutableStateOf(false)
+    var seriesSort by mutableStateOf(dev.relay.tv.data.TitleSort.DEFAULT)
 
     val liveCatList = LazyListState()
     val liveChList = LazyListState()

@@ -61,15 +61,22 @@ class BrowseRowsTest {
             pinned = listOf(Category("12", "EN - Marvel"), Category("12", "dup")),
         )
         assertEquals(
-            listOf("fav", "recent", "top", "lang:hi", "dubbed", "kind:action", "kind:comedy", "list:__list:tmdb:top", "cat:12"),
+            listOf("fav", "recent", "top", "cat:12", "lang:hi", "list:__list:tmdb:top"),
             rows.map { it.id },
         )
         val hindi = rows.first { it.id == "lang:hi" }
         assertEquals(BrowseRow("lang:hi", "New in Hindi", "__recent", lang = "hi"), hindi)
         assertEquals("__fav", rows.first().cat)
         assertTrue(BrowseRows.build("r", "t", "f", false, emptyList(), false, emptyList(), emptyList(), emptyList()).none { it.id == "fav" })
-        val many = BrowseRows.build("r", "t", "f", true, (1..40).map { "l$it" to "L$it" }, true, emptyList(), emptyList(), emptyList())
-        assertEquals(BrowseRows.MAX, many.size)
+        // Adult row cap is 12 and pinned categories stay ahead of automatic curated lists.
+        val many = BrowseRows.build(
+            "r", "t", "f", true,
+            languages = (1..20).map { "l$it" to "L$it" },
+            lists = (1..10).map { Category("__list:$it", "List $it") },
+            pinned = listOf(Category("p1", "Pinned 1")),
+        )
+        assertEquals(BrowseRows.ADULT_MAX, many.size)
+        assertTrue(many.any { it.id == "cat:p1" })
     }
 
     @Test

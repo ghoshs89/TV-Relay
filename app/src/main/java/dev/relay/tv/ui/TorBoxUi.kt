@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import dev.relay.tv.RelayApp
 import dev.relay.tv.companion.QrCode
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.NuvioImport
 import dev.relay.tv.data.SourcesForm
 import dev.relay.tv.data.SourcesIntake
 import dev.relay.tv.data.StremioImport
@@ -45,12 +47,12 @@ import dev.relay.tv.data.TorBoxClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class TorBoxSubDialog { SIGN_IN, ADD_ADDON, IMPORT_STREMIO }
+private enum class TorBoxSubDialog { SIGN_IN, ADD_ADDON, IMPORT_STREMIO, IMPORT_NUVIO }
 
 /**
  * TorBox and add-ons in Settings: sign in to TorBox with a TV QR code, add Stremio add-ons (AIOStreams, Duck-Tools,
  * or any manifest.json URL) directly on the device, import stream add-ons once from a
- * Stremio account, run end-to-end "Test sources" checks, or remove individual add-ons. Keys and full add-on URLs
+ * Stremio or Nuvio account, run end-to-end "Test sources" checks, or remove individual add-ons. Keys and full add-on URLs
  * are never shown or logged.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -88,6 +90,10 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
         }
         TorBoxSubDialog.IMPORT_STREMIO -> {
             StremioImportDialog(onDismiss = { sub = null })
+            return
+        }
+        TorBoxSubDialog.IMPORT_NUVIO -> {
+            NuvioImportDialog(onDismiss = { sub = null })
             return
         }
         null -> Unit
@@ -157,6 +163,12 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 { sub = TorBoxSubDialog.IMPORT_STREMIO },
                 key = "tb:import_stremio",
                 modifier = Modifier.testTag("import_stremio_button"),
+            )
+            PillButton(
+                "Import from Nuvio",
+                { sub = TorBoxSubDialog.IMPORT_NUVIO },
+                key = "tb:import_nuvio",
+                modifier = Modifier.testTag("import_nuvio_button"),
             )
             if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
                 PillButton(
@@ -408,6 +420,164 @@ private fun StremioImportDialog(onDismiss: () -> Unit) {
                 key = "stremio:paste_key",
             )
             PillButton("Back", onDismiss, key = "stremio:back")
+        }
+    }
+}
+
+/** One-shot Nuvio account add-on import against the official Nuvio backend (`api.nuvio.tv`). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NuvioImportDialog(onDismiss: () -> Unit) {
+    val app = RelayApp.instance
+    val store = app.store
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingSession by remember { mutableStateOf<NuvioImport.PendingSession?>(null) }
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingSession?.let { s ->
+                pendingSession = null
+                app.appScope.launch { app.nuvioImport.closeSession(s) }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingSession) {
+        val s = pendingSession ?: return@LaunchedEffect
+        delay(5 * 60_000L)
+        if (pendingSession === s) {
+            pendingSession = null
+            app.nuvioImport.closeSession(s)
+            feedback = listOf("Nuvio sign-in session timed out. Sign in again to continue.")
+        }
+    }
+
+    suspend fun mergeAndFinish(ok: NuvioImport.ImportResult.Ok, skippedLocked: Int = 0) {
+        val merged = SourcesIntake.mergeImported(
+            existingAddons = store.settings.addonUrls,
+            imported = ok.addons,
+            checkAddon = { base ->
+                when (val m = app.addons.manifest(base)) {
+                    is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                    is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
+                }
+            },
+            apply = { updated -> store.settings = store.settings.copy(addonUrls = updated) },
+            sourceName = "Nuvio",
+        )
+        val extra = if (skippedLocked > 0) listOf("$skippedLocked PIN-locked Nuvio profile(s) skipped.") else emptyList()
+        feedback = merged.lines + extra
+        if (merged.changed) AppLog.i("Sources", "Imported stream add-ons from Nuvio")
+    }
+
+    fun runSignIn() {
+        if (busy) return
+        busy = true
+        feedback = listOf("Signing in to Nuvio and checking profiles…")
+        val e = email
+        val p = password
+        scope.launch {
+            val res = app.nuvioImport.startImport(e, p)
+            password = ""
+            when (res) {
+                is NuvioImport.ImportResult.Failed -> feedback = listOf(res.message)
+                is NuvioImport.ImportResult.PickProfile -> {
+                    pendingSession = res.session
+                    feedback = if (res.session.skippedLockedCount > 0) {
+                        listOf("Choose which Nuvio profile to import (${res.session.skippedLockedCount} PIN-locked skipped).")
+                    } else {
+                        listOf("Choose which Nuvio profile to import.")
+                    }
+                }
+                is NuvioImport.ImportResult.Ok -> mergeAndFinish(res)
+            }
+            busy = false
+        }
+    }
+
+    fun pickProfile(profile: NuvioImport.NuvioProfile) {
+        val s = pendingSession ?: return
+        if (busy) return
+        busy = true
+        pendingSession = null
+        feedback = listOf("Reading add-ons for ${profile.name}…")
+        scope.launch {
+            when (val res = app.nuvioImport.importProfile(s, profile)) {
+                is NuvioImport.ImportResult.Ok -> mergeAndFinish(res, s.skippedLockedCount)
+                is NuvioImport.ImportResult.Failed -> feedback = listOf(res.message)
+                is NuvioImport.ImportResult.PickProfile -> Unit
+            }
+            busy = false
+        }
+    }
+
+    fun closeAndLogout() {
+        val s = pendingSession
+        pendingSession = null
+        if (s != null) app.appScope.launch { app.nuvioImport.closeSession(s) }
+        onDismiss()
+    }
+
+    TvDialog(::closeAndLogout, width = 640.dp) {
+        Text("Import add-ons from Nuvio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Relay signs in once to copy your enabled stream add-on URLs, signs out this temporary session immediately " +
+                "(keeping your Nuvio TV and phone apps signed in), and never saves your Nuvio email, password, or token. " +
+                "Saved add-on URLs may contain provider keys and are kept private.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+
+        val session = pendingSession
+        if (session == null) {
+            TvTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = "Nuvio email",
+                modifier = Modifier.fillMaxWidth().testTag("nuvio_email_input"),
+                focusRequester = first,
+                imeAction = ImeAction.Next,
+            )
+            TvTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = "Nuvio password",
+                password = true,
+                modifier = Modifier.fillMaxWidth().testTag("nuvio_password_input"),
+                imeAction = ImeAction.Done,
+                onDone = { runSignIn() },
+            )
+            feedback.forEach { Text(it, fontSize = Type.small, color = Palette.accent2) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    if (busy) "Importing…" else "Import add-ons",
+                    { runSignIn() },
+                    key = "nuvio:import",
+                    primary = true,
+                    modifier = Modifier.testTag("run_nuvio_import_button"),
+                )
+                PillButton("Back", ::closeAndLogout, key = "nuvio:back")
+            }
+        } else {
+            feedback.forEach { Text(it, fontSize = Type.small, color = Palette.accent2) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                session.profiles.forEachIndexed { i, p ->
+                    val label = if (p.usesPrimaryAddons) "${p.name} (shared)" else p.name
+                    PillButton(
+                        label,
+                        { pickProfile(p) },
+                        key = "nuvio:prof:${p.index}",
+                        focusRequester = if (i == 0) first else null,
+                        primary = i == 0,
+                    )
+                }
+                PillButton("Cancel", ::closeAndLogout, key = "nuvio:cancel")
+            }
         }
     }
 }

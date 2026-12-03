@@ -23,7 +23,8 @@ data class BrowseRow(
  * are drawn; this only decides which exist and in what order.
  */
 object BrowseRows {
-    const val MAX = 24
+    const val ADULT_MAX = 12
+    const val KIDS_MAX = 24
 
     fun build(
         recent: String,
@@ -31,8 +32,8 @@ object BrowseRows {
         fav: String,
         hasMyList: Boolean,
         languages: List<Pair<String, String>>,
-        hasDubbed: Boolean,
-        kinds: List<Pair<String, String>>,
+        @Suppress("UNUSED_PARAMETER") hasDubbed: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") kinds: List<Pair<String, String>> = emptyList(),
         lists: List<Category>,
         pinned: List<Category>,
     ): List<BrowseRow> {
@@ -40,12 +41,10 @@ object BrowseRows {
         if (hasMyList) out += BrowseRow("fav", "My list", fav)
         out += BrowseRow("recent", "Recently added", recent)
         out += BrowseRow("top", "Top rated", top)
-        for ((code, label) in languages) out += BrowseRow("lang:$code", "New in $label", recent, lang = code)
-        if (hasDubbed) out += BrowseRow("dubbed", "Dubbed", recent, dubbed = true)
-        for ((kind, label) in kinds) out += BrowseRow("kind:$kind", label, recent, kind = kind)
-        for (l in lists) out += BrowseRow("list:${l.id}", l.name, l.id)
         for (c in pinned) out += BrowseRow("cat:${c.id}", ProviderNames.clean(c.name), c.id)
-        return out.distinctBy { it.id }.take(MAX)
+        for ((code, label) in languages) out += BrowseRow("lang:$code", "New in $label", recent, lang = code)
+        for (l in lists) out += BrowseRow("list:${l.id}", l.name, l.id)
+        return out.distinctBy { it.id }.take(ADULT_MAX)
     }
 
     /**
@@ -67,6 +66,6 @@ object BrowseRows {
         out += BrowseRow("music", "Music", recent, kind = ContentKinds.MUSIC)
         out += BrowseRow("recent", "Recently added", recent)
         for (l in lists) out += BrowseRow("list:${l.id}", l.name, l.id)
-        return out.distinctBy { it.id }.take(MAX)
+        return out.distinctBy { it.id }.take(KIDS_MAX)
     }
 }

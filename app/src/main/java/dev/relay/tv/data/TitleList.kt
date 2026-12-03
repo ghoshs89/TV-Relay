@@ -12,6 +12,14 @@ sealed interface TitleSelection {
     data class Ids(val listKey: String, val ids: List<Int>) : TitleSelection
 }
 
+/** Sort order inside a Movies or Series grid. [DEFAULT] keeps the category or preset's own order. */
+enum class TitleSort(val label: String) {
+    DEFAULT("Default"),
+    RECENT("Recently added"),
+    TOP("Top rated"),
+    NAME("A–Z"),
+}
+
 /**
  * Everything that decides which titles a Movies or Series list shows and in what order. A data
  * class so that unrelated changes (progress saved, a favourite elsewhere) leave it equal and the
@@ -24,9 +32,9 @@ data class TitleQuery(
     /** Categories hidden in settings (ids for this kind only). Applied to the mixed lists. */
     val hiddenCats: Set<String>,
     val langOrder: List<String>,
-    /** Optional language filter chip on mixed lists ("en", "hi"...). */
+    /** Optional language filter ("en", "hi"...). Applied consistently across mixed and category lists. */
     val langFilter: String? = null,
-    /** Optional content-type filter chip ("sports", "docs", "comedy"...). */
+    /** Optional content-type filter ("sports", "docs", "comedy"...). */
     val kindFilter: String? = null,
     /** Filter to dubbed titles (e.g. Hindi dubbed Hollywood/South films). */
     val dubbedOnly: Boolean = false,
@@ -37,6 +45,8 @@ data class TitleQuery(
     /** Separates grids for children with different permissions, including children of the same age. */
     val kidsProfileId: String? = null,
     val kidsApprovals: Set<String> = emptySet(),
+    /** Optional sort applied within the selected list or category. */
+    val sort: TitleSort = TitleSort.DEFAULT,
 )
 
 /** What [buildTitleList] reads from the library. Implemented by [Catalog] for movies and for series; fakes in tests. */
@@ -54,6 +64,9 @@ interface TitleSource<T> {
     fun minAge(t: T): Int? = null
     fun id(t: T): Int
     fun category(t: T): String
+    fun addedAt(t: T): Long = 0L
+    fun rating(t: T): Double = 0.0
+    fun titleName(t: T): String = ""
 }
 
 /**
@@ -87,14 +100,20 @@ fun <T> buildTitleList(src: TitleSource<T>, q: TitleQuery, check: () -> Unit = {
         allowed
     } else {
         val visible = if (q.hiddenCats.isEmpty()) allowed else allowed.filterChecked(check) { src.category(it) !in q.hiddenCats }
-        if (q.langFilter != null) visible
+        if (q.langFilter != null || q.sort != TitleSort.DEFAULT) visible
         else {
             val rank = LangRank(q.langOrder)
             rankSorted(visible, q.langOrder.size + 1, check) { rank.rank(src.lang(src.id(it))) }
         }
     }
+    val sorted = when (q.sort) {
+        TitleSort.DEFAULT -> ranked
+        TitleSort.RECENT -> ranked.sortedByDescending { src.addedAt(it) }
+        TitleSort.TOP -> ranked.sortedByDescending { src.rating(it) }
+        TitleSort.NAME -> sortedByLowerName(ranked) { src.titleName(it) }
+    }
     // Each title once (a provider can list an id twice, a favourite can be saved twice), so grids can key their cells by id.
-    return uniqueById(ranked, src)
+    return uniqueById(sorted, src)
 }
 
 /**

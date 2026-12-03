@@ -9,5 +9,8 @@
         <domain includeSubdomains="true">tmdb.org</domain>
         <domain includeSubdomains="true">mdblist.com</domain>
         <domain includeSubdomains="true">workers.dev</domain>
+        <domain includeSubdomains="true">strem.io</domain>
+        <domain includeSubdomains="true">torbox.app</domain>
+        <domain includeSubdomains="true">nuvio.tv</domain>
     </domain-config>
 </network-security-config>

@@ -118,14 +118,14 @@ fun AppRoot() {
         if (app.store.account != null) app.appScope.launch { app.catalog.load() }
     }
 
-    // Phones: let the login screen rotate to portrait for easier typing; everything
-    // else is a landscape TV layout. TVs ignore orientation requests.
+    // TVs stay landscape; phones follow the user's rotation setting while browsing
+    // (portrait when held upright, or landscape if rotated) and switch to landscape in PlayerActivity.
     val activity = LocalContext.current as? Activity
-    val topRoute = nav.stack.last()
-    LaunchedEffect(topRoute, splash) {
+    val isTv = dev.relay.tv.ui.rememberIsTv()
+    LaunchedEffect(isTv) {
         activity?.requestedOrientation =
-            if (topRoute == Route.Login && !splash) ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (isTv) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     // Coming back from the player: put focus back on the channel or poster that was selected.

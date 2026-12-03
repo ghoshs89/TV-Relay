@@ -1307,6 +1307,9 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun minAge(t: Movie): Int? = titleMinAge(false, t.id)
         override fun id(t: Movie): Int = t.id
         override fun category(t: Movie): String = t.categoryId
+        override fun addedAt(t: Movie): Long = t.added
+        override fun rating(t: Movie): Double = t.rating
+        override fun titleName(t: Movie): String = t.name
     }
 
     val seriesSource: TitleSource<Series> = object : TitleSource<Series> {
@@ -1322,6 +1325,9 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun minAge(t: Series): Int? = titleMinAge(true, t.id)
         override fun id(t: Series): Int = t.id
         override fun category(t: Series): String = t.categoryId
+        override fun addedAt(t: Series): Long = t.lastModified
+        override fun rating(t: Series): Double = t.rating
+        override fun titleName(t: Series): String = t.name
     }
 
     // ---------- Guide ----------

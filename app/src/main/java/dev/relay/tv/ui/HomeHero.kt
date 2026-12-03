@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -95,7 +96,8 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
             )
         }
     }
-    Box(Modifier.fillMaxWidth().height(height)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        val portrait = maxWidth < 520.dp
         val picture = when (val f = settled) {
             is HeroFocus.Title -> info?.backdrop ?: f.wide ?: f.image
             is HeroFocus.Live -> null
@@ -106,22 +108,29 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
             if (url != null) {
                 val ctx = LocalContext.current
                 val req = remember(url) { ImageRequest.Builder(ctx).data(url).size(1280, 720).build() }
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.fillMaxSize(), contentAlignment = if (portrait) Alignment.Center else Alignment.CenterEnd) {
                     AsyncImage(
                         req, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxHeight().fillMaxWidth(0.72f).graphicsLayer { alpha = if (wide) 0.9f else 0.4f },
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(if (portrait) 1f else 0.72f)
+                            .graphicsLayer { alpha = if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
                     )
                 }
             }
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to Palette.bg, 0.3f to Palette.bg, 0.55f to Palette.bg.copy(alpha = 0.55f), 1f to Color.Transparent),
+                if (portrait) Brush.horizontalGradient(0f to Palette.bg.copy(alpha = 0.85f), 1f to Palette.bg.copy(alpha = 0.25f))
+                else Brush.horizontalGradient(0f to Palette.bg, 0.3f to Palette.bg, 0.55f to Palette.bg.copy(alpha = 0.55f), 1f to Color.Transparent),
             ),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.65f to Color.Transparent, 1f to Palette.bg)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Palette.bg)))
         Column(
-            Modifier.align(Alignment.CenterStart).padding(start = 48.dp, end = 24.dp, top = 12.dp).widthIn(max = if (compact) 420.dp else 520.dp),
+            Modifier
+                .align(if (portrait) Alignment.BottomStart else Alignment.CenterStart)
+                .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 12.dp, bottom = if (portrait) 10.dp else 0.dp)
+                .widthIn(max = if (compact) 420.dp else 520.dp),
         ) {
             when (val f = settled) {
                 is HeroFocus.Title -> TitleText(f, info, compact)

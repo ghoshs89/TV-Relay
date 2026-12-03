@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * (the same one the ratings use). Each call counts against the daily request budget shared with the ratings.
  * Nothing leaves this screen except TMDB ids, times and the 1 to 10 rating.
  */
-class MdbSync(client: OkHttpClient, private val cache: RatingsCache, private val clock: () -> Long = { System.currentTimeMillis() }) {
+class MdbSync(client: OkHttpClient, private val cache: RatingsCache) {
     private val http = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
     var base = MdbList.BASE
 

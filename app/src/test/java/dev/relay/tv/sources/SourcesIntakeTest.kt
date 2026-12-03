@@ -152,5 +152,15 @@ class SourcesIntakeTest {
         assertEquals(10, partialSaved?.size)
         assertTrue(partialImport.lines.any { it.startsWith("Imported:") && it.contains("slot10.example") })
         assertTrue(partialImport.lines.any { it.startsWith("Skipped") && it.contains("limit of 10") })
+
+        val emptyNuvio = SourcesIntake.mergeImported(
+            existingAddons = emptyList(),
+            imported = emptyList(),
+            checkAddon = { SourcesIntake.AddonCheck.Ok("Any") },
+            apply = {},
+            sourceName = "Nuvio",
+        )
+        assertFalse(emptyNuvio.changed)
+        assertTrue(emptyNuvio.lines.single().contains("Nuvio account"))
     }
 }

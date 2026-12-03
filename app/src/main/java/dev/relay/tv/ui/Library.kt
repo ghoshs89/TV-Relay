@@ -66,6 +66,7 @@ import dev.relay.tv.data.ProviderNames
 import dev.relay.tv.data.TitleParts
 import dev.relay.tv.data.TitleQuery
 import dev.relay.tv.data.TitleSelection
+import dev.relay.tv.data.TitleSort
 import dev.relay.tv.data.buildTitleHead
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -108,6 +109,7 @@ fun MoviesTab() {
         ui.movieLangFilter = lang
         ui.movieKindFilter = kind
         ui.movieDubbedFilter = dubbed
+        ui.movieSort = TitleSort.DEFAULT
         ui.movieSeeAllTitle = name
         ui.movieSeeAll = true
         ui.movieAgeBand = null
@@ -121,13 +123,12 @@ fun MoviesTab() {
     }
     if (!ui.movieSeeAll) {
         val hasMyList = store.favs(pid).any { it.kind == "movie" }
-        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedVod, hasMyList, kidsAge, againIds.isNotEmpty()) {
+        val rowSpecs = remember(featured, lists, cats, s.pinnedVod, hasMyList, kidsAge, againIds.isNotEmpty()) {
             if (kidsAge != null) BrowseRows.buildKids(UiState.RECENT, UiState.AGAIN, againIds.isNotEmpty(), kidsAge.coerceAtLeast(0), lists.cats)
             else BrowseRows.build(
                 UiState.RECENT, UiState.TOP, UiState.FAV, hasMyList,
-                featured.map { it to Langs.label(it) }, hasDubbed = true,
-                availableKinds.map { it to ContentKinds.label(it) },
-                lists.cats, cats.filter { it.id in s.pinnedVod },
+                featured.map { it to Langs.label(it) },
+                lists = lists.cats, pinned = cats.filter { it.id in s.pinnedVod },
             )
         }
         val queries = rowSpecs.map { r ->
@@ -147,12 +148,15 @@ fun MoviesTab() {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { m -> HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) }
         }
         var browseOpen by remember { mutableStateOf(false) }
+        var filterOpen by remember { mutableStateOf(false) }
         BrowseRowsPage(
             rows = heads,
             loading = if (catalog.loading && catalog.movies.isEmpty()) "Loading movies…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.movieRows,
+            onBrowseAll = { openList(UiState.ALL, "All movies", null, null, false) },
             onBrowse = { browseOpen = true },
+            onFilter = { filterOpen = true },
             onSeeAll = { r ->
                 openList(r.cat, r.label, r.lang, r.kind, r.dubbed)
                 ui.movieAgeBand = r.ageFrom?.let { it to (r.ageTo ?: KidsAge.MAX_KID_AGE) }
@@ -189,13 +193,43 @@ fun MoviesTab() {
                 openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Movies", null, null, false)
             }
         }
+        if (filterOpen) {
+            TitleFilterDialog(
+                title = "Filter movies",
+                langOptions = Langs.viewOrder(langOrder),
+                activeLang = null,
+                onLang = { lang ->
+                    filterOpen = false
+                    openList(UiState.RECENT, "Filtered movies", lang, null, false)
+                },
+                kindOptions = availableKinds,
+                activeKind = null,
+                onKind = { kind ->
+                    filterOpen = false
+                    openList(UiState.RECENT, ContentKinds.label(kind), null, kind, false)
+                },
+                dubbedOnly = false,
+                onDubbed = {
+                    filterOpen = false
+                    openList(UiState.RECENT, "Dubbed movies", null, null, true)
+                },
+                sort = TitleSort.DEFAULT,
+                onSort = { sort ->
+                    filterOpen = false
+                    openList(UiState.RECENT, sort.label, null, null, false)
+                    ui.movieSort = sort
+                },
+                onClear = { filterOpen = false },
+                onDismiss = { filterOpen = false },
+            )
+        }
         return
     }
     // "See all": Back returns to the rows where they were.
     androidx.activity.compose.BackHandler { ui.movieSeeAll = false }
 
-    val mixedView = ui.movieCat == UiState.RECENT || ui.movieCat == UiState.TOP || ui.movieCat == UiState.ALL
-    val activeLang = ui.movieLangFilter?.takeIf { mixedView }
+    val fixedLangView = ui.movieCat.startsWith(LANG)
+    val activeLang = if (fixedLangView) null else ui.movieLangFilter
     // A row's genre (including Music on kids profiles) carries into its "See all".
     val activeKind = ui.movieKindFilter
     val list = rememberTitleList(
@@ -205,6 +239,7 @@ fun MoviesTab() {
             if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
             kidsAge?.let { a -> ui.movieAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.movieAgeBand?.first,
+            ui.movieSort,
         ).copy(
             kidsProfileId = pid.takeIf { kidsAge != null },
             kidsApprovals = catalog.kidsApprovals(),
@@ -252,7 +287,7 @@ fun MoviesTab() {
             else -> "Nothing here."
         },
         pinnedIds = remember(s.pinnedVod) { s.pinnedVod.toSet() },
-        langChips = if (mixedView) Langs.viewOrder(langOrder) else emptyList(),
+        langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
         activeLang = activeLang,
         onLangSelect = { ui.movieLangFilter = if (activeLang == it) null else it },
         dubbedOnly = ui.movieDubbedFilter,
@@ -260,6 +295,14 @@ fun MoviesTab() {
         kindChips = availableKinds,
         activeKind = activeKind,
         onKindSelect = { ui.movieKindFilter = if (activeKind == it) null else it },
+        sort = ui.movieSort,
+        onSortSelect = { ui.movieSort = it },
+        onClearFilters = {
+            ui.movieLangFilter = null
+            ui.movieKindFilter = null
+            ui.movieDubbedFilter = false
+            ui.movieSort = TitleSort.DEFAULT
+        },
         hero = focusedHero ?: firstHero,
         pickerTitle = "Movie categories",
         header = ui.movieSeeAllTitle.ifBlank { "Movies" },
@@ -313,6 +356,7 @@ fun SeriesTab() {
         ui.seriesLangFilter = lang
         ui.seriesKindFilter = kind
         ui.seriesDubbedFilter = dubbed
+        ui.seriesSort = TitleSort.DEFAULT
         ui.seriesSeeAllTitle = name
         ui.seriesSeeAll = true
         ui.seriesAgeBand = null
@@ -326,13 +370,12 @@ fun SeriesTab() {
     }
     if (!ui.seriesSeeAll) {
         val hasMyList = store.favs(pid).any { it.kind == "series" }
-        val rowSpecs = remember(featured, availableKinds, lists, cats, s.pinnedSeries, hasMyList, kidsAge, againIds.isNotEmpty()) {
+        val rowSpecs = remember(featured, lists, cats, s.pinnedSeries, hasMyList, kidsAge, againIds.isNotEmpty()) {
             if (kidsAge != null) BrowseRows.buildKids(UiState.RECENT, UiState.AGAIN, againIds.isNotEmpty(), kidsAge.coerceAtLeast(0), lists.cats)
             else BrowseRows.build(
                 UiState.RECENT, UiState.TOP, UiState.FAV, hasMyList,
-                featured.map { it to Langs.label(it) }, hasDubbed = true,
-                availableKinds.map { it to ContentKinds.label(it) },
-                lists.cats, cats.filter { it.id in s.pinnedSeries },
+                featured.map { it to Langs.label(it) },
+                lists = lists.cats, pinned = cats.filter { it.id in s.pinnedSeries },
             )
         }
         val queries = rowSpecs.map { r ->
@@ -352,12 +395,15 @@ fun SeriesTab() {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { sr -> HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) }
         }
         var browseOpen by remember { mutableStateOf(false) }
+        var filterOpen by remember { mutableStateOf(false) }
         BrowseRowsPage(
             rows = heads,
             loading = if (catalog.loading && catalog.series.isEmpty()) "Loading series…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.seriesRows,
+            onBrowseAll = { openList(UiState.ALL, "All series", null, null, false) },
             onBrowse = { browseOpen = true },
+            onFilter = { filterOpen = true },
             onSeeAll = { r ->
                 openList(r.cat, r.label, r.lang, r.kind, r.dubbed)
                 ui.seriesAgeBand = r.ageFrom?.let { it to (r.ageTo ?: KidsAge.MAX_KID_AGE) }
@@ -394,13 +440,43 @@ fun SeriesTab() {
                 openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Series", null, null, false)
             }
         }
+        if (filterOpen) {
+            TitleFilterDialog(
+                title = "Filter series",
+                langOptions = Langs.viewOrder(langOrder),
+                activeLang = null,
+                onLang = { lang ->
+                    filterOpen = false
+                    openList(UiState.RECENT, "Filtered series", lang, null, false)
+                },
+                kindOptions = availableKinds,
+                activeKind = null,
+                onKind = { kind ->
+                    filterOpen = false
+                    openList(UiState.RECENT, ContentKinds.label(kind), null, kind, false)
+                },
+                dubbedOnly = false,
+                onDubbed = {
+                    filterOpen = false
+                    openList(UiState.RECENT, "Dubbed series", null, null, true)
+                },
+                sort = TitleSort.DEFAULT,
+                onSort = { sort ->
+                    filterOpen = false
+                    openList(UiState.RECENT, sort.label, null, null, false)
+                    ui.seriesSort = sort
+                },
+                onClear = { filterOpen = false },
+                onDismiss = { filterOpen = false },
+            )
+        }
         return
     }
     // "See all": Back returns to the rows where they were.
     androidx.activity.compose.BackHandler { ui.seriesSeeAll = false }
 
-    val mixedView = ui.seriesCat == UiState.RECENT || ui.seriesCat == UiState.TOP || ui.seriesCat == UiState.ALL
-    val activeLang = ui.seriesLangFilter?.takeIf { mixedView }
+    val fixedLangView = ui.seriesCat.startsWith(LANG)
+    val activeLang = if (fixedLangView) null else ui.seriesLangFilter
     // A row's genre (including Music on kids profiles) carries into its "See all".
     val activeKind = ui.seriesKindFilter
     val list = rememberTitleList(
@@ -410,6 +486,7 @@ fun SeriesTab() {
             if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
             restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
             kidsAge?.let { a -> ui.seriesAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.seriesAgeBand?.first,
+            ui.seriesSort,
         ).copy(
             kidsProfileId = pid.takeIf { kidsAge != null },
             kidsApprovals = catalog.kidsApprovals(),
@@ -456,7 +533,7 @@ fun SeriesTab() {
             else -> "Nothing here."
         },
         pinnedIds = remember(s.pinnedSeries) { s.pinnedSeries.toSet() },
-        langChips = if (mixedView) Langs.viewOrder(langOrder) else emptyList(),
+        langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
         activeLang = activeLang,
         onLangSelect = { ui.seriesLangFilter = if (activeLang == it) null else it },
         dubbedOnly = ui.seriesDubbedFilter,
@@ -464,6 +541,14 @@ fun SeriesTab() {
         kindChips = availableKinds,
         activeKind = activeKind,
         onKindSelect = { ui.seriesKindFilter = if (activeKind == it) null else it },
+        sort = ui.seriesSort,
+        onSortSelect = { ui.seriesSort = it },
+        onClearFilters = {
+            ui.seriesLangFilter = null
+            ui.seriesKindFilter = null
+            ui.seriesDubbedFilter = false
+            ui.seriesSort = TitleSort.DEFAULT
+        },
         hero = focusedHero ?: firstHero,
         pickerTitle = "Series categories",
         header = ui.seriesSeeAllTitle.ifBlank { "Series" },
@@ -509,6 +594,7 @@ private fun titleQuery(
     /** Kids profiles: "Watch again" titles, and an age group's lower end (its upper end is in [kidsAge]). */
     againIds: List<Int> = emptyList(),
     ageFrom: Int? = null,
+    sort: TitleSort = TitleSort.DEFAULT,
 ): TitleQuery {
     val selection = when {
         cat == UiState.RECENT -> TitleSelection.Recent
@@ -533,6 +619,7 @@ private fun titleQuery(
         dubbedOnly = dubbedOnly,
         kidsAge = kidsAge,
         ageFrom = if (kidsAge != null) ageFrom else null,
+        sort = sort,
     )
 }
 
@@ -630,13 +717,17 @@ private fun <T> Browser(
     onKindSelect: (String) -> Unit = {},
     hero: HeroFocus? = null,
     pickerTitle: String = "Categories",
-    /** "See all" mode: one header row (Back, the list's name, Categories ▾) instead of the chip rows. */
+    /** "See all" mode: one header row (Back, the list's name, Filter ▾, Categories ▾). */
     header: String? = null,
+    sort: TitleSort = TitleSort.DEFAULT,
+    onSortSelect: (TitleSort) -> Unit = {},
+    onClearFilters: () -> Unit = {},
     onBack: () -> Unit = {},
     card: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     // On a TV the compact hero leaves a tall gap between the chip rows and the grid, and Android's focus
     // search then prefers a sidebar icon to the first poster. Down from the chips and Up from the grid's
     // first row are therefore steered here (found on the TV emulator, TvNavigationTest).
@@ -675,15 +766,10 @@ private fun <T> Browser(
             }
         }
     }
-    val selectedObj = remember(cats, selected) { cats.firstOrNull { it.id == selected } }
-    val inPickerCat = selected !in PRESET_IDS
-    val pickerChipLabel = if (inPickerCat && selectedObj != null) {
-        val nm = if (selectedObj.id.startsWith("__")) selectedObj.name else ProviderNames.clean(selectedObj.name)
-        "$nm ▾"
-    } else {
-        "Categories ▾"
-    }
-    val hasQuickFilters = langChips.isNotEmpty() || kindChips.isNotEmpty()
+    val activeFilterCount = (if (activeLang != null) 1 else 0) +
+        (if (activeKind != null) 1 else 0) +
+        (if (dubbedOnly) 1 else 0) +
+        (if (sort != TitleSort.DEFAULT) 1 else 0)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
@@ -692,64 +778,28 @@ private fun <T> Browser(
         val heroHeight = (maxHeight * 0.27f).coerceIn(136.dp, 210.dp)
 
         Column(Modifier.fillMaxSize()) {
-            if (header != null) {
-                // "See all": Back to the rows, the list's name, and Categories ▾ to switch to another list.
-                // A plain row (three items), so it never scrolls the Back chip out of sight.
-                Row(
-                    Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid)
-                        .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Chip("‹  Back", false, "sp:back") { onBack() }
-                    Text(header, Modifier.weight(1f, fill = false), color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
-                }
-            } else {
-            // Row 1: Unified top browse bar matching Home (presets + Categories modal).
-            LazyRow(
-                contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // "See all": Back to the rows, the list's name, Filter ▾, and Categories ▾.
+            // A plain scrollable-safe row so the Back chip never scrolls out of sight.
+            Row(
+                Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid)
+                    .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(specials(), key = { "sp:${it.id}" }) { sp ->
-                    Chip(sp.name, selected == sp.id, "sp:${sp.id}") {
-                        onSelect(sp.id)
-                        scope.launch { gridState.scrollToItem(0) }
-                    }
-                }
-                item(key = "sp:cats") {
-                    Chip(pickerChipLabel, inPickerCat, "sp:cats") { pickerOpen = true }
-                }
-            }
-
-            // Row 2: Quick filter chips (Languages, Dubbed, Genres).
-            LazyRow(
-                modifier = Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid),
-                contentPadding = PaddingValues(start = side, end = side, top = 2.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (hasQuickFilters || langChips.isEmpty()) {
-                    items(langChips, key = { "lf:$it" }) { lang ->
-                        Chip(Langs.label(lang), activeLang == lang, "lf:$lang") {
-                            onLangSelect(lang)
-                            scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
-                    item(key = "df:dubbed") {
-                        Chip("Dubbed", dubbedOnly, "df:dubbed") {
-                            onDubbedToggle()
-                            scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
-                    items(kindChips, key = { "kf:$it" }) { kind ->
-                        Chip(ContentKinds.label(kind), activeKind == kind, "kf:$kind") {
-                            onKindSelect(kind)
-                            scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
-                }
-            }
-
+                Chip("‹  Back", false, "sp:back") { onBack() }
+                Text(
+                    header.orEmpty(),
+                    Modifier.weight(1f, fill = false),
+                    color = Palette.text, fontSize = if (narrow) Type.bodyLarge else Type.title,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Chip(
+                    if (activeFilterCount > 0) "Filter ($activeFilterCount) ▾" else "Filter ▾",
+                    activeFilterCount > 0,
+                    "sp:filter",
+                ) { filterOpen = true }
+                Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
             }
 
             // Compact focused Hero strip matching Home.
@@ -799,9 +849,113 @@ private fun <T> Browser(
             scope.launch { gridState.scrollToItem(0) }
         }
     }
+    if (filterOpen) {
+        TitleFilterDialog(
+            title = "Filter & sort",
+            langOptions = langChips,
+            activeLang = activeLang,
+            onLang = { lang ->
+                onLangSelect(lang)
+                scope.launch { gridState.scrollToItem(0) }
+            },
+            kindOptions = kindChips,
+            activeKind = activeKind,
+            onKind = { kind ->
+                onKindSelect(kind)
+                scope.launch { gridState.scrollToItem(0) }
+            },
+            dubbedOnly = dubbedOnly,
+            onDubbed = {
+                onDubbedToggle()
+                scope.launch { gridState.scrollToItem(0) }
+            },
+            sort = sort,
+            onSort = { s ->
+                onSortSelect(s)
+                scope.launch { gridState.scrollToItem(0) }
+            },
+            onClear = {
+                onClearFilters()
+                scope.launch { gridState.scrollToItem(0) }
+            },
+            onDismiss = { filterOpen = false },
+        )
+    }
 }
 
-/** Every category of the page in one list (Browse ▾ / Categories ▾). */
+@Composable
+private fun TitleFilterDialog(
+    title: String,
+    langOptions: List<String>,
+    activeLang: String?,
+    onLang: (String) -> Unit,
+    kindOptions: List<String>,
+    activeKind: String?,
+    onKind: (String) -> Unit,
+    dubbedOnly: Boolean,
+    onDubbed: () -> Unit,
+    sort: TitleSort,
+    onSort: (TitleSort) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    val hasActive = activeLang != null || activeKind != null || dubbedOnly || sort != TitleSort.DEFAULT
+    TvDialog(onDismiss, width = 560.dp, scrollContent = false) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            PillButton("Done", onDismiss, focusRequester = first, key = "tf:done", compact = true)
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item(key = "tf:sort") {
+                val nextSort = TitleSort.entries[(sort.ordinal + 1) % TitleSort.entries.size]
+                ListRow("Sort", { onSort(nextSort) }, key = "tf:sort", trailing = sort.label)
+            }
+            if (langOptions.isNotEmpty()) {
+                item(key = "tf:hdr:lang") {
+                    Text("Language", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                }
+                items(langOptions, key = { "tf:lang:$it" }) { lang ->
+                    val on = activeLang == lang
+                    ListRow(Langs.label(lang), { onLang(lang) }, key = "tf:lang:$lang", selected = on, trailing = if (on) "✓" else null)
+                }
+            }
+            if (kindOptions.isNotEmpty()) {
+                item(key = "tf:hdr:kind") {
+                    Text("Genre", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                }
+                items(kindOptions, key = { "tf:kind:$it" }) { kind ->
+                    val on = activeKind == kind
+                    ListRow(ContentKinds.label(kind), { onKind(kind) }, key = "tf:kind:$kind", selected = on, trailing = if (on) "✓" else null)
+                }
+            }
+            item(key = "tf:hdr:other") {
+                Text("Version", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+            }
+            item(key = "tf:dubbed") {
+                ListRow("Dubbed only", onDubbed, key = "tf:dubbed", selected = dubbedOnly, trailing = if (dubbedOnly) "✓" else null)
+            }
+            if (hasActive) {
+                item(key = "tf:clear") {
+                    ListRow("Clear filters", onClear, key = "tf:clear")
+                }
+            }
+        }
+    }
+}
+
+private sealed interface CatPickerEntry {
+    val key: String
+    data class Header(val title: String) : CatPickerEntry {
+        override val key: String get() = "hdr:$title"
+    }
+    data class Item(val cat: Category) : CatPickerEntry {
+        override val key: String get() = "dlg:${cat.id}"
+    }
+}
+
+/** Every category of the page in grouped sections (Categories ▾). */
 @Composable
 private fun CategoryPicker(
     cats: List<Category>,
@@ -814,31 +968,71 @@ private fun CategoryPicker(
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
+    var find by remember { mutableStateOf("") }
+    val entries = remember(cats, pinnedIds, find) {
+        val q = find.trim().lowercase()
+        val filtered = if (q.isEmpty()) cats else cats.filter {
+            val label = if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name)
+            q in label.lowercase()
+        }
+        val quick = filtered.filter { it.id in PRESET_IDS }
+        val pinned = filtered.filter { it.id in pinnedIds && it.id !in PRESET_IDS }
+        val curated = filtered.filter { it.id.startsWith(CuratedLists.PREFIX) }
+        val langs = filtered.filter { it.id.startsWith(LANG) }
+        val provider = filtered.filter {
+            it.id !in PRESET_IDS && it.id !in pinnedIds && !it.id.startsWith(CuratedLists.PREFIX) && !it.id.startsWith(LANG)
+        }
+        buildList {
+            fun addSection(label: String, list: List<Category>) {
+                if (list.isEmpty()) return
+                add(CatPickerEntry.Header(label))
+                list.forEach { add(CatPickerEntry.Item(it)) }
+            }
+            addSection("Quick views", quick)
+            addSection("Pinned", pinned)
+            addSection("Curated lists", curated)
+            addSection("Languages", langs)
+            addSection("Provider categories", provider)
+        }
+    }
     TvDialog(onDismiss, width = 560.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
             PillButton("Close", onDismiss, focusRequester = first, key = "catdlg:close", compact = true)
         }
+        if (cats.size > 20) {
+            TvTextField(find, { find = it }, "Find category", Modifier.fillMaxWidth())
+        }
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 440.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            items(cats, key = { "dlg:${it.id}" }) { c ->
-                ListRow(
-                    if (c.id.startsWith("__")) c.name else ProviderNames.clean(c.name),
-                    onClick = { onPick(c.id) },
-                    selected = selected == c.id,
-                    key = "catdlg:${c.id}",
-                    trailing = counts(c.id)?.toString(),
-                    icon = when {
-                        c.id == UiState.FAV -> Icons.Filled.Star
-                        c.id in pinnedIds -> Icons.Filled.Place
-                        c.id.startsWith(LANG) -> RelayIcons.Language
-                        c.id.startsWith(CuratedLists.PREFIX) -> Icons.AutoMirrored.Filled.List
-                        c.id == selected -> Icons.Filled.ArrowDropDown
-                        else -> null
-                    },
-                )
+            items(entries, key = { it.key }) { entry ->
+                when (entry) {
+                    is CatPickerEntry.Header -> Text(
+                        entry.title,
+                        color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                    )
+                    is CatPickerEntry.Item -> {
+                        val c = entry.cat
+                        ListRow(
+                            if (c.id.startsWith("__")) c.name else ProviderNames.clean(c.name),
+                            onClick = { onPick(c.id) },
+                            selected = selected == c.id,
+                            key = "catdlg:${c.id}",
+                            trailing = counts(c.id)?.toString(),
+                            icon = when {
+                                c.id == UiState.FAV -> Icons.Filled.Star
+                                c.id in pinnedIds -> Icons.Filled.Place
+                                c.id.startsWith(LANG) -> RelayIcons.Language
+                                c.id.startsWith(CuratedLists.PREFIX) -> Icons.AutoMirrored.Filled.List
+                                c.id == selected -> Icons.Filled.ArrowDropDown
+                                else -> null
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -901,7 +1095,9 @@ private fun <T> BrowseRowsPage(
     loading: String,
     hero: HeroFocus?,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    onBrowseAll: () -> Unit,
     onBrowse: () -> Unit,
+    onFilter: () -> Unit,
     onSeeAll: (BrowseRow) -> Unit,
     itemId: (T) -> Int,
     /** Kids profiles: round character icons above the rows. */
@@ -910,7 +1106,9 @@ private fun <T> BrowseRowsPage(
 ) {
     val tv = rememberIsTv()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val heroHeight = if (tv) maxHeight * 0.42f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+        val portrait = maxWidth < 520.dp
+        val side = if (portrait) 16.dp else 48.dp
+        val heroHeight = if (tv) maxHeight * 0.42f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
             LazyColumn(
@@ -920,12 +1118,18 @@ private fun <T> BrowseRowsPage(
             ) {
                 if (top != null) item(key = "characters") { top() }
                 item(key = "browse") {
-                    Row(Modifier.padding(start = 48.dp, bottom = 14.dp)) {
-                        Chip("Browse all categories ▾", false, "sp:browse") { onBrowse() }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    ) {
+                        item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
+                        item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }
+                        item(key = "sp:filter") { Chip("Filter ▾", false, "sp:filter") { onFilter() } }
                     }
                 }
                 if (rows == null) {
-                    item(key = "loading") { Text(loading, Modifier.padding(start = 48.dp), color = Palette.dim, fontSize = Type.body) }
+                    item(key = "loading") { Text(loading, Modifier.padding(start = side), color = Palette.dim, fontSize = Type.body) }
                 } else {
                     rows.forEach { (row, items) ->
                         item(key = "row:${row.id}") {

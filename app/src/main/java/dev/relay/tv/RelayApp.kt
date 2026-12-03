@@ -41,6 +41,7 @@ class RelayApp : Application(), ImageLoaderFactory {
     val torbox: dev.relay.tv.data.TorBoxClient by lazy { dev.relay.tv.data.TorBoxClient(http) }
     val addons: dev.relay.tv.data.AddonClient by lazy { dev.relay.tv.data.AddonClient(http) }
     val stremioImport: dev.relay.tv.data.StremioImport by lazy { dev.relay.tv.data.StremioImport(http) }
+    val nuvioImport: dev.relay.tv.data.NuvioImport by lazy { dev.relay.tv.data.NuvioImport(http) }
     /** Where title numbers come from when TMDB has none. Device tests point it at the fake provider, before first use. */
     @androidx.annotation.VisibleForTesting
     var cinemetaBase: okhttp3.HttpUrl = dev.relay.tv.data.Cinemeta.DEFAULT_BASE
@@ -94,6 +95,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         store.purgeTrakt()
         AppLog.secrets = {
             val stremio = dev.relay.tv.data.StremioImport.inFlight.toList()
+            val nuvio = dev.relay.tv.data.NuvioImport.inFlight.toList()
             val acc = store.account
             val liveAcc = if (::api.isInitialized) api.account else null
             val s = store.settings
@@ -103,7 +105,7 @@ class RelayApp : Application(), ImageLoaderFactory {
                 BuildConfig.UPDATE_TOKEN.ifBlank { null },
                 s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null }, s.torboxKey.ifBlank { null },
             ).distinct() + dev.relay.tv.data.SourceSecrets.of(s.addonUrls) +
-                (if (::sync.isInitialized) sync.settings.secrets() else emptyList()) + stremio
+                (if (::sync.isInitialized) sync.settings.secrets() else emptyList()) + stremio + nuvio
         }
         AppLog.saveUntil = store.settings.logUntil
         AppLog.init(this)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -145,14 +146,20 @@ fun SourcesSheet(
     val first = remember { FocusRequester() }
     InitialFocus(first)
     val close = { state.open = false }
-    // The legends are also the filters: pressing one shows only those copies, pressing it again shows all.
+    // Single reversible filter row: Ready only + source chips. If refreshed results drop the selected place, reset it.
     var filter by remember { mutableStateOf(SourceGroups.Filter()) }
+    LaunchedEffect(state.ranked) {
+        val p = filter.place
+        if (p != null && state.ranked.none { SourceGroups.place(it) == p }) {
+            filter = filter.copy(place = null)
+        }
+    }
     val shown = remember(state.ranked, filter) { SourceGroups.apply(state.ranked, filter) }
     TvDialog(close, width = 720.dp, scrollContent = false) {
         Text("Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Legends(state.ranked, filter) { filter = it }
+        SourceFilters(state.ranked, filter) { filter = it }
         Text(
-            "Ready plays now · Download first: the service fetches it first · Unverified: it may take a moment",
+            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
             fontSize = Type.caption, color = Palette.dim,
         )
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
@@ -160,7 +167,10 @@ fun SourcesSheet(
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
-                    Text("No copies match. Press the legend again to show all.", fontSize = Type.small, color = Palette.dim, modifier = Modifier.padding(12.dp))
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("No copies match the current filter.", fontSize = Type.small, color = Palette.dim, modifier = Modifier.weight(1f))
+                        PillButton("Clear filters", { filter = SourceGroups.Filter() }, key = "src:clear", compact = true)
+                    }
                 }
             }
             itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
@@ -343,24 +353,31 @@ private fun LegendChip(label: String, count: Int, dot: SourceGroups.Dot?, select
     }
 }
 
-/** The two legend rows: the colours (states) and the places the copies come from. Pressing one filters; again, clears. */
+/** Single compact filter row: "Ready only" toggle + source chips when multiple sources exist. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Legends(all: List<Source>, filter: SourceGroups.Filter, onChange: (SourceGroups.Filter) -> Unit) {
+private fun SourceFilters(all: List<Source>, filter: SourceGroups.Filter, onChange: (SourceGroups.Filter) -> Unit) {
     val dots = SourceGroups.dotCounts(all, filter)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (d in SourceGroups.Dot.entries) {
-            val n = dots.getValue(d)
-            if (n == 0 && filter.dot != d) continue
-            LegendChip(dotLabel(d), n, d, filter.dot == d, "src:legend:dot:${d.name}") { onChange(filter.copy(dot = if (filter.dot == d) null else d)) }
-        }
-    }
+    val readyCount = dots.getValue(SourceGroups.Dot.READY)
+    val hasNonReady = dots.getValue(SourceGroups.Dot.NEEDS_FETCH) > 0 || dots.getValue(SourceGroups.Dot.UNVERIFIED) > 0
     val places = SourceGroups.placeCounts(all, filter)
-    if (places.size > 1 || filter.place != null) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val showReadyToggle = hasNonReady || filter.dot != null
+    val showPlaces = places.size > 1 || filter.place != null
+    if (!showReadyToggle && !showPlaces) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showReadyToggle) {
+            LegendChip(
+                "Ready only", readyCount, SourceGroups.Dot.READY, filter.dot == SourceGroups.Dot.READY, "src:filter:ready",
+            ) {
+                onChange(filter.copy(dot = if (filter.dot == SourceGroups.Dot.READY) null else SourceGroups.Dot.READY))
+            }
+        }
+        if (showPlaces) {
             for ((p, n) in places) {
                 if (n == 0 && filter.place != p) continue
-                LegendChip(p, n, null, filter.place == p, "src:legend:place:$p") { onChange(filter.copy(place = if (filter.place == p) null else p)) }
+                LegendChip(p, n, null, filter.place == p, "src:filter:place:$p") {
+                    onChange(filter.copy(place = if (filter.place == p) null else p))
+                }
             }
         }
     }
@@ -375,41 +392,69 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
         if (!playable) "may not play on this TV" else null,
         if (busy) "getting the link…" else null,
     ).joinToString(" · ")
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Focusable(onClick, Modifier.weight(1f), key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f) { f ->
-            Row(
-                Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Dot(SourceGroups.dot(s.readiness))
-                Spacer(Modifier.width(12.dp))
-                if (QualityBadges.of(t).isEmpty()) {
-                    Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(250.dp))
-                } else {
-                    Box(Modifier.width(250.dp).alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 16.dp) }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 150.dp).border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                        if (details.isNotEmpty()) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 520.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Focusable(onClick, Modifier.weight(1f), key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f) { f ->
+                if (narrow) {
+                    Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dot(SourceGroups.dot(s.readiness), 11.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (QualityBadges.of(t).isEmpty()) {
+                                Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold)
+                            } else {
+                                Box(Modifier.alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 15.dp) }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 140.dp).border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                            if (details.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Text(s.label.clip(140), color = Palette.dim, fontSize = Type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Dot(SourceGroups.dot(s.readiness))
+                        Spacer(Modifier.width(12.dp))
+                        if (QualityBadges.of(t).isEmpty()) {
+                            Text(SourceParser.badge(t), color = if (playable) Palette.text else Palette.dim, fontSize = Type.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(250.dp))
+                        } else {
+                            Box(Modifier.width(250.dp).alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 16.dp) }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 150.dp).border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                                if (details.isNotEmpty()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text(s.label.clip(160), color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        Focusable(onInfo, Modifier, key = "src:i:${s.id}", shape = RoundedCornerShape(16.dp)) { f ->
-            Box(
-                Modifier.background(if (f) Palette.accent2 else Palette.surface2, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("i", color = if (f) Color.Black else Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.width(6.dp))
+            Focusable(onInfo, Modifier, key = "src:i:${s.id}", shape = RoundedCornerShape(16.dp)) { f ->
+                Box(
+                    Modifier.background(if (f) Palette.accent2 else Palette.surface2, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("i", color = if (f) Color.Black else Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold) }
+            }
         }
     }
 }

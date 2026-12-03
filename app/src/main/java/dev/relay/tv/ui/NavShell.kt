@@ -241,13 +241,13 @@ fun PhoneBar(onProfile: () -> Unit) {
     val ui = app.ui
     var more by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(56.dp).background(Palette.surface).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().height(56.dp).background(Palette.surface).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         Dest.PHONE_BAR.forEach { d -> PhoneBarItem(d.label, d.icon, d.isActive(ui)) { d.open(ui) } }
         PhoneBarItem("More", Icons.Filled.MoreVert, Dest.PHONE_MORE.any { it.isActive(ui) }) { more = true }
-        if (app.catalog.loading) CircularProgressIndicator(Modifier.size(18.dp), color = Palette.accent, strokeWidth = 2.dp)
+        if (app.catalog.loading) CircularProgressIndicator(Modifier.size(16.dp), color = Palette.accent, strokeWidth = 2.dp)
         if (Updater.pending != null) PillButton("Update", { Updater.dialogOpen = true }, key = "bar:update", primary = true, compact = true)
     }
     if (more) {
@@ -267,16 +267,20 @@ fun PhoneBar(onProfile: () -> Unit) {
 
 @Composable
 private fun PhoneBarItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.semantics { contentDescription = label }, shape = RoundedCornerShape(12.dp), scaleOnFocus = 1f) { f ->
+    Focusable(onClick, Modifier.semantics { contentDescription = label }, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f) { f ->
         Column(
             Modifier
                 .background(if (f) Palette.accent else Color.Transparent)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val tint = if (f) Color.Black else if (active) Palette.accent else Palette.dim
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            Text(label, color = if (f) Color.Black else if (active) Palette.text else Palette.dim, fontSize = Type.label, maxLines = 1)
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                label,
+                color = if (f) Color.Black else if (active) Palette.text else Palette.dim,
+                fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
