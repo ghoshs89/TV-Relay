@@ -106,17 +106,15 @@ class SourcesDeviceTest {
             compose.onNodeWithText("Choose a source").assertIsDisplayed()
             // The list scrolls, so a copy lower down may not be on screen yet: check that it is listed.
             compose.onNodeWithText("Film.2160p.WEB-DL.HEVC.DDP5.1").assertExists()
-            // The legends name the colours and count them: "[TB+] Fake 4K" is Ready; "Fake Alt 4K" says nothing, so Unverified.
-            assertTrue(compose.onAllNodesWithText("Ready").fetchSemanticsNodes().size == 1)
-            assertTrue(compose.onAllNodesWithText("Unverified").fetchSemanticsNodes().size == 1)
-            // Pressing a legend shows only those copies; pressing it again shows all.
-            compose.onNodeWithText("Unverified").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText("Film.2160p.WEB-DL.HEVC.DDP5.1").assertDoesNotExist()
-            compose.onNodeWithText("Film.2160p.BluRay.HEVC.Atmos").assertExists()
-            compose.onNodeWithText("Unverified").performClick()
+            // The single "Ready only" chip filters out Unverified copies; pressing it again shows all.
+            compose.onNodeWithText("Ready only").assertIsDisplayed()
+            compose.onNodeWithText("Ready only").performClick()
             compose.waitForIdle()
             compose.onNodeWithText("Film.2160p.WEB-DL.HEVC.DDP5.1").assertExists()
+            compose.onNodeWithText("Film.2160p.BluRay.HEVC.Atmos").assertDoesNotExist()
+            compose.onNodeWithText("Ready only").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Film.2160p.BluRay.HEVC.Atmos").assertExists()
             // The "i" opens that copy's details.
             compose.onAllNodesWithText("i").onFirst().performClick()
             compose.onNodeWithText("Release").assertIsDisplayed()
