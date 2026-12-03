@@ -395,8 +395,20 @@ fun LiveTab() {
     }
 
     infoChannel?.let { ch ->
-        TvDialog({ infoChannel = null }, width = 520.dp) {
-            ChannelDetails(ch, groupId = ui.liveCat.takeIf { it.startsWith(ChannelEdits.GROUP) }?.removePrefix(ChannelEdits.GROUP))
+        val closeFocus = remember { FocusRequester() }
+        InitialFocus(closeFocus)
+        TvDialog({ infoChannel = null }, width = 520.dp, scrollContent = false) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Channel info", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                PillButton("Close", { infoChannel = null }, focusRequester = closeFocus, key = "chinfo:close", compact = true)
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp)) {
+                ChannelDetails(
+                    ch,
+                    groupId = ui.liveCat.takeIf { it.startsWith(ChannelEdits.GROUP) }?.removePrefix(ChannelEdits.GROUP),
+                    inDialog = true,
+                )
+            }
         }
     }
 
@@ -448,7 +460,7 @@ fun LiveTab() {
     if (catPickerOpen) {
         val first = remember { FocusRequester() }
         InitialFocus(first)
-        TvDialog({ catPickerOpen = false }, width = 580.dp) {
+        TvDialog({ catPickerOpen = false }, width = 580.dp, scrollContent = false) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Live TV categories", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
                 PillButton("Close", { catPickerOpen = false }, focusRequester = first, key = "lcat:close", compact = true)
@@ -698,7 +710,7 @@ private fun ChannelPanel(focus: State<Channel?>, modifier: Modifier, groupId: St
 }
 
 @Composable
-private fun ChannelDetails(ch: Channel, groupId: String?) {
+private fun ChannelDetails(ch: Channel, groupId: String?, inDialog: Boolean = false) {
     val app = RelayApp.instance
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -817,7 +829,10 @@ private fun ChannelDetails(ch: Channel, groupId: String?) {
                 list == null && epgFailed -> LoadFailed("Couldn't load the guide.", key = "pr:${ch.id}") { epgRetry++ }
                 list == null -> Text("Loading guide…", color = Palette.dim)
                 list.none { it.end > nowSec } -> Text("No guide data for this channel.", color = Palette.dim)
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                else -> LazyColumn(
+                    if (inDialog) Modifier.fillMaxWidth().heightIn(max = 300.dp) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     items(list.filter { it.end > nowSec }) { e ->
                         val live = e.start <= nowSec
                         Column {
@@ -843,7 +858,10 @@ private fun ChannelDetails(ch: Channel, groupId: String?) {
                 past == null && archiveFailed -> LoadFailed("Couldn't load catch-up.", key = "prc:${ch.id}") { loadArchive() }
                 past == null -> Text("Loading catch-up…", color = Palette.dim)
                 past.isEmpty() -> Text("No recorded programmes available.", color = Palette.dim)
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else -> LazyColumn(
+                    if (inDialog) Modifier.fillMaxWidth().heightIn(max = 300.dp) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     items(past) { e ->
                         Focusable(
                             { Playback.catchup(ctx, ch, e) }, Modifier.fillMaxWidth(),
@@ -882,7 +900,7 @@ private fun ChannelVersionsDialog(ch: Channel, onDismiss: () -> Unit) {
     val chosen = key?.let { store.settings.preferredVersions[it] }
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    TvDialog(onDismiss, width = 620.dp) {
+    TvDialog(onDismiss, width = 620.dp, scrollContent = false) {
         Text("Versions of ${ProviderNames.clean(ch.name)}", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
             "Lists show the first one. If it fails to play, Relay tries the next. OK plays a version; " +

@@ -995,7 +995,7 @@ private fun CategoryPicker(
             addSection("Provider categories", provider)
         }
     }
-    TvDialog(onDismiss, width = 560.dp) {
+    TvDialog(onDismiss, width = 560.dp, scrollContent = false) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
             PillButton("Close", onDismiss, focusRequester = first, key = "catdlg:close", compact = true)
@@ -1132,7 +1132,7 @@ private fun <T> BrowseRowsPage(
                     item(key = "loading") { Text(loading, Modifier.padding(start = side), color = Palette.dim, fontSize = Type.body) }
                 } else {
                     rows.forEach { (row, items) ->
-                        item(key = "row:${row.id}") {
+                        item(key = "row:${row.id}", contentType = "poster-rail") {
                             Rail(
                                 row.label, items, key = { itemId(it) },
                                 footer = { SeeAllCard(row) { onSeeAll(row) } },

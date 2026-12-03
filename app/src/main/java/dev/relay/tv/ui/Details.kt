@@ -1,22 +1,26 @@
 package dev.relay.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -52,9 +58,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Episode
@@ -208,82 +216,150 @@ fun MovieDetailScreen(m: Movie) {
             else -> 64.dp
         }
         val topPad = when {
-            portrait -> 72.dp
+            portrait -> 0.dp
             compact -> 20.dp
             else -> maxHeight * 0.22f
         }
-        FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: m.poster, wide = tmdb?.backdrop != null || info?.backdrop != null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topPad, bottom = 32.dp)) {
-            Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
-                TitleOrLogo(m.name, tmdb?.logo, compact || portrait)
-                Spacer(Modifier.height(10.dp))
-                MetaLine(meta, cert)
-                if (hasRatings) {
+        val headerHeight = maxHeight * 0.40f
+        if (!portrait) {
+            FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: m.poster, wide = tmdb?.backdrop != null || info?.backdrop != null)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = topPad, bottom = 32.dp),
+        ) {
+            if (portrait) {
+                item(key = "md:poster", contentType = "poster-header") {
+                    PortraitPosterHeader(m.poster, tmdb?.backdrop ?: info?.backdrop, headerHeight)
+                }
+            }
+            item(key = "md:info", contentType = "info") {
+                Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
+                    TitleOrLogo(m.name, tmdb?.logo, compact || portrait)
                     Spacer(Modifier.height(10.dp))
-                    RatingsRow(shownScore, tmdb?.rating)
-                }
-                Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton(
-                        if (resumable && entry != null) "Resume  ${fmtDuration(entry.position)}" else "Play",
-                        { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
-                        icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play",
-                    )
-                    if (sourcesEnabled()) SourcesButton(sources, "md:sources")
-                    if (resumable) {
-                        PillButton("Start over", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart")
+                    MetaLine(meta, cert)
+                    if (hasRatings) {
+                        Spacer(Modifier.height(10.dp))
+                        RatingsRow(shownScore, tmdb?.rating, scrollable = portrait)
                     }
-                    // Last in the row, so it appearing later moves nothing that is already there.
-                    TrailerButton(
-                        ctx, trailerAllowed, trailerId, detailsDone, m.name, info?.year ?: m.year,
-                        "md:trailer", { trailerFallback = it },
-                    )
-                    PillButton(
-                        if (fav) "In my list" else "My list",
-                        { store.toggleFav(pid, FavItem("movie", m.id, m.name, m.poster)) },
-                        icon = if (fav) Icons.Filled.Check else Icons.Filled.Add, key = "md:fav",
-                    )
-                    if (playOnTv) {
-                        PillButton("Play on TV", { playOnTvOpen = true }, icon = RelayIcons.Tv, key = "md:tv")
+                    Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
+                    if (portrait) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PillButton(
+                                if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
+                                { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
+                            )
+                            if (sourcesEnabled()) SourcesButton(sources, "md:sources")
+                            if (resumable) {
+                                PillButton("Restart", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val trailerGo: (String) -> Unit = { url ->
+                            if (!TrailerLauncher.open(ctx, url, displayTitle(m.name))) trailerFallback = url
+                        }
+                        val compactActions = buildList {
+                            if (trailerAllowed) {
+                                if (trailerId != null) {
+                                    add(CompactAction("Trailer", Icons.Filled.PlayArrow, key = "md:trailer") { trailerGo(Trailers.watchUrl(trailerId)) })
+                                } else if (detailsDone && Trailers.SEARCH_ENABLED) {
+                                    val searchUrl = Trailers.searchUrl(Tmdb.cleanTitle(m.name), info?.year ?: m.year)
+                                    add(CompactAction("Trailer", Icons.Filled.Search, key = "md:trailer") { trailerGo(searchUrl) })
+                                }
+                            }
+                            add(CompactAction(if (fav) "Listed" else "My list", if (fav) Icons.Filled.Check else Icons.Filled.Add, active = fav, key = "md:fav") {
+                                store.toggleFav(pid, FavItem("movie", m.id, m.name, m.poster))
+                            })
+                            if (playOnTv) {
+                                add(CompactAction("On TV", RelayIcons.Tv, key = "md:tv") { playOnTvOpen = true })
+                            }
+                            add(CompactAction(if (mWatched) "Watched" else "Watch", Icons.Filled.Check, active = mWatched, key = "md:watched") {
+                                dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext))
+                            })
+                            add(CompactAction(if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb), RelayIcons.ThumbUp, active = mThumb != 0, key = "md:thumb") {
+                                thumbOpen = true
+                            })
+                            if (canDownload) {
+                                DownloadCenter.tick.intValue
+                                val currentDl = DownloadCenter.get(mKey)
+                                if (currentDl?.state == Download.RUNNING) DownloadCenter.progress.intValue
+                                val dl = DownloadCenter.get(mKey)
+                                add(CompactAction(compactDownloadLabel(dl), RelayIcons.Download, active = dl?.done == true, key = "md:download") {
+                                    if (dl == null) startDownload(listOf(movieDownload(m, ext))) else downloadActions = dl
+                                })
+                            }
+                        }
+                        CompactActionBar(compactActions)
+                    } else {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton(
+                                if (resumable && entry != null) "Resume  ${fmtDuration(entry.position)}" else "Play",
+                                { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play",
+                            )
+                            if (sourcesEnabled()) SourcesButton(sources, "md:sources")
+                            if (resumable) {
+                                PillButton("Start over", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart")
+                            }
+                            // Last in the row, so it appearing later moves nothing that is already there.
+                            TrailerButton(
+                                ctx, trailerAllowed, trailerId, detailsDone, m.name, info?.year ?: m.year,
+                                "md:trailer", { trailerFallback = it },
+                            )
+                            PillButton(
+                                if (fav) "In my list" else "My list",
+                                { store.toggleFav(pid, FavItem("movie", m.id, m.name, m.poster)) },
+                                icon = if (fav) Icons.Filled.Check else Icons.Filled.Add, key = "md:fav",
+                            )
+                            if (playOnTv) {
+                                PillButton("Play on TV", { playOnTvOpen = true }, icon = RelayIcons.Tv, key = "md:tv")
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton(
+                                if (mWatched) "Mark unwatched" else "Mark watched",
+                                { dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext)) },
+                                icon = Icons.Filled.Check, key = "md:watched",
+                            )
+                            PillButton(
+                                if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb),
+                                { thumbOpen = true }, icon = RelayIcons.ThumbUp, key = "md:thumb",
+                            )
+                            if (canDownload) {
+                                DownloadPill(
+                                    mKey, "md:download", { startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
+                                )
+                            }
+                        }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton(
-                        if (mWatched) "Mark unwatched" else "Mark watched",
-                        { dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext)) },
-                        icon = Icons.Filled.Check, key = "md:watched",
-                    )
-                    PillButton(
-                        if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb),
-                        { thumbOpen = true }, icon = RelayIcons.ThumbUp, key = "md:thumb",
-                    )
-                    if (canDownload) {
-                        DownloadPill(
-                            mKey, "md:download", { startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
+                    Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
+                    val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
+                    if (failed) {
+                        // Play still works from the list's information; only the extra details are missing.
+                        LoadFailed("Couldn't load details.", key = "md:retry") { attempt++ }
+                    } else if (info == null) {
+                        CircularProgressIndicator(Modifier.size(22.dp), color = Palette.accent, strokeWidth = 2.dp)
+                    } else if (plot != null) {
+                        PlotBlock(
+                            plot, m.name, maxLines = if (compact) 3 else 4,
+                            fontSize = if (compact) 15.sp else 17.sp, lineHeight = if (compact) 22.sp else 25.sp, key = "md:plot",
                         )
                     }
+                    info?.director?.let { Text("Director: $it", color = Palette.dim, fontSize = Type.small, modifier = Modifier.padding(top = 12.dp)) }
                 }
-                Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-                val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
-                if (failed) {
-                    // Play still works from the list's information; only the extra details are missing.
-                    LoadFailed("Couldn't load details.", key = "md:retry") { attempt++ }
-                } else if (info == null) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Palette.accent, strokeWidth = 2.dp)
-                } else if (plot != null) {
-                    PlotBlock(
-                        plot, m.name, maxLines = if (compact) 3 else 4,
-                        fontSize = if (compact) 15.sp else 17.sp, lineHeight = if (compact) 22.sp else 25.sp, key = "md:plot",
-                    )
-                }
-                info?.director?.let { Text("Director: $it", color = Palette.dim, fontSize = Type.small, modifier = Modifier.padding(top = 12.dp)) }
             }
-            Spacer(Modifier.height(20.dp))
-            CastRow(tmdb?.people.orEmpty(), info?.cast, "md")
-            MoreLikeThis(app.suggestions.ref(false, m.id), "md")
+            item(key = "md:cast", contentType = "rail") {
+                Spacer(Modifier.height(20.dp))
+                CastRow(tmdb?.people.orEmpty(), info?.cast, "md")
+            }
+            item(key = "md:more", contentType = "rail") {
+                MoreLikeThis(app.suggestions.ref(false, m.id), "md")
+            }
         }
     }
     trailerFallback?.let { TrailerQrDialog(it) { trailerFallback = null } }
@@ -471,139 +547,223 @@ fun SeriesDetailScreen(s: Series) {
             else -> 64.dp
         }
         val topPad = when {
-            portrait -> 64.dp
+            portrait -> 0.dp
             compact -> 20.dp
             else -> maxHeight * 0.18f
         }
-        FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: s.cover, wide = tmdb?.backdrop != null || info?.backdrop != null)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topPad, bottom = 32.dp)) {
-            Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
-                TitleOrLogo(s.name, tmdb?.logo, compact || portrait)
-                Spacer(Modifier.height(10.dp))
-                MetaLine(meta, cert)
-                if (hasRatings) {
-                    Spacer(Modifier.height(10.dp))
-                    RatingsRow(shownScore, tmdb?.rating)
+        val headerHeight = maxHeight * 0.40f
+        if (!portrait) {
+            FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: s.cover, wide = tmdb?.backdrop != null || info?.backdrop != null)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = topPad, bottom = 32.dp),
+        ) {
+            if (portrait) {
+                item(key = "sd:poster", contentType = "poster-header") {
+                    PortraitPosterHeader(s.cover, tmdb?.backdrop ?: info?.backdrop, headerHeight)
                 }
-                Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (nextEp != null) {
-                        val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
-                        else "Play S${nextEp.season} E${nextEp.number}"
-                        PillButton(
-                            label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
-                            icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play",
-                        )
-                        if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
-                        if (nextResume > 0) {
-                            PillButton("Start over", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart")
+            }
+            item(key = "sd:info", contentType = "info") {
+                Column(Modifier.padding(horizontal = side).widthIn(max = 760.dp)) {
+                    TitleOrLogo(s.name, tmdb?.logo, compact || portrait)
+                    Spacer(Modifier.height(10.dp))
+                    MetaLine(meta, cert)
+                    if (hasRatings) {
+                        Spacer(Modifier.height(10.dp))
+                        RatingsRow(shownScore, tmdb?.rating, scrollable = portrait)
+                    }
+                    Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
+                    if (portrait) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (nextEp != null) {
+                                val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
+                                else "Play S${nextEp.season} E${nextEp.number}"
+                                PillButton(
+                                    label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
+                                )
+                                if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
+                                if (nextResume > 0) {
+                                    PillButton("Restart", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
+                                }
+                            } else if (info == null && !failed) {
+                                CircularProgressIndicator(Modifier.size(28.dp), color = Palette.accent, strokeWidth = 2.dp)
+                            }
                         }
-                    } else if (info == null && !failed) {
-                        CircularProgressIndicator(Modifier.size(28.dp), color = Palette.accent, strokeWidth = 2.dp)
+                        Spacer(Modifier.height(10.dp))
+                        val trailerGo: (String) -> Unit = { url ->
+                            if (!TrailerLauncher.open(ctx, url, displayTitle(s.name))) trailerFallback = url
+                        }
+                        val compactActions = buildList {
+                            if (trailerAllowed) {
+                                if (trailerId != null) {
+                                    add(CompactAction("Trailer", Icons.Filled.PlayArrow, key = "sd:trailer") { trailerGo(Trailers.watchUrl(trailerId)) })
+                                } else if (detailsDone && Trailers.SEARCH_ENABLED) {
+                                    val searchUrl = Trailers.searchUrl(Tmdb.cleanTitle(s.name), info?.year ?: s.year)
+                                    add(CompactAction("Trailer", Icons.Filled.Search, key = "sd:trailer") { trailerGo(searchUrl) })
+                                }
+                            }
+                            add(CompactAction(if (fav) "Listed" else "My list", if (fav) Icons.Filled.Check else Icons.Filled.Add, active = fav, key = "sd:fav") {
+                                store.toggleFav(pid, FavItem("series", s.id, s.name, s.cover))
+                            })
+                            if (nextEp != null && playOnTv) {
+                                add(CompactAction("On TV", RelayIcons.Tv, key = "sd:tv") { sendEpisode = nextEp to nextResume })
+                            }
+                            add(CompactAction(if (allWatched) "Watched" else "Watch", Icons.Filled.Check, active = allWatched, key = "sd:watched") {
+                                dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null)
+                            })
+                            if (seasonKeys.size > 1 && seasonNow != null) {
+                                add(CompactAction(if (seasonWatched) "S$seasonNow ✓" else "S$seasonNow", Icons.Filled.Check, active = seasonWatched, key = "sd:watched:season") {
+                                    dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow)
+                                })
+                            }
+                            add(CompactAction(if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb), RelayIcons.ThumbUp, active = sThumb != 0, key = "sd:thumb") {
+                                thumbFor = sKey to displayTitle(s.name)
+                            })
+                            if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
+                                DownloadCenter.tick.intValue
+                                val have = seasonEps.count { DownloadCenter.get("ep:${it.id}") != null }
+                                val allQueued = have == seasonEps.size
+                                add(CompactAction(if (allQueued) "Downloads" else "Download S$seasonNow", RelayIcons.Download, active = allQueued, key = "sd:download") {
+                                    if (allQueued) {
+                                        nav.pop(app.ui.focus)
+                                        Dest.DOWNLOADS.open(app.ui)
+                                    } else {
+                                        startDownload(seasonEps.map { episodeDownload(s, it) })
+                                    }
+                                })
+                            }
+                        }
+                        CompactActionBar(compactActions)
+                    } else {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (nextEp != null) {
+                                val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
+                                else "Play S${nextEp.season} E${nextEp.number}"
+                                PillButton(
+                                    label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                    icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play",
+                                )
+                                if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
+                                if (nextResume > 0) {
+                                    PillButton("Start over", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart")
+                                }
+                            } else if (info == null && !failed) {
+                                CircularProgressIndicator(Modifier.size(28.dp), color = Palette.accent, strokeWidth = 2.dp)
+                            }
+                            TrailerButton(
+                                ctx, trailerAllowed, trailerId, detailsDone, s.name, info?.year ?: s.year,
+                                "sd:trailer", { trailerFallback = it },
+                            )
+                            PillButton(
+                                if (fav) "In my list" else "My list",
+                                { store.toggleFav(pid, FavItem("series", s.id, s.name, s.cover)) },
+                                icon = if (fav) Icons.Filled.Check else Icons.Filled.Add, key = "sd:fav",
+                                focusRequester = if (nextEp == null) playFocus else null,
+                            )
+                            if (nextEp != null && playOnTv) {
+                                PillButton("Play on TV", { sendEpisode = nextEp to nextResume }, icon = RelayIcons.Tv, key = "sd:tv")
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton(
+                                if (allWatched) "Mark series unwatched" else "Mark series watched",
+                                { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null) },
+                                icon = Icons.Filled.Check, key = "sd:watched",
+                            )
+                            if (seasonKeys.size > 1 && seasonNow != null) {
+                                PillButton(
+                                    if (seasonWatched) "Mark season $seasonNow unwatched" else "Mark season $seasonNow watched",
+                                    { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow) },
+                                    icon = Icons.Filled.Check, key = "sd:watched:season",
+                                )
+                            }
+                            PillButton(
+                                if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
+                                { thumbFor = sKey to displayTitle(s.name) }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
+                            )
+                            if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
+                                SeasonDownloadPill(
+                                    seasonEps, seasonNow, "sd:download",
+                                    onStart = { startDownload(seasonEps.map { episodeDownload(s, it) }) },
+                                    onOpenList = {
+                                        nav.pop(app.ui.focus)
+                                        Dest.DOWNLOADS.open(app.ui)
+                                    },
+                                )
+                            }
+                        }
                     }
-                    TrailerButton(
-                        ctx, trailerAllowed, trailerId, detailsDone, s.name, info?.year ?: s.year,
-                        "sd:trailer", { trailerFallback = it },
-                    )
-                    PillButton(
-                        if (fav) "In my list" else "My list",
-                        { store.toggleFav(pid, FavItem("series", s.id, s.name, s.cover)) },
-                        icon = if (fav) Icons.Filled.Check else Icons.Filled.Add, key = "sd:fav",
-                        focusRequester = if (nextEp == null) playFocus else null,
-                    )
-                    if (nextEp != null && playOnTv) {
-                        PillButton("Play on TV", { sendEpisode = nextEp to nextResume }, icon = RelayIcons.Tv, key = "sd:tv")
+                    if (failed) {
+                        Spacer(Modifier.height(10.dp))
+                        LoadFailed("Couldn't load episodes.", key = "sd:retry") { attempt++ }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton(
-                        if (allWatched) "Mark series unwatched" else "Mark series watched",
-                        { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null) },
-                        icon = Icons.Filled.Check, key = "sd:watched",
-                    )
-                    if (seasonKeys.size > 1 && seasonNow != null) {
-                        PillButton(
-                            if (seasonWatched) "Mark season $seasonNow unwatched" else "Mark season $seasonNow watched",
-                            { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow) },
-                            icon = Icons.Filled.Check, key = "sd:watched:season",
+                    Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
+                    val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
+                    if (plot != null) {
+                        PlotBlock(
+                            plot, s.name, maxLines = if (compact) 3 else 4,
+                            fontSize = if (compact) 14.sp else 16.sp, lineHeight = if (compact) 20.sp else 23.sp, key = "sd:plot",
                         )
                     }
-                    PillButton(
-                        if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
-                        { thumbFor = sKey to displayTitle(s.name) }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
-                    )
-                    if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
-                        SeasonDownloadPill(
-                            seasonEps, seasonNow, "sd:download",
-                            onStart = { startDownload(seasonEps.map { episodeDownload(s, it) }) },
-                            onOpenList = {
-                                nav.pop(app.ui.focus)
-                                Dest.DOWNLOADS.open(app.ui)
-                            },
-                        )
-                    }
-                }
-                if (failed) {
-                    Spacer(Modifier.height(10.dp))
-                    LoadFailed("Couldn't load episodes.", key = "sd:retry") { attempt++ }
-                }
-                Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
-                val plot = dev.relay.tv.data.PlotText.clean(tmdb?.overview ?: info?.plot)
-                if (plot != null) {
-                    PlotBlock(
-                        plot, s.name, maxLines = if (compact) 3 else 4,
-                        fontSize = if (compact) 14.sp else 16.sp, lineHeight = if (compact) 20.sp else 23.sp, key = "sd:plot",
-                    )
                 }
             }
-            Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
-            if (seasonKeys.size > 1) {
+            item(key = "sd:episodes", contentType = "episodes") {
+                Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
+                if (seasonKeys.size > 1) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = side),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(seasonKeys) { k ->
+                            ListRow(
+                                "Season $k", { season = k }, Modifier.width(130.dp),
+                                selected = season == k, key = "season:${s.id}:$k",
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                val eps = (season ?: seasonKeys.firstOrNull())?.let { seasons[it] }.orEmpty()
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = side),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = side, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    items(seasonKeys) { k ->
-                        ListRow(
-                            "Season $k", { season = k }, Modifier.width(130.dp),
-                            selected = season == k, key = "season:${s.id}:$k",
+                    items(eps) { e ->
+                        val h = history.firstOrNull { it.key == "ep:${e.id}" }
+                        val idx = all.indexOf(e)
+                        PosterCard(
+                            title = "E${e.number}  ${e.title}",
+                            image = e.image ?: s.cover,
+                            onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
+                            onLongClick = { episodeMenu = e },
+                            key = "ep:${e.id}",
+                            parseTitle = false,
+                            width = if (compact) 210.dp else 250.dp,
+                            aspect = 16f / 9f,
+                            subtitle = when {
+                                dev.relay.tv.data.Marks.episodeKey(e.id) in watchedSet -> "Watched"
+                                h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
+                                e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
+                                else -> null
+                            },
+                            progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
-            val eps = (season ?: seasonKeys.firstOrNull())?.let { seasons[it] }.orEmpty()
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = side, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(eps) { e ->
-                    val h = history.firstOrNull { it.key == "ep:${e.id}" }
-                    val idx = all.indexOf(e)
-                    PosterCard(
-                        title = "E${e.number}  ${e.title}",
-                        image = e.image ?: s.cover,
-                        onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
-                        onLongClick = { episodeMenu = e },
-                        key = "ep:${e.id}",
-                        parseTitle = false,
-                        width = if (compact) 210.dp else 250.dp,
-                        aspect = 16f / 9f,
-                        subtitle = when {
-                            dev.relay.tv.data.Marks.episodeKey(e.id) in watchedSet -> "Watched"
-                            h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
-                            e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
-                            else -> null
-                        },
-                        progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
-                    )
-                }
+            item(key = "sd:cast", contentType = "rail") {
+                Spacer(Modifier.height(16.dp))
+                CastRow(tmdb?.people.orEmpty(), info?.cast, "sd")
             }
-            Spacer(Modifier.height(16.dp))
-            CastRow(tmdb?.people.orEmpty(), info?.cast, "sd")
-            MoreLikeThis(app.suggestions.ref(true, s.id), "sd")
+            item(key = "sd:more", contentType = "rail") {
+                MoreLikeThis(app.suggestions.ref(true, s.id), "sd")
+            }
         }
     }
     trailerFallback?.let { TrailerQrDialog(it) { trailerFallback = null } }
@@ -652,6 +812,109 @@ fun LoadFailed(text: String, key: String? = null, onRetry: () -> Unit) {
 
 /** Provider names often carry a language tag, year and region, e.g. "IN - Title (2026) (US)". */
 fun displayTitle(raw: String): String = TitleParts.parse(raw).title
+
+private class CompactAction(
+    val label: String,
+    val icon: ImageVector,
+    val active: Boolean = false,
+    val key: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun CompactActionBar(actions: List<CompactAction>) {
+    if (actions.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        actions.forEach { a ->
+            Focusable(
+                a.onClick,
+                Modifier.defaultMinSize(minWidth = 66.dp, minHeight = 56.dp),
+                key = a.key,
+                shape = RoundedCornerShape(10.dp),
+                scaleOnFocus = 1.03f,
+            ) { f ->
+                Column(
+                    Modifier
+                        .background(if (f) Palette.surface2 else Palette.surface)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        a.icon,
+                        contentDescription = a.label,
+                        tint = if (a.active) Palette.accent else Palette.text,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        a.label,
+                        color = if (a.active) Palette.accent else Palette.dim,
+                        fontSize = 11.sp,
+                        fontWeight = if (a.active) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun compactDownloadLabel(d: Download?): String = when {
+    d == null -> "Download"
+    d.done -> "Saved"
+    d.state == Download.FAILED -> "Retry"
+    d.state == Download.PAUSED -> "Paused"
+    d.total > 0 -> "${(d.fraction * 100).toInt()}%"
+    else -> "Saving"
+}
+
+/**
+ * Portrait header taking ~40% of the viewport height: soft ambient backdrop fading into the page
+ * background behind a crisp centered 2:3 poster, or a top-aligned backdrop crop when no poster exists.
+ */
+@Composable
+private fun PortraitPosterHeader(posterUrl: String?, backdropUrl: String?, height: Dp) {
+    val ctx = LocalContext.current
+    val bgUrl = backdropUrl ?: posterUrl
+    Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+        if (!bgUrl.isNullOrBlank()) {
+            val bgReq = remember(bgUrl) { ImageRequest.Builder(ctx).data(bgUrl).size(900, 600).crossfade(true).build() }
+            AsyncImage(
+                model = bgReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (posterUrl.isNullOrBlank()) 0.85f else 0.35f },
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Palette.bg.copy(alpha = 0.25f),
+                    0.55f to Color.Transparent,
+                    1f to Palette.bg,
+                ),
+            ),
+        )
+        if (!posterUrl.isNullOrBlank()) {
+            val posterReq = remember(posterUrl) { ImageRequest.Builder(ctx).data(posterUrl).size(400, 600).crossfade(false).build() }
+            AsyncImage(
+                model = posterReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxHeight(0.84f)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Palette.surface),
+            )
+        }
+    }
+}
 
 /** The page's backdrop across the whole screen, fading into the background on the left and at the bottom. */
 @Composable

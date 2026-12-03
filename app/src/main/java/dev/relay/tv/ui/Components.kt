@@ -58,7 +58,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import coil.request.ImageRequest
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -190,15 +194,17 @@ fun Focusable(
     val latestOnClick by rememberUpdatedState(onClick)
     val latestOnLongClick by rememberUpdatedState(onLongClick)
     val scale = remember { Animatable(1f) }
+    var hadFocus by remember { mutableStateOf(false) }
     val press = if (onLongClick != null) remember { OkPressTracker() } else null
 
     LaunchedEffect(focused) {
         if (focused) {
+            hadFocus = true
             FocusProbe.lastKey = key ?: FocusProbe.NO_KEY
             if (key != null) memory.lastKey = key
             latestOnFocused()
         }
-        scale.animateTo(if (focused) scaleOnFocus else 1f)
+        if (focused || hadFocus) scale.animateTo(if (focused) scaleOnFocus else 1f)
     }
 
     // Only items that can take focus are offered to Right from the sidebar and to focus restoring:
@@ -215,8 +221,10 @@ fun Focusable(
             .focusRequester(requester)
             .graphicsLayer {
                 val v = scale.value
-                scaleX = v
-                scaleY = v
+                if (v != 1f) {
+                    scaleX = v
+                    scaleY = v
+                }
             }
             .clip(shape)
             .border(if (focused) 3.dp else 1.dp, if (focused) Palette.accent else Color.Transparent, shape)
@@ -444,8 +452,13 @@ fun PosterCard(
                     fontSize = 26.sp, fontWeight = FontWeight.Bold,
                 )
                 if (!image.isNullOrBlank()) {
+                    val ctx = LocalContext.current
+                    val req = remember(image, aspect) {
+                        val (w, h) = if (aspect > 1.1f) 480 to 270 else 300 to 450
+                        ImageRequest.Builder(ctx).data(image).size(w, h).crossfade(false).build()
+                    }
                     AsyncImage(
-                        model = image,
+                        model = req,
                         contentDescription = null,
                         contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().padding(if (fit) 14.dp else 0.dp),
@@ -507,22 +520,20 @@ fun <T> Rail(
     content: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val side = if (maxWidth < 520.dp) 16.dp else 48.dp
-        Column(Modifier.padding(bottom = 20.dp)) {
-            Row(Modifier.padding(start = side, end = side, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-                Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
-                if (hint != null) {
-                    Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
-                }
+    val side = if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        Row(Modifier.padding(start = side, end = side, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            if (hint != null) {
+                Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
             }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(items, key = key, contentType = { "card" }) { content(it) }
-                if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
-            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(items, key = key, contentType = { "card" }) { content(it) }
+            if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
         }
     }
 }
@@ -856,24 +867,25 @@ fun ChannelTile(
  * what made lists stutter on TV graphics chips.
  */
 fun Modifier.fadeEdges(top: Dp = 20.dp, bottom: Dp = 28.dp, over: () -> Color = { Palette.bg }): Modifier = this
-    .drawWithContent {
-        drawContent()
+    .drawWithCache {
         val w = size.width
         val h = size.height
         val t = top.toPx()
         val b = bottom.toPx()
         val c = over()
-        if (t > 0f) {
-            drawRect(
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(0f to c, 1f to Color.Transparent, startY = 0f, endY = t),
-                size = androidx.compose.ui.geometry.Size(w, t),
-            )
-        }
-        if (b > 0f && h > b) {
-            drawRect(
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to c, startY = h - b, endY = h),
-                topLeft = androidx.compose.ui.geometry.Offset(0f, h - b),
-                size = androidx.compose.ui.geometry.Size(w, b),
-            )
+        val topBrush = if (t > 0f) androidx.compose.ui.graphics.Brush.verticalGradient(0f to c, 1f to Color.Transparent, startY = 0f, endY = t) else null
+        val botBrush = if (b > 0f && h > b) androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to c, startY = h - b, endY = h) else null
+        onDrawWithContent {
+            drawContent()
+            if (topBrush != null) {
+                drawRect(brush = topBrush, size = androidx.compose.ui.geometry.Size(w, t))
+            }
+            if (botBrush != null) {
+                drawRect(
+                    brush = botBrush,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, h - b),
+                    size = androidx.compose.ui.geometry.Size(w, b),
+                )
+            }
         }
     }

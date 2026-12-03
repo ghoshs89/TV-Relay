@@ -8,7 +8,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import dev.relay.tv.companion.CompanionDialog
 import dev.relay.tv.data.ChannelGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,9 +20,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +47,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.tv.BuildConfig
@@ -68,15 +88,15 @@ import java.util.Locale
 
 private enum class Edit { TMDB, RATINGS, AUDIO, SUBS, UA, XMLTV }
 
-private enum class SettingsPage(val title: String) {
-    PLAYBACK("Playback & subtitles"),
-    LIBRARY("Library & guide"),
-    PROFILES("Profiles & parental controls"),
-    ACCOUNT("Account & sync"),
-    APPEARANCE("Appearance"),
-    BACKUP("Backup & phone"),
-    ABOUT("About & diagnostics"),
-    ADVANCED("Advanced playback"),
+private enum class SettingsPage(val title: String, val subtitle: String, val icon: ImageVector) {
+    PLAYBACK("Playback & subtitles", "Auto-next, audio, subtitles, rewind", Icons.Filled.PlayArrow),
+    LIBRARY("Library & guide", "Languages, TMDB, MDBList, TorBox & add-ons", Icons.Filled.List),
+    PROFILES("Profiles & parental controls", "Profiles, kids age limits, parent PIN", Icons.Filled.Person),
+    ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.Settings),
+    APPEARANCE("Appearance", "Text size and display preferences", Icons.Filled.Star),
+    BACKUP("Backup & phone", "Export, restore, send keys from phone", Icons.Filled.Build),
+    ABOUT("About & diagnostics", "Updates, logs, library report", Icons.Filled.Info),
+    ADVANCED("Advanced playback", "Buffer, decoder, audio delay", Icons.Filled.Build),
 }
 
 private val TOP_SETTINGS_PAGES = SettingsPage.entries.filter { it != SettingsPage.ADVANCED }
@@ -226,11 +246,15 @@ fun SettingsTab() {
                 delay(50)
             }
         }
+        val compact = LocalConfiguration.current.screenWidthDp < 600
         LazyColumn(
             Modifier.fillMaxSize().fadeEdges(),
             state = list,
-            contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 16.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(
+                horizontal = if (compact) 16.dp else 36.dp,
+                vertical = if (compact) 12.dp else 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 6.dp),
         ) {
             val currentPage = page
             if (currentPage != null) {
@@ -247,13 +271,42 @@ fun SettingsTab() {
                     item { Section("Settings") }
                     items(TOP_SETTINGS_PAGES.size) { index ->
                         val category = TOP_SETTINGS_PAGES[index]
-                        ListRow(
-                            category.title,
-                            onClick = { restore = null; page = category },
-                            key = "settings:${category.name}",
-                            modifier = if (restore == category) observeTarget else Modifier,
-                            focusRequester = if (restore == category) focus else null,
-                        )
+                        if (compact) {
+                            Focusable(
+                                onClick = { restore = null; page = category },
+                                modifier = Modifier.fillMaxWidth().then(if (restore == category) observeTarget else Modifier),
+                                key = "settings:${category.name}",
+                                shape = RoundedCornerShape(10.dp),
+                                focusRequester = if (restore == category) focus else null,
+                                scaleOnFocus = 1.01f,
+                            ) { f ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(if (f) Palette.surface2 else Palette.surface)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(category.icon, contentDescription = null, tint = Palette.accent, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(category.title, color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(category.subtitle, color = Palette.dim, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text("›", color = Palette.dim, fontSize = Type.title)
+                                }
+                            }
+                        } else {
+                            ListRow(
+                                category.title,
+                                onClick = { restore = null; page = category },
+                                key = "settings:${category.name}",
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 900.dp).then(if (restore == category) observeTarget else Modifier),
+                                trailing = category.subtitle,
+                                icon = category.icon,
+                                focusRequester = if (restore == category) focus else null,
+                            )
+                        }
                     }
                 }
                 SettingsPage.PLAYBACK -> {
@@ -1316,9 +1369,23 @@ private fun Section(title: String) {
 
 @Composable
 private fun Info(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-        Text(label, Modifier.width(260.dp), color = Palette.dim, fontSize = Type.body)
-        Text(value, color = Palette.text, fontSize = Type.body)
+    val compact = LocalConfiguration.current.screenWidthDp < 600
+    if (compact) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Palette.surface.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(label, color = Palette.dim, fontSize = Type.caption)
+            Spacer(Modifier.height(2.dp))
+            Text(value, color = Palette.text, fontSize = Type.body)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().widthIn(max = 900.dp).padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(label, Modifier.width(220.dp), color = Palette.dim, fontSize = Type.body)
+            Text(value, Modifier.weight(1f), color = Palette.text, fontSize = Type.body)
+        }
     }
 }
 
@@ -1328,19 +1395,57 @@ private fun Setting(label: String, value: String, locked: Boolean, danger: Boole
         Info(label, "Locked on kids profiles")
         return
     }
-    ListRow(
-        label, onClick, Modifier.width(900.dp), key = "set:$label",
-        trailing = value.ifBlank { null }, textColor = if (danger) Palette.danger else Palette.text,
-    )
+    val compact = LocalConfiguration.current.screenWidthDp < 600
+    if (compact) {
+        Focusable(
+            onClick,
+            Modifier.fillMaxWidth(),
+            key = "set:$label",
+            shape = RoundedCornerShape(10.dp),
+            scaleOnFocus = 1.01f,
+        ) { f ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (f) Palette.surface2 else Palette.surface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    label,
+                    color = if (danger) Palette.danger else Palette.text,
+                    fontSize = Type.body,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (value.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        value,
+                        color = Palette.dim,
+                        fontSize = Type.small,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    } else {
+        ListRow(
+            label, onClick, Modifier.fillMaxWidth().widthIn(max = 900.dp), key = "set:$label",
+            trailing = value.ifBlank { null }, textColor = if (danger) Palette.danger else Palette.text,
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConfirmDialog(title: String, body: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     TvDialog(onDismiss) {
         Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(body, color = Palette.dim, fontSize = Type.body)
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Cancel", onDismiss)
             PillButton(action, onConfirm, danger = true)
         }
@@ -1365,6 +1470,7 @@ private fun offsetLabel(min: Int): String = when {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepperDialog(
     title: String,
@@ -1381,7 +1487,7 @@ private fun StepperDialog(
         Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(hint, fontSize = Type.small, color = Palette.dim)
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("−", onMinus, focusRequester = first)
             PillButton("+", onPlus)
             PillButton("Reset", onReset)
@@ -1391,6 +1497,7 @@ private fun StepperDialog(
 }
 
 /** Daily viewing time and bedtime for a kids profile, plus extra time for today. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
     val app = RelayApp.instance
@@ -1441,7 +1548,7 @@ private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
                 key = "kl:wake", trailing = p.wakeTime.ifBlank { KidsLimits.DEFAULT_WAKE },
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Done", onDismiss, primary = true)
             PillButton("Allow ${KidsLimits.EXTRA_MINUTES} more minutes now", {
                 store.allowExtra(pid, KidsLimits.EXTRA_MINUTES)

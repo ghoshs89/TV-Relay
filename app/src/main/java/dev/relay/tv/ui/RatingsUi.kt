@@ -4,11 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +49,12 @@ private val Popcorn = Color(0xFFF5C451)
 fun AssetSvg(path: String, modifier: Modifier, contentDescription: String? = null) {
     val ctx = LocalContext.current
     val request = remember(path) {
-        ImageRequest.Builder(ctx).data("file:///android_asset/$path").decoderFactory(SvgDecoder.Factory()).crossfade(false).build()
+        ImageRequest.Builder(ctx)
+            .data("file:///android_asset/$path")
+            .decoderFactory(SvgDecoder.Factory())
+            .size(120, 60)
+            .crossfade(false)
+            .build()
     }
     AsyncImage(model = request, contentDescription = contentDescription, modifier = modifier, contentScale = ContentScale.Fit)
 }
@@ -64,45 +71,76 @@ fun ratingsToShow(score: Score?, tmdbRating: Double?): List<Pair<RatingSource, I
  * The row under a film or series title: each source's logo, then its score in that source's own
  * style (IMDb 7.4, Letterboxd 3.7, Metacritic 79, Rotten Tomatoes 96%). Only sources that have a
  * score are drawn. [compact] is for the Home picture: IMDb and Rotten Tomatoes only.
+ * [scrollable] renders a single horizontal pill strip for narrow portrait phones.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RatingsRow(score: Score?, tmdbRating: Double?, modifier: Modifier = Modifier, compact: Boolean = false) {
+fun RatingsRow(
+    score: Score?,
+    tmdbRating: Double?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    scrollable: Boolean = false,
+) {
     val all = ratingsToShow(score, tmdbRating)
     val shown = if (compact) all.filter { it.first in compactSources } else all
     if (shown.isEmpty()) return
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        shown.forEach { (source, pct) -> RatingEntry(source, pct) }
+    if (scrollable) {
+        Row(
+            modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            shown.forEach { (source, pct) -> RatingBadge(source, pct) }
+        }
+    } else {
+        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shown.forEach { (source, pct) -> RatingEntry(source, pct) }
+        }
     }
 }
 
 private val compactSources = setOf(RatingSource.Imdb, RatingSource.Tomatoes)
 
 @Composable
+private fun RatingBadge(source: RatingSource, pct: Int) {
+    Row(
+        Modifier
+            .background(Palette.surface, RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RatingLogo(source, pct, compact = true)
+        Spacer(Modifier.width(6.dp))
+        Text(source.text(pct), color = Palette.text, fontSize = Type.small, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
 private fun RatingEntry(source: RatingSource, pct: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        RatingLogo(source, pct)
+        RatingLogo(source, pct, compact = false)
         Spacer(Modifier.width(7.dp))
-        Text(source.text(pct), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold)
+        Text(source.text(pct), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
 /** The source's logo at a common height; sources without a logo file get a small lettered chip. */
 @Composable
-private fun RatingLogo(source: RatingSource, pct: Int) {
-    val h = 22.dp
+private fun RatingLogo(source: RatingSource, pct: Int, compact: Boolean) {
+    val h = if (compact) 16.dp else 20.dp
     when (source) {
-        RatingSource.Imdb -> AssetSvg("logos/imdb.svg", Modifier.height(18.dp).width(36.dp), "IMDb")
-        RatingSource.Tmdb -> AssetSvg("logos/tmdb.svg", Modifier.height(h).width(31.dp), "TMDB")
+        RatingSource.Imdb -> AssetSvg("logos/imdb.svg", Modifier.height(if (compact) 14.dp else 17.dp).width(if (compact) 28.dp else 34.dp), "IMDb")
+        RatingSource.Tmdb -> AssetSvg("logos/tmdb.svg", Modifier.height(h).width(if (compact) 24.dp else 29.dp), "TMDB")
         RatingSource.Trakt -> AssetSvg("logos/trakt.svg", Modifier.size(h), "Trakt")
-        RatingSource.Letterboxd -> AssetSvg("logos/letterboxd.svg", Modifier.height(18.dp).width(38.dp), "Letterboxd")
+        RatingSource.Letterboxd -> AssetSvg("logos/letterboxd.svg", Modifier.height(if (compact) 14.dp else 17.dp).width(if (compact) 30.dp else 36.dp), "Letterboxd")
         RatingSource.Tomatoes ->
             AssetSvg(if (pct >= 60) "logos/tomato-fresh.svg" else "logos/tomato-rotten.svg", Modifier.size(h), "Rotten Tomatoes critics")
         RatingSource.Popcorn ->
-            if (pct >= 60) AssetSvg("logos/popcorn-full.svg", Modifier.height(h).width(17.dp), "Rotten Tomatoes audience")
+            if (pct >= 60) AssetSvg("logos/popcorn-full.svg", Modifier.height(h).width(if (compact) 13.dp else 16.dp), "Rotten Tomatoes audience")
             else PopcornMark(full = false)
         RatingSource.Metacritic -> AssetSvg("logos/metacritic.svg", Modifier.size(h), "Metacritic")
-        RatingSource.MetacriticUser -> NameChip("MC users")
+        RatingSource.MetacriticUser -> NameChip("MC")
         RatingSource.RogerEbert -> NameChip("Ebert")
         RatingSource.MyAnimeList -> NameChip("MAL")
     }
@@ -111,23 +149,34 @@ private fun RatingLogo(source: RatingSource, pct: Int) {
 @Composable
 private fun NameChip(name: String) {
     Text(
-        name, Modifier.border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-        color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.Bold,
+        name,
+        Modifier
+            .border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        color = Palette.dim, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
     )
 }
 
 /** The year, length and genres line, with the age certificate in an outlined box as on streaming apps. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MetaLine(parts: List<String>, certificate: String?) {
     if (parts.isEmpty() && certificate == null) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (parts.isNotEmpty()) Text(parts.joinToString("   ·   "), color = Palette.dim, fontSize = Type.body)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (parts.isNotEmpty()) {
+            Text(parts.joinToString("  ·  "), color = Palette.dim, fontSize = Type.body)
+        }
         if (certificate != null) {
-            if (parts.isNotEmpty()) Spacer(Modifier.width(12.dp))
             Text(
                 certificate,
-                Modifier.border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.SemiBold,
+                Modifier
+                    .border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
             )
         }
     }
