@@ -1325,7 +1325,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         override fun minAge(t: Series): Int? = titleMinAge(true, t.id)
         override fun id(t: Series): Int = t.id
         override fun category(t: Series): String = t.categoryId
-        override fun addedAt(t: Series): Long = t.lastModified
+        override fun addedAt(t: Series): Long = t.added
         override fun rating(t: Series): Double = t.rating
         override fun titleName(t: Series): String = t.name
     }
