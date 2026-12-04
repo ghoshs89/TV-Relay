@@ -792,24 +792,19 @@ private fun <T> Browser(
             val saved = memory.lastKey
             if (saved != null && !saved.startsWith("sp:")) return@LaunchedEffect
             kotlinx.coroutines.delay(150)
-            var settled = 0
             repeat(80) {
-                if (focusedCard[0] >= 0) {
-                    if (++settled >= 2) {
-                        dev.relay.tv.data.AppLog.d("Focus", "See all focused card ${focusedCard[0]} (${FocusProbe.lastKey})")
+                if (focusedCard[0] >= 0) return@LaunchedEffect
+                val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
+                if (card != null && !stale) {
+                    val ok = runCatching { card.requestFocus() }.isSuccess
+                    if (ok || memory.focusFirstMatching { !it.startsWith("sp:") }) {
+                        dev.relay.tv.data.AppLog.d("Focus", "See all focused card $first (${FocusProbe.lastKey})")
                         return@LaunchedEffect
                     }
-                } else {
-                    settled = 0
-                    val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
-                    val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
-                    if (card != null && !stale) {
-                        val ok = runCatching { card.requestFocus() }.isSuccess
-                        if (!ok) memory.focusFirstMatching { !it.startsWith("sp:") }
-                    } else if (items != null && items.isEmpty()) {
-                        runCatching { chipsEntry.requestFocus() }
-                        return@LaunchedEffect
-                    }
+                } else if (items != null && items.isEmpty()) {
+                    runCatching { chipsEntry.requestFocus() }
+                    return@LaunchedEffect
                 }
                 kotlinx.coroutines.delay(100)
             }
