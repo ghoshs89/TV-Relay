@@ -46,7 +46,9 @@ class TvNavigationTest {
             app.store.lastProfileId = profile.id
             app.store.parentPin = null
             app.session.profile = profile
+            app.session.autoPickDone = false
             app.session.autoStartDone = true
+            app.pendingPlay = null
             app.ui = UiState()
         }
         runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
@@ -58,9 +60,9 @@ class TvNavigationTest {
             // Home first, so the tab switch below isn't undone by start-up.
             if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
-            check(scenario, tab = 1, ready = "All", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
-            check(scenario, tab = 2, ready = "Browse all", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
-            check(scenario, tab = 3, ready = "Browse all", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
+            check(scenario, tab = 1, ready = "Sort & filter", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
+            check(scenario, tab = 2, ready = "Filter ▾", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
+            check(scenario, tab = 3, ready = "Filter ▾", chipPrefix = "sp:", listPrefix = "sr:", name = "Series")
         }
     }
 
@@ -70,6 +72,7 @@ class TvNavigationTest {
         repeat(3) {
             if (opened == null) {
                 scenario.onActivity { app.ui.tab = tab }
+                Thread.sleep(400)
                 opened = device.wait(Until.findObject(By.textContains(ready)), 8_000)
             }
         }
@@ -142,7 +145,7 @@ class TvNavigationTest {
         if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
         device.pressDPadCenter()
         // The grid's header (Back · name · Filter ▾ · Categories ▾).
-        if (device.wait(Until.findObject(By.text("Categories ▾")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
+        if (device.wait(Until.findObject(By.text("‹  Back")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
         step(name, "See all opened")
         var inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
         repeat(20) {
@@ -165,7 +168,7 @@ class TvNavigationTest {
             throw AssertionError("$name: Down from See all top chips must enter the grid (focus: ${FocusProbe.lastKey})")
         }
         device.pressBack()
-        if (device.wait(Until.findObject(By.textContains("Browse all")), 10_000) == null) {
+        if (device.wait(Until.gone(By.text("‹  Back")), 10_000) != true || device.wait(Until.findObject(By.text("Filter ▾")), 5_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
         }
         repeat(20) {
@@ -179,7 +182,7 @@ class TvNavigationTest {
     @Test fun dialogsLiveTopBarAndPerTabFocus() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open")
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             var opened: androidx.test.uiautomator.UiObject2? = null
             repeat(3) {
@@ -244,7 +247,7 @@ class TvNavigationTest {
             Thread.sleep(300)
             assertTrue("Left must reach sidebar before Movies switch (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
             scenario.onActivity { app.ui.tab = 2 }
-            if (device.wait(Until.findObject(By.textContains("Browse all")), 8_000) == null) {
+            if (device.wait(Until.findObject(By.textContains("Filter ▾")), 8_000) == null) {
                 throw AssertionError("Movies must open; showing: ${onScreen()}")
             }
             Thread.sleep(1_000)
