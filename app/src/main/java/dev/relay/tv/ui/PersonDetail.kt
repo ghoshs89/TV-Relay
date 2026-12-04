@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +53,8 @@ fun PersonDetailScreen(person: Tmdb.Person) {
     }
 
     val backFocus = remember { FocusRequester() }
-    InitialFocus(backFocus)
+    InitialFocus(backFocus, onlyIfNoMemory = true)
+    val side = if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
     val info = matches?.credits
     val photo = info?.photo ?: person.photo
     val bio = PlotText.clean(info?.bio)
@@ -67,7 +69,7 @@ fun PersonDetailScreen(person: Tmdb.Person) {
             .verticalScroll(rememberScrollState())
             .padding(vertical = 28.dp),
     ) {
-        Column(Modifier.padding(horizontal = 48.dp).widthIn(max = 880.dp)) {
+        Column(Modifier.padding(horizontal = side).widthIn(max = 880.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Box(Modifier.size(116.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initials(person.name), color = Palette.dim, fontSize = 30.sp, fontWeight = FontWeight.Bold)

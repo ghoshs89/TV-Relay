@@ -106,8 +106,13 @@ fun SearchTab() {
 
     val relay = useRelayKeyboard()
     val entry = remember { FocusRequester() }
-    // Opening Search goes straight to typing.
-    InitialFocus(entry)
+    val focusMemory = LocalFocusMemory.current
+    androidx.compose.runtime.DisposableEffect(focusMemory, entry) {
+        focusMemory.register("search:input", entry)
+        onDispose { focusMemory.unregister("search:input", entry) }
+    }
+    // Opening Search goes straight to typing unless returning with saved focus.
+    InitialFocus(entry, onlyIfNoMemory = true)
 
     val r = results
     val resultRows: LazyListScope.() -> Unit = {

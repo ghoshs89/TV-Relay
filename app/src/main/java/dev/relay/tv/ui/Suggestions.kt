@@ -166,7 +166,10 @@ class Suggestions(private val app: RelayApp) {
             }
             val match = matcher(recs.values.flatten())
             val fromTmdb = Recommendations.fromTmdb(seeds, recs, match, filter, langs)
-            if (fromTmdb.forYou.size >= 6) fromTmdb else merge(fromTmdb, local(seeds, filter, langs, kidsPool))
+            val served = fromTmdb.because.map { TitleVersions.groupKey(it.first.title) }.toSet()
+            val underServed = seeds.filter { TitleVersions.groupKey(it.title) !in served }
+            if (fromTmdb.forYou.size >= 6 && underServed.isEmpty()) fromTmdb
+            else merge(fromTmdb, local(if (fromTmdb.forYou.size < 6) seeds else underServed, filter, langs, kidsPool))
         } else {
             local(seeds, filter, langs, kidsPool)
         }
@@ -251,20 +254,26 @@ class Suggestions(private val app: RelayApp) {
         return out
     }
 
-    /** TMDB's rows first, topped up from the library's own ranking. */
+    /** TMDB's rows first, topped up and sorted by seed recency/score from the library's own ranking. */
     private fun merge(a: Recommendations.Rows, b: Recommendations.Rows): Recommendations.Rows {
-        val forYou = (a.forYou + b.forYou).distinctBy { TitleVersions.groupKey(it.title) }.take(Recommendations.ROW)
-        val because = (a.because + b.because).distinctBy { TitleVersions.groupKey(it.first.title) }.take(2)
+        val forYou = (a.forYou + b.forYou)
+            .distinctBy { TitleVersions.groupKey(it.title) }
+            .sortedWith(compareByDescending<Recommendations.Pick> { it.score }.thenBy { it.title.name })
+            .take(Recommendations.ROW)
+        val because = (a.because + b.because)
+            .distinctBy { TitleVersions.groupKey(it.first.title) }
+            .sortedByDescending { it.first.weight }
+            .take(2)
         return Recommendations.Rows(forYou, because)
     }
 
     /**
-     * The titles the library ranking looks at: recently added and top rated films and series, and the
-     * seeds' own categories. Bounded, so a library of 166,000 films costs the same as a small one.
+     * The titles the library ranking looks at: recently added and top rated films and series, plus the
+     * seeds' own categories and same-language-family titles across categories. Bounded so large libraries stay fast.
      */
     private fun pool(seeds: List<Recommendations.Seed>): List<TitleRef> {
         val c = app.catalog
-        val out = ArrayList<TitleRef>(6000)
+        val out = ArrayList<TitleRef>(7000)
         fun m(list: List<dev.relay.tv.data.Movie>) = list.forEach { out += TitleRef.of(it, c.movieLang(it.id), c.vodCatKindOf(it.categoryId)) }
         fun s(list: List<dev.relay.tv.data.Series>) = list.forEach { out += TitleRef.of(it, c.seriesLang(it.id), c.seriesCatKindOf(it.categoryId)) }
         m(c.moviesByAdded.take(1500)); m(c.moviesByRating.take(1500))
@@ -272,6 +281,17 @@ class Suggestions(private val app: RelayApp) {
         for (seed in seeds) {
             if (seed.title.tv) s(c.seriesByCat[seed.title.categoryId].orEmpty().take(400))
             else m(c.moviesByCat[seed.title.categoryId].orEmpty().take(400))
+        }
+        val seedLangs = seeds.mapNotNull { it.title.lang }.distinct()
+        for (lang in seedLangs) {
+            if (seeds.any { !it.title.tv && it.title.lang == lang }) {
+                m(c.moviesByAdded.asSequence().filter { Recommendations.sameLangFamily(lang, c.movieLang(it.id)) }.take(200).toList())
+                m(c.moviesByRating.asSequence().filter { Recommendations.sameLangFamily(lang, c.movieLang(it.id)) }.take(200).toList())
+            }
+            if (seeds.any { it.title.tv && it.title.lang == lang }) {
+                s(c.seriesByAdded.asSequence().filter { Recommendations.sameLangFamily(lang, c.seriesLang(it.id)) }.take(150).toList())
+                s(c.seriesByRating.asSequence().filter { Recommendations.sameLangFamily(lang, c.seriesLang(it.id)) }.take(150).toList())
+            }
         }
         return out.distinctBy { it.key }
     }
@@ -382,10 +402,21 @@ class Suggestions(private val app: RelayApp) {
         }
         val match = matcher(tmdb.orEmpty())
         val c = app.catalog
-        val candidates = if (title.tv) c.seriesByCat[title.categoryId].orEmpty().take(300).mapNotNull { ref(true, it.id) } +
-            c.seriesByRating.take(400).mapNotNull { ref(true, it.id) }
-        else c.moviesByCat[title.categoryId].orEmpty().take(300).mapNotNull { ref(false, it.id) } +
-            c.moviesByRating.take(400).mapNotNull { ref(false, it.id) }
+        val candidates = if (title.tv) {
+            val langPool = if (title.lang == null) emptyList()
+            else c.seriesByAdded.asSequence().filter { Recommendations.sameLangFamily(title.lang, c.seriesLang(it.id)) }.take(200).mapNotNull { ref(true, it.id) }.toList() +
+                c.seriesByRating.asSequence().filter { Recommendations.sameLangFamily(title.lang, c.seriesLang(it.id)) }.take(200).mapNotNull { ref(true, it.id) }.toList()
+            (c.seriesByCat[title.categoryId].orEmpty().take(300).mapNotNull { ref(true, it.id) } +
+                langPool +
+                c.seriesByRating.take(400).mapNotNull { ref(true, it.id) }).distinctBy { it.key }
+        } else {
+            val langPool = if (title.lang == null) emptyList()
+            else c.moviesByAdded.asSequence().filter { Recommendations.sameLangFamily(title.lang, c.movieLang(it.id)) }.take(200).mapNotNull { ref(false, it.id) }.toList() +
+                c.moviesByRating.asSequence().filter { Recommendations.sameLangFamily(title.lang, c.movieLang(it.id)) }.take(200).mapNotNull { ref(false, it.id) }.toList()
+            (c.moviesByCat[title.categoryId].orEmpty().take(300).mapNotNull { ref(false, it.id) } +
+                langPool +
+                c.moviesByRating.take(400).mapNotNull { ref(false, it.id) }).distinctBy { it.key }
+        }
         val pool = if (kidsOnly) (candidates + kidsCandidates(allowed(restrict, s.hiddenCats))).distinctBy { it.key } else candidates
         Recommendations.moreLikeThis(title, tmdb, match, pool, filter, app.session.langRank(s))
     }

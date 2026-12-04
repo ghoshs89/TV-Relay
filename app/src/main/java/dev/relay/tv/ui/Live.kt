@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -53,6 +54,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -277,6 +283,9 @@ fun LiveTab() {
     }
     val inSubCat = (cat != UiState.FAV && cat != UiState.HISTORY && cat != UiState.ALL) || activeKind != null
 
+    androidx.activity.compose.BackHandler(enabled = ui.liveGrid) { ui.liveGrid = false }
+    val channelRequesters = remember { HashMap<Int, FocusRequester>() }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 600.dp
         val showPanel = (isTv || !narrow) && (isTv || focused.value != null)
@@ -286,7 +295,15 @@ fun LiveTab() {
             // Horizontally scrollable slim bar so all 7 controls stay reachable at 360 dp:
             // Favourites, Recent, All, Categories ▾, Sort & filter ▾, Guide, Find.
             LazyRow(
-                Modifier.fillMaxWidth().fadeEdges(),
+                Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || channels.isEmpty()) false
+                        else {
+                            val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
+                            target != null && runCatching { target.requestFocus() }.isSuccess
+                        }
+                    },
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -363,6 +380,11 @@ fun LiveTab() {
                         contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
                         itemsIndexed(channels, key = { _, c -> c.id }, contentType = { _, _ -> "channel" }) { i, ch ->
+                            val rowRequester = remember(ch.id) { FocusRequester() }
+                            DisposableEffect(i, rowRequester) {
+                                channelRequesters[i] = rowRequester
+                                onDispose { if (channelRequesters[i] === rowRequester) channelRequesters.remove(i) }
+                            }
                             ChannelRow(
                                 ch,
                                 fav = ch.id in favSet,
@@ -376,6 +398,7 @@ fun LiveTab() {
                                     }
                                 },
                                 onInfo = if (narrow && !isTv) ({ infoChannel = ch }) else null,
+                                focusRequester = rowRequester,
                                 onClick = { Playback.live(ctx, channels, i) },
                             )
                         }
@@ -552,8 +575,15 @@ private fun liveSelection(store: Store, pid: String, cat: String, groups: List<C
 }
 
 @Composable
-internal fun Chip(label: String, on: Boolean, key: String, compact: Boolean = false, onClick: () -> Unit) {
-    Focusable(onClick, key = key, shape = RoundedCornerShape(50), scaleOnFocus = 1.06f) { f ->
+internal fun Chip(
+    label: String,
+    on: Boolean,
+    key: String,
+    compact: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    Focusable(onClick, key = key, shape = RoundedCornerShape(50), focusRequester = focusRequester, scaleOnFocus = 1.06f) { f ->
         Text(
             if (on && !compact) "✓ $label" else label,
             Modifier
@@ -594,6 +624,7 @@ private fun ChannelRow(
     onFocused: () -> Unit,
     onToggleFav: () -> Unit,
     onInfo: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val catalog = RelayApp.instance.catalog
@@ -610,7 +641,7 @@ private fun ChannelRow(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Focusable(
         onClick, Modifier.weight(1f).height(66.dp), key = "ch:${ch.id}",
-        shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onToggleFav,
+        shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onToggleFav,
     ) { f ->
         Row(
             Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface).padding(horizontal = 12.dp),

@@ -159,8 +159,8 @@ fun AppRoot() {
         Box(Modifier.fillMaxSize().background(Palette.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val top = nav.stack.lastIndex
             nav.stack.forEachIndexed { i, route ->
-                // Home stays composed underneath detail pages so its scroll and focus survive "back".
-                if (i == top || route == Route.Home) {
+                // Home and the immediate parent route stay composed underneath detail pages so scroll and focus survive "back".
+                if (i >= top - 1 || route == Route.Home) {
                     key(i) {
                         CompositionLocalProvider(
                             LocalFocusEnabled provides (i == top),

@@ -92,4 +92,42 @@ class RecommendationsTest {
         assertEquals(listOf(1), seeds.map { it.title.id })
         assertEquals("Because you saved Dune", seeds.single().becauseLabel)
     }
+
+    @Test
+    fun bengaliMovieMatchesCrossCategoryBengaliAndBangladeshiTitles() {
+        val seed = m(101, "Phool Pishi O Edward", cat = "bn_new", kind = null, lang = Langs.BN, year = "2026")
+        val bnOtherCat = m(102, "Belaseshe", cat = "bn_classic", kind = null, lang = Langs.BN, year = "2015")
+        val bdOtherCat = m(103, "Hawa", cat = "bd_hits", kind = null, lang = Langs.BD, year = "2022")
+        val englishSameYear = m(104, "The Weight", cat = "en_2026", kind = null, lang = Langs.EN, year = "2026")
+        assertTrue(Recommendations.likeness(seed, bnOtherCat) >= 1.0)
+        assertTrue(Recommendations.likeness(seed, bdOtherCat) >= 1.0)
+        assertEquals(0.0, Recommendations.likeness(seed, englishSameYear), 0.0001)
+    }
+
+    @Test
+    fun bengaliMoreLikeThisPrefersBengaliOverEnglishAndSupplementsSparseTmdb() {
+        val seed = m(101, "Phool Pishi O Edward", tmdb = "5001", cat = "bn_new", kind = null, lang = Langs.BN, year = "2026")
+        val enRec = m(201, "Some English Mystery", tmdb = "6001", cat = "en_drama", kind = "drama", lang = Langs.EN, year = "2025")
+        val bnRec = m(202, "Sonar Kella", tmdb = "6002", cat = "bn_classic", kind = null, lang = Langs.BN, year = "1974")
+        val bnLocal = m(203, "Byomkesh Bakshi", tmdb = null, cat = "bn_classic", kind = null, lang = Langs.BN, year = "2023")
+        val all = listOf(seed, enRec, bnRec, bnLocal)
+        val filter = Recommendations.Filter(emptySet(), emptyMap()) { true }
+        val tmdb = listOf(rec("6001", "Some English Mystery"), rec("6002", "Sonar Kella"))
+        val more = Recommendations.moreLikeThis(seed, tmdb, { r -> all.filter { it.tmdbId == r.id } }, all, filter, langs)
+        assertEquals(listOf(202, 201, 203), more.map { it.id })
+    }
+
+    @Test
+    fun becauseRowsIncludeMostRecentBengaliSeedAndRankBengaliPicksFirst() {
+        val bnSeed = m(301, "Phool Pishi O Edward", cat = "bn_2026", kind = null, lang = Langs.BN, year = "2026")
+        val bnPicks = (1..5).map { i -> m(310 + i, "Bengali Film $i", cat = "bn_all", kind = null, lang = Langs.BN, year = "202$i") }
+        val enPicks = (1..5).map { i -> m(410 + i, "English Film $i", cat = "en_all", kind = "drama", lang = Langs.EN, year = "202$i") }
+        val all = listOf(bnSeed) + bnPicks + enPicks
+        val hist = listOf(watched(301, 900))
+        val seeds = Recommendations.seeds(hist, emptyList(), { tv, id -> if (tv) null else all.firstOrNull { it.id == id } })
+        val filter = Recommendations.Filter(Recommendations.seen(hist) { tv, id -> if (tv) null else all.firstOrNull { it.id == id } }, emptyMap()) { true }
+        val rows = Recommendations.local(seeds, all, filter, langs, 0)
+        assertEquals("Because you watched Phool Pishi O Edward", rows.because.first().first.becauseLabel)
+        assertTrue(rows.because.first().second.all { it.title.lang == Langs.BN })
+    }
 }

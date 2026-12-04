@@ -1245,6 +1245,7 @@ class PlayerActivity : ComponentActivity() {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stillWatching.onAutoAdvance(SystemClock.elapsedRealtime())) {
                 askStillWatching()
             }
+            prefetchUpNextSimilar(currentItem())
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -1264,6 +1265,7 @@ class PlayerActivity : ComponentActivity() {
                     handler.postDelayed(clearLiveRetries, 8_000)
                 } else {
                     liveRetries = 0
+                    prefetchUpNextSimilar(currentItem())
                 }
                 if (player.duration != C.TIME_UNSET) lastDuration = player.duration
                 // A stream with sound but no picture never renders a first frame: the poster gives way to the controls.
@@ -1459,6 +1461,31 @@ class PlayerActivity : ComponentActivity() {
     private var upNextPick: dev.relay.tv.data.Recommendations.Pick? = null
     private var upNextLaunching = false
     private var finishedOnLeave = false
+    private var upNextSimilarFor: String? = null
+    private var upNextSimilar: List<dev.relay.tv.data.TitleRef> = emptyList()
+    private var upNextSimilarJob: Job? = null
+
+    private fun currentTitleRef(item: PlayItem): dev.relay.tv.data.TitleRef? = when (item.kind) {
+        "movie" -> item.streamId.toIntOrNull()?.let { app.suggestions.ref(false, it) }
+        "episode" -> item.seriesId?.let { app.suggestions.ref(true, it) }
+        else -> null
+    }
+
+    private fun prefetchUpNextSimilar(item: PlayItem?) {
+        if (req.live || item == null || item.key == upNextSimilarFor) return
+        val ref = currentTitleRef(item) ?: return
+        upNextSimilarFor = item.key
+        upNextSimilar = emptyList()
+        upNextSimilarJob?.cancel()
+        upNextSimilarJob = lifecycleScope.launch {
+            try {
+                upNextSimilar = app.suggestions.moreLikeThis(ref)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private fun updateUpNext() {
         if (!::player.isInitialized || !::upNext.isInitialized || req.live) return
@@ -1474,13 +1501,23 @@ class PlayerActivity : ComponentActivity() {
                 upNext.show("Up next in ${offer.secondsLeft} s", listOfNotNull(next?.title, next?.subtitle).joinToString(" · "))
             }
             UpNextRules.Recommend -> {
-                // Only this profile's own recommendations (worked out with its kids and hidden-category rules).
+                // Prefer titles similar to what just finished (e.g. another Bengali film), then profile's Watch Next.
                 val state = app.suggestions.state.takeIf { it.stamp.startsWith(req.profileId + "|") }
+                val currentRef = currentTitleRef(item)
                 val currentKey = if (item.kind == "episode" && item.seriesId != null) "series:${item.seriesId}" else item.key
-                val pick = state?.rows?.forYou?.firstOrNull { p ->
-                    p.title.key != currentKey &&
-                        if (p.title.tv) app.catalog.seriesById.containsKey(p.title.id) else app.catalog.movieById.containsKey(p.title.id)
+                fun inCatalog(t: dev.relay.tv.data.TitleRef) =
+                    t.key != currentKey && (if (t.tv) app.catalog.seriesById.containsKey(t.id) else app.catalog.movieById.containsKey(t.id))
+                val simPick = upNextSimilar.firstOrNull(::inCatalog)?.let { sim ->
+                    val label = "Similar to ${dev.relay.tv.data.TitleParts.parse(item.title).title}"
+                    dev.relay.tv.data.Recommendations.Pick(sim, label, 1.0)
                 }
+                val pick = simPick
+                    ?: currentRef?.lang?.let { lang ->
+                        state?.rows?.forYou?.firstOrNull { p ->
+                            inCatalog(p.title) && dev.relay.tv.data.Recommendations.sameLangFamily(lang, p.title.lang)
+                        }
+                    }
+                    ?: state?.rows?.forYou?.firstOrNull { p -> inCatalog(p.title) }
                 upNextPick = pick
                 if (pick == null) return upNext.hide()
                 upNext.show(pick.reason, dev.relay.tv.data.TitleParts.parse(pick.title.name).title)

@@ -111,6 +111,7 @@ fun MoviesTab() {
         ui.movieDubbedFilter = dubbed
         ui.movieSort = TitleSort.DEFAULT
         ui.movieSeeAllTitle = name
+        ui.movieSeeAllFocus.lastKey = null
         ui.movieSeeAll = true
         ui.movieAgeBand = null
     }
@@ -225,98 +226,106 @@ fun MoviesTab() {
         }
         return
     }
-    // "See all": Back returns to the rows where they were.
-    androidx.activity.compose.BackHandler { ui.movieSeeAll = false }
-
-    val fixedLangView = ui.movieCat.startsWith(LANG)
-    val activeLang = if (fixedLangView) null else ui.movieLangFilter
-    // A row's genre (including Music on kids profiles) carries into its "See all".
-    val activeKind = ui.movieKindFilter
-    val list = rememberTitleList(
-        "Movies",
-        titleQuery(
-            ui.movieCat, "movie", "vod",
-            if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
-            kidsAge?.let { a -> ui.movieAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.movieAgeBand?.first,
-            ui.movieSort,
-        ).copy(
-            kidsProfileId = pid.takeIf { kidsAge != null },
-            kidsApprovals = catalog.kidsApprovals(),
-        ),
-        titleGeneration(catalog), ui.movieLists, catalog.movieSource,
-    )
-    // Enrich visible Hindi/India/Asia/Dubbed/Kids movies via TMDB/MDBList in background.
-    val visibleHeadId = list.items?.firstOrNull()?.id
-    LaunchedEffect(ui.movieCat, activeLang, ui.movieDubbedFilter, visibleHeadId) {
-        val items = list.items ?: return@LaunchedEffect
-        val catName = catalog.vodCatName(ui.movieCat).uppercase()
-        val shouldEnrich = ui.movieDubbedFilter ||
-            activeLang == Langs.HI ||
-            ui.movieCat == "$LANG${Langs.HI}" ||
-            "HINDI" in catName || "INDIA" in catName || "ASIA" in catName || "DUB" in catName ||
-            "KIDS" in catName || "ANIME" in catName
-        if (shouldEnrich) app.enricher.enqueueVisibleMovies(items)
+    val rowsMemory = LocalFocusMemory.current
+    val closeSeeAll: () -> Unit = {
+        ui.movieSeeAll = false
+        rowsMemory.restoreTick++
     }
+    CompositionLocalProvider(LocalFocusMemory provides ui.movieSeeAllFocus) {
+        FocusRestorer()
+        // "See all": Back returns to the rows where they were.
+        androidx.activity.compose.BackHandler { closeSeeAll() }
 
-    var focusedHero by remember { mutableStateOf<HeroFocus?>(null) }
-    val firstHero = remember(list.items?.firstOrNull()?.id, catalog.langVersion) {
-        list.items?.firstOrNull()?.let { m ->
-            HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id))
-        }
-    }
-
-    Browser(
-        cats = cats,
-        selected = ui.movieCat,
-        // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
-        onSelect = { id ->
-            val c = cats.firstOrNull { it.id == id }
-            openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Movies", null, null, false)
-        },
-        counts = { id -> lists.ids(id)?.size ?: catalog.moviesByCat[id]?.size },
-        gridState = ui.movieGrid,
-        items = list.items,
-        itemKey = { it.id },
-        stale = list.stale,
-        empty = when {
-            catalog.loading && catalog.movies.isEmpty() -> "Loading movies…"
-            activeLang != null || activeKind != null || ui.movieDubbedFilter -> "No movies match these filters."
-            ui.movieCat == UiState.FAV -> "Movies you add to My list show up here."
-            ui.movieCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
-            else -> "Nothing here."
-        },
-        pinnedIds = remember(s.pinnedVod) { s.pinnedVod.toSet() },
-        langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
-        activeLang = activeLang,
-        onLangSelect = { ui.movieLangFilter = if (activeLang == it) null else it },
-        dubbedOnly = ui.movieDubbedFilter,
-        onDubbedToggle = { ui.movieDubbedFilter = !ui.movieDubbedFilter },
-        kindChips = availableKinds,
-        activeKind = activeKind,
-        onKindSelect = { ui.movieKindFilter = if (activeKind == it) null else it },
-        sort = ui.movieSort,
-        onSortSelect = { ui.movieSort = it },
-        onClearFilters = {
-            ui.movieLangFilter = null
-            ui.movieKindFilter = null
-            ui.movieDubbedFilter = false
-            ui.movieSort = TitleSort.DEFAULT
-        },
-        hero = focusedHero ?: firstHero,
-        pickerTitle = "Movie categories",
-        header = ui.movieSeeAllTitle.ifBlank { "Movies" },
-        onBack = { ui.movieSeeAll = false },
-    ) { m ->
-        val rt = posterScore("m", m.id)
-        val tp = remember(m.name, m.year) { TitleParts.parse(m.name, m.year) }
-        val sub = remember(tp, m.rating) { listOfNotNull(tp.year, tp.region, m.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
-        PosterCard(
-            m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "mv:${m.id}", titleParts = tp,
-            subtitle = sub,
-            badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
-            onFocused = { focusedHero = HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) },
+        val fixedLangView = ui.movieCat.startsWith(LANG)
+        val activeLang = if (fixedLangView) null else ui.movieLangFilter
+        // A row's genre (including Music on kids profiles) carries into its "See all".
+        val activeKind = ui.movieKindFilter
+        val list = rememberTitleList(
+            "Movies",
+            titleQuery(
+                ui.movieCat, "movie", "vod",
+                if (ui.movieCat == UiState.FAV) store.favs(pid) else null,
+                restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.movieDubbedFilter,
+                kidsAge?.let { a -> ui.movieAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.movieAgeBand?.first,
+                ui.movieSort,
+            ).copy(
+                kidsProfileId = pid.takeIf { kidsAge != null },
+                kidsApprovals = catalog.kidsApprovals(),
+            ),
+            titleGeneration(catalog), ui.movieLists, catalog.movieSource,
         )
+        // Enrich visible Hindi/India/Asia/Dubbed/Kids movies via TMDB/MDBList in background.
+        val visibleHeadId = list.items?.firstOrNull()?.id
+        LaunchedEffect(ui.movieCat, activeLang, ui.movieDubbedFilter, visibleHeadId) {
+            val items = list.items ?: return@LaunchedEffect
+            val catName = catalog.vodCatName(ui.movieCat).uppercase()
+            val shouldEnrich = ui.movieDubbedFilter ||
+                activeLang == Langs.HI ||
+                ui.movieCat == "$LANG${Langs.HI}" ||
+                "HINDI" in catName || "INDIA" in catName || "ASIA" in catName || "DUB" in catName ||
+                "KIDS" in catName || "ANIME" in catName
+            if (shouldEnrich) app.enricher.enqueueVisibleMovies(items)
+        }
+
+        var focusedHero by remember { mutableStateOf<HeroFocus?>(null) }
+        val firstHero = remember(list.items?.firstOrNull()?.id, catalog.langVersion) {
+            list.items?.firstOrNull()?.let { m ->
+                HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id))
+            }
+        }
+
+        Browser(
+            cats = cats,
+            selected = ui.movieCat,
+            // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
+            onSelect = { id ->
+                val c = cats.firstOrNull { it.id == id }
+                openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Movies", null, null, false)
+            },
+            counts = { id -> lists.ids(id)?.size ?: catalog.moviesByCat[id]?.size },
+            gridState = ui.movieGrid,
+            items = list.items,
+            itemKey = { it.id },
+            stale = list.stale,
+            empty = when {
+                catalog.loading && catalog.movies.isEmpty() -> "Loading movies…"
+                activeLang != null || activeKind != null || ui.movieDubbedFilter -> "No movies match these filters."
+                ui.movieCat == UiState.FAV -> "Movies you add to My list show up here."
+                ui.movieCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
+                else -> "Nothing here."
+            },
+            pinnedIds = remember(s.pinnedVod) { s.pinnedVod.toSet() },
+            langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
+            activeLang = activeLang,
+            onLangSelect = { ui.movieLangFilter = if (activeLang == it) null else it },
+            dubbedOnly = ui.movieDubbedFilter,
+            onDubbedToggle = { ui.movieDubbedFilter = !ui.movieDubbedFilter },
+            kindChips = availableKinds,
+            activeKind = activeKind,
+            onKindSelect = { ui.movieKindFilter = if (activeKind == it) null else it },
+            sort = ui.movieSort,
+            onSortSelect = { ui.movieSort = it },
+            onClearFilters = {
+                ui.movieLangFilter = null
+                ui.movieKindFilter = null
+                ui.movieDubbedFilter = false
+                ui.movieSort = TitleSort.DEFAULT
+            },
+            hero = focusedHero ?: firstHero,
+            pickerTitle = "Movie categories",
+            header = ui.movieSeeAllTitle.ifBlank { "Movies" },
+            onBack = closeSeeAll,
+        ) { m ->
+            val rt = posterScore("m", m.id)
+            val tp = remember(m.name, m.year) { TitleParts.parse(m.name, m.year) }
+            val sub = remember(tp, m.rating) { listOfNotNull(tp.year, tp.region, m.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
+            PosterCard(
+                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "mv:${m.id}", titleParts = tp,
+                subtitle = sub,
+                badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
+                onFocused = { focusedHero = HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) },
+            )
+        }
     }
 }
 
@@ -358,6 +367,7 @@ fun SeriesTab() {
         ui.seriesDubbedFilter = dubbed
         ui.seriesSort = TitleSort.DEFAULT
         ui.seriesSeeAllTitle = name
+        ui.seriesSeeAllFocus.lastKey = null
         ui.seriesSeeAll = true
         ui.seriesAgeBand = null
     }
@@ -472,97 +482,105 @@ fun SeriesTab() {
         }
         return
     }
-    // "See all": Back returns to the rows where they were.
-    androidx.activity.compose.BackHandler { ui.seriesSeeAll = false }
-
-    val fixedLangView = ui.seriesCat.startsWith(LANG)
-    val activeLang = if (fixedLangView) null else ui.seriesLangFilter
-    // A row's genre (including Music on kids profiles) carries into its "See all".
-    val activeKind = ui.seriesKindFilter
-    val list = rememberTitleList(
-        "Series",
-        titleQuery(
-            ui.seriesCat, "series", "series",
-            if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
-            restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
-            kidsAge?.let { a -> ui.seriesAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.seriesAgeBand?.first,
-            ui.seriesSort,
-        ).copy(
-            kidsProfileId = pid.takeIf { kidsAge != null },
-            kidsApprovals = catalog.kidsApprovals(),
-        ),
-        titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
-    )
-    val visibleHeadId = list.items?.firstOrNull()?.id
-    LaunchedEffect(ui.seriesCat, activeLang, ui.seriesDubbedFilter, visibleHeadId) {
-        val items = list.items ?: return@LaunchedEffect
-        val catName = catalog.seriesCatName(ui.seriesCat).uppercase()
-        val shouldEnrich = ui.seriesDubbedFilter ||
-            activeLang == Langs.HI ||
-            ui.seriesCat == "$LANG${Langs.HI}" ||
-            "HINDI" in catName || "INDIA" in catName || "ASIA" in catName || "DUB" in catName ||
-            "KIDS" in catName || "ANIME" in catName
-        if (shouldEnrich) app.enricher.enqueueVisibleSeries(items)
+    val rowsMemory = LocalFocusMemory.current
+    val closeSeeAll: () -> Unit = {
+        ui.seriesSeeAll = false
+        rowsMemory.restoreTick++
     }
+    CompositionLocalProvider(LocalFocusMemory provides ui.seriesSeeAllFocus) {
+        FocusRestorer()
+        // "See all": Back returns to the rows where they were.
+        androidx.activity.compose.BackHandler { closeSeeAll() }
 
-    var focusedHero by remember { mutableStateOf<HeroFocus?>(null) }
-    val firstHero = remember(list.items?.firstOrNull()?.id, catalog.langVersion) {
-        list.items?.firstOrNull()?.let { sr ->
-            HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id))
-        }
-    }
-
-    Browser(
-        cats = cats,
-        selected = ui.seriesCat,
-        // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
-        onSelect = { id ->
-            val c = cats.firstOrNull { it.id == id }
-            openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Series", null, null, false)
-        },
-        counts = { id -> lists.ids(id)?.size ?: catalog.seriesByCat[id]?.size },
-        gridState = ui.seriesGrid,
-        items = list.items,
-        itemKey = { it.id },
-        stale = list.stale,
-        empty = when {
-            catalog.loading && catalog.series.isEmpty() -> "Loading series…"
-            activeLang != null || activeKind != null || ui.seriesDubbedFilter -> "No series match these filters."
-            ui.seriesCat == UiState.FAV -> "Series you add to My list show up here."
-            ui.seriesCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
-            else -> "Nothing here."
-        },
-        pinnedIds = remember(s.pinnedSeries) { s.pinnedSeries.toSet() },
-        langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
-        activeLang = activeLang,
-        onLangSelect = { ui.seriesLangFilter = if (activeLang == it) null else it },
-        dubbedOnly = ui.seriesDubbedFilter,
-        onDubbedToggle = { ui.seriesDubbedFilter = !ui.seriesDubbedFilter },
-        kindChips = availableKinds,
-        activeKind = activeKind,
-        onKindSelect = { ui.seriesKindFilter = if (activeKind == it) null else it },
-        sort = ui.seriesSort,
-        onSortSelect = { ui.seriesSort = it },
-        onClearFilters = {
-            ui.seriesLangFilter = null
-            ui.seriesKindFilter = null
-            ui.seriesDubbedFilter = false
-            ui.seriesSort = TitleSort.DEFAULT
-        },
-        hero = focusedHero ?: firstHero,
-        pickerTitle = "Series categories",
-        header = ui.seriesSeeAllTitle.ifBlank { "Series" },
-        onBack = { ui.seriesSeeAll = false },
-    ) { sr ->
-        val rt = posterScore("s", sr.id)
-        val tp = remember(sr.name, sr.year) { TitleParts.parse(sr.name, sr.year) }
-        val sub = remember(tp, sr.rating) { listOfNotNull(tp.year, tp.region, sr.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
-        PosterCard(
-            sr.name, sr.cover, { nav.push(Route.SeriesDetail(sr)) }, key = "sr:${sr.id}", titleParts = tp,
-            subtitle = sub,
-            badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
-            onFocused = { focusedHero = HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) },
+        val fixedLangView = ui.seriesCat.startsWith(LANG)
+        val activeLang = if (fixedLangView) null else ui.seriesLangFilter
+        // A row's genre (including Music on kids profiles) carries into its "See all".
+        val activeKind = ui.seriesKindFilter
+        val list = rememberTitleList(
+            "Series",
+            titleQuery(
+                ui.seriesCat, "series", "series",
+                if (ui.seriesCat == UiState.FAV) store.favs(pid) else null,
+                restrict, catalog.adultCats, s.hiddenCats, langOrder, activeLang, activeKind, ui.seriesDubbedFilter,
+                kidsAge?.let { a -> ui.seriesAgeBand?.second?.let { minOf(it, a) } ?: a }, lists::ids, againIds, ui.seriesAgeBand?.first,
+                ui.seriesSort,
+            ).copy(
+                kidsProfileId = pid.takeIf { kidsAge != null },
+                kidsApprovals = catalog.kidsApprovals(),
+            ),
+            titleGeneration(catalog), ui.seriesLists, catalog.seriesSource,
         )
+        val visibleHeadId = list.items?.firstOrNull()?.id
+        LaunchedEffect(ui.seriesCat, activeLang, ui.seriesDubbedFilter, visibleHeadId) {
+            val items = list.items ?: return@LaunchedEffect
+            val catName = catalog.seriesCatName(ui.seriesCat).uppercase()
+            val shouldEnrich = ui.seriesDubbedFilter ||
+                activeLang == Langs.HI ||
+                ui.seriesCat == "$LANG${Langs.HI}" ||
+                "HINDI" in catName || "INDIA" in catName || "ASIA" in catName || "DUB" in catName ||
+                "KIDS" in catName || "ANIME" in catName
+            if (shouldEnrich) app.enricher.enqueueVisibleSeries(items)
+        }
+
+        var focusedHero by remember { mutableStateOf<HeroFocus?>(null) }
+        val firstHero = remember(list.items?.firstOrNull()?.id, catalog.langVersion) {
+            list.items?.firstOrNull()?.let { sr ->
+                HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id))
+            }
+        }
+
+        Browser(
+            cats = cats,
+            selected = ui.seriesCat,
+            // A category picked inside See all starts clean: the row's own type, dubbed and age filters don't follow it.
+            onSelect = { id ->
+                val c = cats.firstOrNull { it.id == id }
+                openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Series", null, null, false)
+            },
+            counts = { id -> lists.ids(id)?.size ?: catalog.seriesByCat[id]?.size },
+            gridState = ui.seriesGrid,
+            items = list.items,
+            itemKey = { it.id },
+            stale = list.stale,
+            empty = when {
+                catalog.loading && catalog.series.isEmpty() -> "Loading series…"
+                activeLang != null || activeKind != null || ui.seriesDubbedFilter -> "No series match these filters."
+                ui.seriesCat == UiState.FAV -> "Series you add to My list show up here."
+                ui.seriesCat.startsWith(CuratedLists.PREFIX) -> "Nothing on this list is in your library, or it is still loading."
+                else -> "Nothing here."
+            },
+            pinnedIds = remember(s.pinnedSeries) { s.pinnedSeries.toSet() },
+            langChips = if (fixedLangView) emptyList() else Langs.viewOrder(langOrder),
+            activeLang = activeLang,
+            onLangSelect = { ui.seriesLangFilter = if (activeLang == it) null else it },
+            dubbedOnly = ui.seriesDubbedFilter,
+            onDubbedToggle = { ui.seriesDubbedFilter = !ui.seriesDubbedFilter },
+            kindChips = availableKinds,
+            activeKind = activeKind,
+            onKindSelect = { ui.seriesKindFilter = if (activeKind == it) null else it },
+            sort = ui.seriesSort,
+            onSortSelect = { ui.seriesSort = it },
+            onClearFilters = {
+                ui.seriesLangFilter = null
+                ui.seriesKindFilter = null
+                ui.seriesDubbedFilter = false
+                ui.seriesSort = TitleSort.DEFAULT
+            },
+            hero = focusedHero ?: firstHero,
+            pickerTitle = "Series categories",
+            header = ui.seriesSeeAllTitle.ifBlank { "Series" },
+            onBack = closeSeeAll,
+        ) { sr ->
+            val rt = posterScore("s", sr.id)
+            val tp = remember(sr.name, sr.year) { TitleParts.parse(sr.name, sr.year) }
+            val sub = remember(tp, sr.rating) { listOfNotNull(tp.year, tp.region, sr.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
+            PosterCard(
+                sr.name, sr.cover, { nav.push(Route.SeriesDetail(sr)) }, key = "sr:${sr.id}", titleParts = tp,
+                subtitle = sub,
+                badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
+                onFocused = { focusedHero = HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) },
+            )
+        }
     }
 }
 
@@ -749,13 +767,15 @@ private fun <T> Browser(
             info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.isSuccess
         }
     }
+    val memory = LocalFocusMemory.current
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
-    // not in the sidebar, where it would fall when the rows went away.
+    // not in the sidebar, where it would fall when the rows went away. Defer to FocusRestorer when returning.
     if (header != null) {
         // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one, and
         // asks again until a poster really has focus: when the rows go away Android may hand focus to the
         // sidebar a moment later.
         LaunchedEffect(header, items != null, stale) {
+            if (memory.lastKey != null) return@LaunchedEffect
             kotlinx.coroutines.delay(150)
             repeat(80) {
                 if (focusedCard[0] >= 0) return@LaunchedEffect
@@ -781,12 +801,12 @@ private fun <T> Browser(
             // "See all": Back to the rows, the list's name, Filter ▾, and Categories ▾.
             // A plain scrollable-safe row so the Back chip never scrolls out of sight.
             Row(
-                Modifier.focusRequester(chipsEntry).onPreviewKeyEvent(downToGrid)
+                Modifier.onPreviewKeyEvent(downToGrid)
                     .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Chip("‹  Back", false, "sp:back") { onBack() }
+                Chip("‹  Back", false, "sp:back", focusRequester = chipsEntry) { onBack() }
                 Text(
                     header.orEmpty(),
                     Modifier.weight(1f, fill = false),

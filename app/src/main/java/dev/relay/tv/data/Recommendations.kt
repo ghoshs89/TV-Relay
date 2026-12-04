@@ -112,7 +112,7 @@ object Recommendations {
                 val pick = TitleVersions.collapse(copies, langs).first()
                 val g = TitleVersions.groupKey(pick)
                 if (!filter.ok(pick, g)) continue
-                val s = seed.weight * (1.0 - pos / 25.0).coerceAtLeast(0.1)
+                val s = (seed.weight * (1.0 - pos / 25.0).coerceAtLeast(0.1) + seedLangAffinity(seed.title, pick)).coerceAtLeast(0.05)
                 score[g] = (score[g] ?: 0.0) + s
                 best[g] = pick
                 if ((bestSeed[g]?.second ?: -1.0) < s) bestSeed[g] = seed to s
@@ -191,23 +191,48 @@ object Recommendations {
         langs: LangRank,
     ): List<TitleRef> {
         val own = TitleVersions.groupKey(title)
-        val fromTmdb = tmdb.orEmpty().flatMap { r -> match(r).filter { it.tv == r.tv }.let { c -> if (c.isEmpty()) emptyList() else listOf(TitleVersions.collapse(c, langs).first()) } }
-        val picked = if (fromTmdb.size >= 4) fromTmdb
-        else (fromTmdb + TitleVersions.collapse(candidates, langs)
-            .filter { it.tv == title.tv && likeness(title, it) > 0 }
-            .sortedWith(compareByDescending<TitleRef> { likeness(title, it) + bonus(it, langs) }.thenBy { it.name }))
+        val rawTmdb = tmdb.orEmpty().flatMap { r ->
+            match(r).filter { it.tv == r.tv }.let { c -> if (c.isEmpty()) emptyList() else listOf(TitleVersions.collapse(c, langs).first()) }
+        }.distinctBy { TitleVersions.groupKey(it) }
+            .filter { val g = TitleVersions.groupKey(it); g != own && filter.ok(it, g) }
+        val sortedTmdb = if (title.lang != null && title.lang != Langs.EN) {
+            val same = rawTmdb.filter { sameLangFamily(title.lang, it.lang) }
+            val other = rawTmdb.filter { !sameLangFamily(title.lang, it.lang) }
+            same + other
+        } else {
+            rawTmdb
+        }
+        val picked = if (sortedTmdb.size >= 8) {
+            sortedTmdb
+        } else {
+            val localPicks = TitleVersions.collapse(candidates, langs)
+                .filter { it.tv == title.tv && likeness(title, it) > 0 }
+                .sortedWith(compareByDescending<TitleRef> { likeness(title, it) + bonus(it, langs) + seedLangAffinity(title, it) }.thenBy { it.name })
+            sortedTmdb + localPicks
+        }
         return picked.distinctBy { TitleVersions.groupKey(it) }
             .filter { val g = TitleVersions.groupKey(it); g != own && filter.ok(it, g) }
             .take(ROW)
     }
 
+    fun sameLangFamily(a: String?, b: String?): Boolean =
+        a != null && b != null && (a == b || ((a == Langs.BN || a == Langs.BD) && (b == Langs.BN || b == Langs.BD)))
+
+    private fun seedLangAffinity(seed: TitleRef, candidate: TitleRef): Double = when {
+        seed.lang == null -> 0.0
+        sameLangFamily(seed.lang, candidate.lang) -> if (seed.lang != Langs.EN) 0.85 else 0.15
+        seed.lang != Langs.EN && candidate.lang != null -> -0.25
+        else -> 0.0
+    }
+
     /** How much [t] looks like [seed], from 0: same type, same category, same language, close in years. */
     fun likeness(seed: TitleRef, t: TitleRef): Double {
         if (t.tv != seed.tv && seed.kind == null) return 0.0
+        if ((t.kind == ContentKinds.KIDS) != (seed.kind == ContentKinds.KIDS)) return 0.0
         var s = 0.0
         if (seed.kind != null && t.kind == seed.kind) s += 1.0
         if (t.categoryId == seed.categoryId) s += 0.6
-        if (seed.lang != null && t.lang == seed.lang) s += 0.5
+        if (sameLangFamily(seed.lang, t.lang)) s += if (seed.lang != Langs.EN) 1.0 else 0.5
         val ys = seed.year?.take(4)?.toIntOrNull()
         val yt = t.year?.take(4)?.toIntOrNull()
         if (ys != null && yt != null && kotlin.math.abs(ys - yt) <= 5) s += 0.2
@@ -230,11 +255,14 @@ object Recommendations {
         return if (t.added > 0 && ageDays in 0.0..60.0) 0.15 * (1 - ageDays / 60.0) else 0.0
     }
 
-    /** Up to two "Because you watched" rows, for the seeds with the most picks of their own. */
+    /** Up to two "Because you watched" rows, for the most recent seeds that have enough picks of their own. */
     private fun becauseRows(perSeed: Map<Seed, List<Pair<TitleRef, Double>>>, langs: LangRank): List<Pair<Seed, List<Pick>>> =
         perSeed.entries
             .map { (seed, list) ->
-                seed to list.sortedWith(compareByDescending<Pair<TitleRef, Double>> { it.second + bonus(it.first, langs) }.thenBy { it.first.name })
+                seed to list.sortedWith(
+                    compareByDescending<Pair<TitleRef, Double>> { it.second + bonus(it.first, langs) + seedLangAffinity(seed.title, it.first) }
+                        .thenBy { it.first.name },
+                )
                     .distinctBy { TitleVersions.groupKey(it.first) }
                     .take(ROW)
                     .map { Pick(it.first, because(seed), it.second) }

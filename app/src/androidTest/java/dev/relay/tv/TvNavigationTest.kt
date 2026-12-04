@@ -128,7 +128,7 @@ class TvNavigationTest {
         }
     }
 
-    /** Along the first row to its "See all", which opens the grid; Back returns to the rows. */
+    /** Along the first row to its "See all", which opens the grid; Up reaches Back chip, Down returns to grid, Back returns to rows. */
     private fun seeAll(name: String, listPrefix: String) {
         var at = false
         repeat(40) {
@@ -141,13 +141,130 @@ class TvNavigationTest {
         step(name, "Right along the row")
         if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
         device.pressDPadCenter()
-        // The grid's header (Back · name · Categories ▾); the Back chip can sit under a widened sidebar.
+        // The grid's header (Back · name · Filter ▾ · Categories ▾).
         if (device.wait(Until.findObject(By.text("Categories ▾")), 10_000) == null) throw AssertionError("$name: See all must open the grid; showing: ${onScreen()}")
         step(name, "See all opened")
-        Thread.sleep(800)
+        var inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
+        repeat(20) {
+            if (!inGrid) {
+                Thread.sleep(200)
+                inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
+            }
+        }
+        if (!inGrid) throw AssertionError("$name: See all must focus a grid poster (focus: ${FocusProbe.lastKey})")
+        device.pressDPadUp()
+        Thread.sleep(400)
+        step(name, "Up from See all grid row 0")
+        if (FocusProbe.lastKey?.startsWith("sp:") != true) {
+            throw AssertionError("$name: Up from See all row 0 must reach top chips (focus: ${FocusProbe.lastKey})")
+        }
+        device.pressDPadDown()
+        Thread.sleep(400)
+        step(name, "Down from See all top chips")
+        if (FocusProbe.lastKey?.startsWith(listPrefix) != true) {
+            throw AssertionError("$name: Down from See all top chips must enter the grid (focus: ${FocusProbe.lastKey})")
+        }
         device.pressBack()
         if (device.wait(Until.findObject(By.textContains("Browse all")), 10_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
+        }
+        Thread.sleep(600)
+        if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
+            throw AssertionError("$name: Back from See all must restore focus in rows page (focus: ${FocusProbe.lastKey})")
+        }
+    }
+
+    @Test fun dialogsRestoreFocusAndLiveTopBarNavigatesDown() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open")
+            Thread.sleep(2_000)
+            var opened: androidx.test.uiautomator.UiObject2? = null
+            repeat(3) {
+                if (opened == null) {
+                    scenario.onActivity { app.ui.tab = 1 }
+                    opened = device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000)
+                }
+            }
+            if (opened == null) throw AssertionError("Live TV must open; showing: ${onScreen()}")
+            Thread.sleep(1_200)
+            // Enter content and reach the Sort & filter chip.
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight(); Thread.sleep(500)
+            repeat(6) {
+                if (FocusProbe.lastKey?.startsWith("tb:") != true) {
+                    device.pressDPadUp(); Thread.sleep(250)
+                }
+            }
+            repeat(6) {
+                if (FocusProbe.lastKey != "tb:filters") {
+                    device.pressDPadRight(); Thread.sleep(250)
+                }
+            }
+            if (FocusProbe.lastKey != "tb:filters") throw AssertionError("Must reach tb:filters (focus: ${FocusProbe.lastKey})")
+            device.pressDPadCenter()
+            if (device.wait(Until.findObject(By.text("Sort")), 5_000) == null) {
+                throw AssertionError("Sort & filter dialog must open; showing: ${onScreen()}")
+            }
+            Thread.sleep(400)
+            device.pressBack()
+            if (device.wait(Until.gone(By.text("Streams")), 5_000) != true) {
+                throw AssertionError("Back must close Sort & filter dialog")
+            }
+            Thread.sleep(600)
+            if (FocusProbe.lastKey != "tb:filters") {
+                throw AssertionError("Closing Sort & filter dialog must restore focus to tb:filters (focus: ${FocusProbe.lastKey})")
+            }
+            // Down from a rightmost top-bar chip must reliably enter the channel list.
+            device.pressDPadDown()
+            Thread.sleep(500)
+            if (FocusProbe.lastKey?.startsWith("ch:") != true) {
+                throw AssertionError("Down from Live TV top bar must reach channel list (focus: ${FocusProbe.lastKey})")
+            }
+        }
+    }
+
+    @Test fun tabSwitchRemembersPerTabFocus() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open")
+            Thread.sleep(2_000)
+            // Live TV: focus a channel row.
+            scenario.onActivity { app.ui.tab = 1 }
+            device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000)
+            Thread.sleep(1_200)
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight(); Thread.sleep(500)
+            repeat(4) {
+                if (FocusProbe.lastKey?.startsWith("ch:") != true) {
+                    device.pressDPadDown(); Thread.sleep(300)
+                }
+            }
+            val liveKey = FocusProbe.lastKey
+            if (liveKey?.startsWith("ch:") != true) throw AssertionError("Live TV must focus a channel row (focus: $liveKey)")
+
+            // Movies: focus into Movies content.
+            scenario.onActivity { app.ui.tab = 2 }
+            device.wait(Until.findObject(By.textContains("Browse all")), 8_000)
+            Thread.sleep(1_000)
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight(); Thread.sleep(500)
+            if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
+                throw AssertionError("Movies must focus into content (focus: ${FocusProbe.lastKey})")
+            }
+
+            // Switch back to Live TV and press Right from the sidebar: must restore Live TV's focus, not Movies'.
+            scenario.onActivity { app.ui.tab = 1 }
+            device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000)
+            Thread.sleep(800)
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            Thread.sleep(400)
+            assertTrue("Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            device.pressDPadRight()
+            Thread.sleep(600)
+            if (FocusProbe.lastKey != liveKey) {
+                throw AssertionError("Right from sidebar after tab switch must restore $liveKey (focus: ${FocusProbe.lastKey})")
+            }
         }
     }
 

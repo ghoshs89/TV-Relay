@@ -101,6 +101,17 @@ class UiState {
     val homeLibraryRows = HashMap<String, Pair<List<Any?>, List<Any?>>>()
 
     val focus = FocusMemory()
+    private val tabFocusMap = HashMap<Int, FocusMemory>()
+    val movieSeeAllFocus = FocusMemory()
+    val seriesSeeAllFocus = FocusMemory()
+
+    fun tabFocus(tab: Int): FocusMemory = tabFocusMap.getOrPut(tab) { FocusMemory() }
+
+    fun activeFocus(): FocusMemory = when {
+        tab == Tabs.MOVIES && movieSeeAll -> movieSeeAllFocus
+        tab == Tabs.SERIES && seriesSeeAll -> seriesSeeAllFocus
+        else -> tabFocus(tab)
+    }
 
     companion object {
         const val ALL = "__all"

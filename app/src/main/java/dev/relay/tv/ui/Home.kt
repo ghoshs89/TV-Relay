@@ -21,8 +21,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -256,15 +258,23 @@ fun HomeScreen() {
     ) {
         Column(Modifier.fillMaxSize()) {
           Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (ui.tab) {
-                Tabs.HOME -> HomeTab()
-                Tabs.LIVE -> Padded { LiveTab() }
-                Tabs.MOVIES -> Padded { MoviesTab() }
-                Tabs.SERIES -> Padded { SeriesTab() }
-                Tabs.SEARCH -> Padded { SearchTab() }
-                Tabs.MY_LIST -> Padded { MyListTab() }
-                Tabs.DOWNLOADS -> Padded { DownloadsTab() }
-                else -> Padded { SettingsTab() }
+            val tabMemory = ui.tabFocus(ui.tab)
+            val activeMemory = ui.activeFocus()
+            LaunchedEffect(ui.focus.restoreTick) {
+                if (ui.focus.restoreTick > 0) activeMemory.restoreTick++
+            }
+            CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
+                key(ui.tab) { FocusRestorer() }
+                when (ui.tab) {
+                    Tabs.HOME -> HomeTab()
+                    Tabs.LIVE -> Padded { LiveTab() }
+                    Tabs.MOVIES -> Padded { MoviesTab() }
+                    Tabs.SERIES -> Padded { SeriesTab() }
+                    Tabs.SEARCH -> Padded { SearchTab() }
+                    Tabs.MY_LIST -> Padded { MyListTab() }
+                    Tabs.DOWNLOADS -> Padded { DownloadsTab() }
+                    else -> Padded { SettingsTab() }
+                }
             }
             if (catalog.isEmpty && catalog.loading && ui.tab != Tabs.SETTINGS) {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {

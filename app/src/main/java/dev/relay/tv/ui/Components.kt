@@ -306,8 +306,10 @@ fun <T> rememberDebounced(value: T, ms: Long, immediate: (T) -> Boolean = { fals
 
 /** Requests focus once the target is attached; retries briefly while lazy lists lay out. */
 @Composable
-fun InitialFocus(requester: FocusRequester, key: Any? = Unit) {
+fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Boolean = false) {
+    val memory = LocalFocusMemory.current
     LaunchedEffect(key) {
+        if (onlyIfNoMemory && memory.lastKey != null) return@LaunchedEffect
         repeat(30) {
             if (runCatching { requester.requestFocus() }.isSuccess) return@LaunchedEffect
             delay(50)
@@ -515,12 +517,13 @@ fun <T> Rail(
     items: List<T>,
     key: ((T) -> Any)? = null,
     hint: String? = null,
+    sidePadding: Dp? = null,
     /** Shown after the last item (a "Clear all" button, say). */
     footer: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
-    val side = if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
+    val side = sidePadding ?: if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         Row(Modifier.padding(start = side, end = side, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
             Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
@@ -619,8 +622,13 @@ fun TvDialog(
     scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val parentMemory = LocalFocusMemory.current
+    DisposableEffect(parentMemory) {
+        onDispose { parentMemory.restoreTick++ }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        CompositionLocalProvider(LocalFocusEnabled provides true) {
+        val dialogMemory = remember { FocusMemory() }
+        CompositionLocalProvider(LocalFocusEnabled provides true, LocalFocusMemory provides dialogMemory) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val narrow = maxWidth < 520.dp
                 Column(

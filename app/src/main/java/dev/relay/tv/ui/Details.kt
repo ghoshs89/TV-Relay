@@ -189,7 +189,7 @@ fun MovieDetailScreen(m: Movie) {
         playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
     )
     val playFocus = remember { FocusRequester() }
-    InitialFocus(playFocus)
+    InitialFocus(playFocus, onlyIfNoMemory = true)
     val trailerId = remember(info, tmdb) { Trailers.pick(info?.trailer, tmdb?.videos.orEmpty(), tmdb?.language) }
     val trailerAllowed = app.session.profile?.kids != true
 
@@ -355,10 +355,10 @@ fun MovieDetailScreen(m: Movie) {
             }
             item(key = "md:cast", contentType = "rail") {
                 Spacer(Modifier.height(20.dp))
-                CastRow(tmdb?.people.orEmpty(), info?.cast, "md")
+                CastRow(tmdb?.people.orEmpty(), info?.cast, "md", sidePadding = side)
             }
             item(key = "md:more", contentType = "rail") {
-                MoreLikeThis(app.suggestions.ref(false, m.id), "md")
+                MoreLikeThis(app.suggestions.ref(false, m.id), "md", sidePadding = side)
             }
         }
     }
@@ -521,7 +521,7 @@ fun SeriesDetailScreen(s: Series) {
 
     val fav = store.isFav(pid, "series", s.id)
     val playFocus = remember { FocusRequester() }
-    InitialFocus(playFocus, info != null)
+    InitialFocus(playFocus, nextEp != null || info != null, onlyIfNoMemory = true)
     val trailerId = remember(info, tmdb) { Trailers.pick(info?.trailer, tmdb?.videos.orEmpty(), tmdb?.language) }
     val trailerAllowed = app.session.profile?.kids != true
 
@@ -759,10 +759,10 @@ fun SeriesDetailScreen(s: Series) {
             }
             item(key = "sd:cast", contentType = "rail") {
                 Spacer(Modifier.height(16.dp))
-                CastRow(tmdb?.people.orEmpty(), info?.cast, "sd")
+                CastRow(tmdb?.people.orEmpty(), info?.cast, "sd", sidePadding = side)
             }
             item(key = "sd:more", contentType = "rail") {
-                MoreLikeThis(app.suggestions.ref(true, s.id), "sd")
+                MoreLikeThis(app.suggestions.ref(true, s.id), "sd", sidePadding = side)
             }
         }
     }
@@ -967,12 +967,12 @@ internal fun castList(people: List<Tmdb.Person>, providerCast: String?): List<Tm
 
 /** Cast with photos from TMDB; the provider's names alone when that is all there is. */
 @Composable
-private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix: String) {
+private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix: String, sidePadding: Dp? = null) {
     val nav = LocalNav.current
     val list = castList(people, providerCast)
-    Rail("Cast", list, key = { castKey(it) }, hint = "OK: movies & shows") { p ->
-        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(112.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
-            Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Rail("Cast", list, key = { castKey(it) }, hint = "OK: movies & shows", sidePadding = sidePadding) { p ->
+        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(96.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
+            Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 4.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(84.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initials(p.name), color = Palette.dim, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     if (p.photo != null) {
@@ -989,7 +989,7 @@ private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix:
 
 /** "More like this": TMDB's recommendations found in the library, or the library's own look-alikes. */
 @Composable
-private fun MoreLikeThis(ref: dev.relay.tv.data.TitleRef?, keyPrefix: String) {
+private fun MoreLikeThis(ref: dev.relay.tv.data.TitleRef?, keyPrefix: String, sidePadding: Dp? = null) {
     if (ref == null) return
     val app = RelayApp.instance
     val nav = LocalNav.current
@@ -998,7 +998,7 @@ private fun MoreLikeThis(ref: dev.relay.tv.data.TitleRef?, keyPrefix: String) {
     var list by remember(ref.key) { mutableStateOf<List<dev.relay.tv.data.TitleRef>>(emptyList()) }
     LaunchedEffect(ref.key, dismissed) { list = app.suggestions.moreLikeThis(ref) }
     var asking by remember { mutableStateOf<dev.relay.tv.data.TitleRef?>(null) }
-    Rail("More like this", list, key = { it.key }, hint = "Hold OK: not interested") { t ->
+    Rail("More like this", list, key = { it.key }, hint = "Hold OK: not interested", sidePadding = sidePadding) { t ->
         val image = if (t.tv) app.catalog.seriesById[t.id]?.cover else app.catalog.movieById[t.id]?.poster
         PosterCard(
             t.name, image,

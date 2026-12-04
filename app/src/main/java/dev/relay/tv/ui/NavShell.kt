@@ -94,8 +94,8 @@ enum class Dest(val label: String, val icon: ImageVector) {
         when (this) {
             HOME -> ui.tab = Tabs.HOME
             LIVE -> { ui.tab = Tabs.LIVE; ui.liveGrid = false }
-            MOVIES -> ui.tab = Tabs.MOVIES
-            SERIES -> ui.tab = Tabs.SERIES
+            MOVIES -> { if (ui.tab == Tabs.MOVIES) ui.movieSeeAll = false; ui.tab = Tabs.MOVIES }
+            SERIES -> { if (ui.tab == Tabs.SERIES) ui.seriesSeeAll = false; ui.tab = Tabs.SERIES }
             SEARCH -> ui.tab = Tabs.SEARCH
             SETTINGS -> ui.tab = Tabs.SETTINGS
             MY_LIST -> ui.tab = Tabs.MY_LIST
@@ -132,7 +132,6 @@ fun TvSidebar(
 ) {
     val app = RelayApp.instance
     val ui = app.ui
-    val memory = LocalFocusMemory.current
     var open by remember { mutableStateOf(false) }
     val width by animateDpAsState(if (open) Sidebar.EXPANDED else Sidebar.COLLAPSED, tween(180), label = "sidebar")
     Column(
@@ -151,7 +150,7 @@ fun TvSidebar(
             .onPreviewKeyEvent { e ->
                 // Right leaves the sidebar for the item that had focus in the content, or its first item
                 // so the expanded sidebar never makes Compose's geometric search skip the first column.
-                e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && memory.restoreOrFirst()
+                e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && ui.activeFocus().restoreOrFirst()
             }
             .padding(horizontal = 10.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),

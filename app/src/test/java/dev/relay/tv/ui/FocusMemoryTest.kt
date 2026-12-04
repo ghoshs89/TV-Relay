@@ -1,0 +1,41 @@
+package dev.relay.tv.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+
+class FocusMemoryTest {
+    @Test
+    fun tabFocusIsolatesMemoryPerTab() {
+        val ui = UiState()
+        val live = ui.tabFocus(Tabs.LIVE)
+        val movies = ui.tabFocus(Tabs.MOVIES)
+        assertNotSame(live, movies)
+        assertSame(live, ui.tabFocus(Tabs.LIVE))
+
+        live.lastKey = "ch:42"
+        movies.lastKey = "mv:row1:99"
+        assertEquals("ch:42", ui.tabFocus(Tabs.LIVE).lastKey)
+        assertEquals("mv:row1:99", ui.tabFocus(Tabs.MOVIES).lastKey)
+    }
+
+    @Test
+    fun activeFocusSwitchesBetweenRowsAndSeeAllWithoutClobbering() {
+        val ui = UiState()
+        ui.tab = Tabs.MOVIES
+        ui.tabFocus(Tabs.MOVIES).lastKey = "mv:recent:7"
+        assertSame(ui.tabFocus(Tabs.MOVIES), ui.activeFocus())
+        assertEquals("mv:recent:7", ui.activeFocus().lastKey)
+
+        ui.movieSeeAll = true
+        assertSame(ui.movieSeeAllFocus, ui.activeFocus())
+        assertNull(ui.activeFocus().lastKey)
+        ui.movieSeeAllFocus.lastKey = "mv:55"
+
+        ui.movieSeeAll = false
+        assertSame(ui.tabFocus(Tabs.MOVIES), ui.activeFocus())
+        assertEquals("mv:recent:7", ui.activeFocus().lastKey)
+    }
+}

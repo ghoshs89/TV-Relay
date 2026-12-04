@@ -264,7 +264,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         val cleanId = validTmdbId(tmdbId) ?: return@withContext emptyList()
         if (key.isBlank()) return@withContext emptyList()
         val type = if (tv) "tv" else "movie"
-        val cacheKey = "rec:$type:$cleanId"
+        val cacheKey = "rec2:$type:$cleanId"
         recCache[cacheKey]?.let { return@withContext it }
         disk?.read(cacheKey, kotlinx.serialization.builtins.ListSerializer(Rec.serializer()))?.let {
             recCache[cacheKey] = it
@@ -272,11 +272,23 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         }
         try {
             val d = get("https://api.themoviedb.org/3/$type/$cleanId/recommendations".toHttpUrl(), key)
-            val recs = parseRecs(d, tv)
-            recCache[cacheKey] = recs
+            val primary = parseRecs(d, tv)
+            val combined = if (primary.size >= 6) {
+                primary
+            } else {
+                val similar = try {
+                    parseRecs(get("https://api.themoviedb.org/3/$type/$cleanId/similar".toHttpUrl(), key), tv)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                (primary + similar).distinctBy { it.id }.take(20)
+            }
+            recCache[cacheKey] = combined
             CacheLimits.capSize(recCache, max = 200, drop = 50)
-            disk?.write(cacheKey, recs, kotlinx.serialization.builtins.ListSerializer(Rec.serializer()))
-            recs
+            disk?.write(cacheKey, combined, kotlinx.serialization.builtins.ListSerializer(Rec.serializer()))
+            combined
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
