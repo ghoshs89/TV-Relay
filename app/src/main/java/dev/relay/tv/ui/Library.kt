@@ -789,16 +789,34 @@ private fun <T> Browser(
         // asks again until a poster really has focus: when the rows go away Android may hand focus to the
         // sidebar a moment later.
         LaunchedEffect(header, items != null, stale) {
-            if (memory.lastKey != null) return@LaunchedEffect
+            val saved = memory.lastKey
+            if (saved != null && !saved.startsWith("sp:")) return@LaunchedEffect
             kotlinx.coroutines.delay(150)
+            var settled = 0
             repeat(80) {
-                if (focusedCard[0] >= 0) return@LaunchedEffect
-                val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
-                val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
-                if (card != null && !stale) runCatching { card.requestFocus() }
-                else if (items != null && items.isEmpty()) { runCatching { chipsEntry.requestFocus() }; return@LaunchedEffect }
+                if (focusedCard[0] >= 0) {
+                    if (++settled >= 2) {
+                        dev.relay.tv.data.AppLog.d("Focus", "See all focused card ${focusedCard[0]} (${FocusProbe.lastKey})")
+                        return@LaunchedEffect
+                    }
+                } else {
+                    settled = 0
+                    val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                    val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
+                    if (card != null && !stale) {
+                        val ok = runCatching { card.requestFocus() }.isSuccess
+                        if (!ok) memory.focusFirstMatching { !it.startsWith("sp:") }
+                    } else if (items != null && items.isEmpty()) {
+                        runCatching { chipsEntry.requestFocus() }
+                        return@LaunchedEffect
+                    }
+                }
                 kotlinx.coroutines.delay(100)
             }
+            dev.relay.tv.data.AppLog.w(
+                "Focus",
+                "See all could not focus grid (items=${items?.size}, stale=$stale, requesters=${cardRequesters.size}, lastKey=${memory.lastKey}, probe=${FocusProbe.lastKey})",
+            )
         }
     }
     val activeFilterCount = (if (activeLang != null) 1 else 0) +

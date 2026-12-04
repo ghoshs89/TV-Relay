@@ -97,7 +97,7 @@ if n_ok == "0":
     logcat = read(f"{fixture}/logcat.txt")
     relay_test = [l for l in logcat if "RelayTest" in l][-80:]
     emit("RelayTest log", relay_test)
-    app_pat = re.compile(r"(Relay/|AndroidRuntime|FATAL|ANR|Exception)")
+    app_pat = re.compile(r"(Relay/(Nav|Focus|Live|Library|Player)|AndroidRuntime|FATAL|ANR|Exception)")
     app_log = [l for l in logcat if app_pat.search(l)][-45:]
     emit("Relay app log", app_log)
 PY
