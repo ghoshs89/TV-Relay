@@ -319,15 +319,32 @@ class TvNavigationTest {
 
     /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */
     private fun dumpTree() {
+        android.util.Log.i(
+            "RelayTest",
+            "STATE tab=${app.ui.tab} movieSeeAll=${app.ui.movieSeeAll} seriesSeeAll=${app.ui.seriesSeeAll} liveGrid=${app.ui.liveGrid} liveCat=${app.ui.liveCat} focus=${FocusProbe.lastKey} activeLast=${app.ui.activeFocus().lastKey} liveCh=${app.catalog.channels.size}",
+        )
         val out = java.io.ByteArrayOutputStream()
         runCatching { device.dumpWindowHierarchy(out) }
         val xml = out.toString()
-        android.util.Log.i("RelayTest", "focus probe: ${FocusProbe.lastKey}; tree ${xml.length} chars")
-        Regex("<node [^>]*>").findAll(xml).forEach { m ->
+        val nodes = Regex("<node [^>]*>").findAll(xml).toList()
+        android.util.Log.i("RelayTest", "focus probe: ${FocusProbe.lastKey}; tree ${xml.length} chars, ${nodes.size} nodes")
+        val informative = ArrayList<String>()
+        val raw = ArrayList<String>()
+        nodes.forEach { m ->
             val n = m.value
             fun a(k: String) = Regex("$k=\"([^\"]*)\"").find(n)?.groupValues?.get(1).orEmpty()
-            android.util.Log.i("RelayTest", "${a("class").substringAfterLast('.')} text='${a("text").take(40)}' desc='${a("content-desc").take(30)}' focused=${a("focused")} bounds=${a("bounds")}")
+            val cls = a("class").substringAfterLast('.')
+            val txt = a("text").take(40)
+            val desc = a("content-desc").take(30)
+            val foc = a("focused")
+            val bnd = a("bounds")
+            if (raw.size < 15) raw += "$cls pkg=${a("package")} vis=${a("visible-to-user")} foc=$foc bnd=$bnd"
+            if (txt.isNotEmpty() || desc.isNotEmpty() || foc == "true") {
+                informative += "$cls text='$txt' desc='$desc' foc=$foc bnd=$bnd"
+            }
         }
+        informative.forEach { android.util.Log.i("RelayTest", it) }
+        if (informative.size < 15) raw.forEach { android.util.Log.i("RelayTest", "RAW $it") }
     }
 
     private fun onScreen(): List<String> {

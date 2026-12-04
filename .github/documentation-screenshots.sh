@@ -57,25 +57,50 @@ if [ "$layout" = tv ]; then
 fi
 
 if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then
+  adb logcat -d -v time > "$fixture/logcat.txt" || true
   echo "::group::What Relay logged (last 200 lines)"
-  adb logcat -d -v time | grep -E "Relay/|RelayTest|dev\.relay|AndroidRuntime|FATAL|ANR" | tail -400 || true
+  grep -E "Relay/|RelayTest|dev\.relay|AndroidRuntime|FATAL|ANR" "$fixture/logcat.txt" | tail -400 || true
   echo "::endgroup::"
   echo "::group::Screen when the tests ended"
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | python3 tools/bench/uidump.py || true
   echo "::endgroup::"
-  if [ "$gallery_ok" = 0 ] && [ -f "$fixture/instrumentation.log" ]; then
-    grep -E '(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)' "$fixture/instrumentation.log" | head -n 15 | while IFS= read -r line; do
-      echo "::error::gallery: $line"
-    done || true
-  fi
-  if [ "$nav_ok" = 0 ] && [ -f "$fixture/navigation.log" ]; then
-    grep -E '(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)' "$fixture/navigation.log" | head -n 20 | while IFS= read -r line; do
-      echo "::error::tv-nav: $line"
-    done || true
-    adb logcat -d -s RelayTest:I | tail -n 20 | while IFS= read -r line; do
-      echo "::error::tv-nav-log: $line"
-    done || true
-  fi
+  python3 - "$fixture" "$layout" "$gallery_ok" "$nav_ok" <<'PY' || true
+import re, sys
+
+fixture, layout, g_ok, n_ok = sys.argv[1:5]
+
+def emit(title, lines):
+    text = "\n".join(lines).strip()
+    if not text:
+        return
+    if len(text) > 3500:
+        text = "...(truncated)\n" + text[-3480:]
+    esc = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={title}::{esc}")
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+fail_lines = []
+pat = re.compile(r"(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)")
+if g_ok == "0":
+    fail_lines += [f"[gallery:{layout}] {l}" for l in read(f"{fixture}/instrumentation.log") if pat.search(l)][:20]
+if n_ok == "0":
+    fail_lines += [f"[tv-nav] {l}" for l in read(f"{fixture}/navigation.log") if pat.search(l)][:30]
+emit("Test failures", fail_lines)
+
+if n_ok == "0":
+    logcat = read(f"{fixture}/logcat.txt")
+    relay_test = [l for l in logcat if "RelayTest" in l][-80:]
+    emit("RelayTest log", relay_test)
+    app_pat = re.compile(r"(Relay/|AndroidRuntime|FATAL|ANR|Exception)")
+    app_log = [l for l in logcat if app_pat.search(l)][-45:]
+    emit("Relay app log", app_log)
+PY
   [ "$gallery_ok" = 1 ] || echo "::error::The $layout gallery test failed."
   [ "$nav_ok" = 1 ] || echo "::error::The TV navigation test failed."
   exit 1
