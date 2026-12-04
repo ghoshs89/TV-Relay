@@ -259,9 +259,9 @@ fun HomeScreen() {
         Column(Modifier.fillMaxSize()) {
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val tabMemory = ui.tabFocus(ui.tab)
-            val activeMemory = ui.activeFocus()
-            LaunchedEffect(ui.focus.restoreTick) {
-                if (ui.focus.restoreTick > 0) activeMemory.restoreTick++
+            val focusEnabled = LocalFocusEnabled.current
+            LaunchedEffect(ui.focus.restoreTick, focusEnabled) {
+                if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().restoreTick++
             }
             CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
                 key(ui.tab) { FocusRestorer() }

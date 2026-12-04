@@ -68,4 +68,29 @@ class FocusMemoryTest {
             FocusProbe.lastKey = prevProbe
         }
     }
+
+    @Test
+    fun consumeRestoreIsOneShotPerTickAndFocusFirstMatchingIsSafe() {
+        val prevProbe = FocusProbe.lastKey
+        try {
+            FocusProbe.lastKey = "tb:filters"
+            val memory = FocusMemory()
+            assertFalse(memory.consumeRestore())
+
+            memory.restoreTick++
+            org.junit.Assert.assertTrue(memory.consumeRestore())
+            assertFalse(memory.consumeRestore())
+
+            memory.restoreTick++
+            org.junit.Assert.assertTrue(memory.consumeRestore())
+            assertFalse(memory.consumeRestore())
+
+            val unattached = androidx.compose.ui.focus.FocusRequester()
+            memory.register("mv:recent:1", unattached)
+            assertFalse(memory.focusFirstMatching { it.startsWith("mv:recent:") })
+            assertEquals("tb:filters", FocusProbe.lastKey)
+        } finally {
+            FocusProbe.lastKey = prevProbe
+        }
+    }
 }

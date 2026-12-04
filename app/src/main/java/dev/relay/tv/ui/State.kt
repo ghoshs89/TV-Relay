@@ -132,6 +132,7 @@ class FocusMemory {
     var lastKey: String? = null
     var fallbackPrefix: String? = null
     var restoreTick by mutableIntStateOf(0)
+    private var handledTick = 0
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
     private val requesters = LinkedHashMap<String, FocusRequester>()
@@ -142,6 +143,14 @@ class FocusMemory {
 
     fun unregister(key: String, requester: FocusRequester) {
         if (requesters[key] === requester) requesters.remove(key)
+    }
+
+    /** Claims a pending restore once so remounting [FocusRestorer] (e.g. on tab switch) won't re-run it. */
+    fun consumeRestore(): Boolean {
+        val t = restoreTick
+        if (t == 0 || t == handledTick) return false
+        handledTick = t
+        return true
     }
 
     /** Asks the remembered item to take focus. False when it isn't on screen (yet). */
@@ -156,11 +165,10 @@ class FocusMemory {
         return false
     }
 
-    /** Focuses the first registered item matching [fallbackPrefix] (e.g. a row after leaving "See all"). */
-    fun restoreFallbackPrefix(): Boolean {
-        val prefix = fallbackPrefix ?: return false
+    /** Focuses the first registered item whose key matches [predicate]. */
+    fun focusFirstMatching(predicate: (String) -> Boolean): Boolean {
         for ((key, requester) in requesters) {
-            if (key.startsWith(prefix) && runCatching { requester.requestFocus() }.isSuccess) {
+            if (predicate(key) && runCatching { requester.requestFocus() }.isSuccess) {
                 fallbackPrefix = null
                 lastKey = key
                 FocusProbe.lastKey = key
@@ -170,19 +178,17 @@ class FocusMemory {
         return false
     }
 
+    /** Focuses the first registered item matching [fallbackPrefix] (e.g. a row after leaving "See all"). */
+    fun restoreFallbackPrefix(): Boolean {
+        val prefix = fallbackPrefix ?: return false
+        return focusFirstMatching { it.startsWith(prefix) }
+    }
+
     /** Focuses the remembered item, matching fallback prefix, or the first registered content item in composition order. */
     fun restoreOrFirst(): Boolean {
         if (restore()) return true
         if (restoreFallbackPrefix()) return true
-        for ((key, requester) in requesters) {
-            if (runCatching { requester.requestFocus() }.isSuccess) {
-                fallbackPrefix = null
-                lastKey = key
-                FocusProbe.lastKey = key
-                return true
-            }
-        }
-        return false
+        return focusFirstMatching { true }
     }
 }
 

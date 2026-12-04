@@ -1135,6 +1135,8 @@ private fun <T> BrowseRowsPage(
     card: @Composable (T, BrowseRow) -> Unit,
 ) {
     val tv = rememberIsTv()
+    val memory = LocalFocusMemory.current
+    val firstRowId = rows?.firstOrNull()?.first?.id
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxWidth < 520.dp
         val side = if (portrait) 16.dp else 48.dp
@@ -1151,7 +1153,13 @@ private fun <T> BrowseRowsPage(
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 12.dp),
+                        modifier = Modifier
+                            .padding(bottom = 12.dp)
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || firstRowId == null) false
+                                else memory.focusFirstMatching { it.startsWith("mv:$firstRowId:") || it.startsWith("sr:$firstRowId:") } ||
+                                    memory.focusFirstMatching { !it.startsWith("sp:") && !it.startsWith("chm:") && !it.startsWith("chs:") }
+                            },
                     ) {
                         item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
                         item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }

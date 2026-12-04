@@ -278,7 +278,8 @@ fun FocusRestorer() {
     val memory = LocalFocusMemory.current
     val tick = memory.restoreTick
     LaunchedEffect(memory, tick, enabled) {
-        if (!enabled || tick == 0 || (memory.lastKey == null && memory.fallbackPrefix == null)) return@LaunchedEffect
+        if (!enabled || !memory.consumeRestore()) return@LaunchedEffect
+        if (memory.lastKey == null && memory.fallbackPrefix == null) return@LaunchedEffect
         delay(80)
         repeat(15) {
             if (memory.restore() || (memory.lastKey == null && memory.restoreFallbackPrefix())) {

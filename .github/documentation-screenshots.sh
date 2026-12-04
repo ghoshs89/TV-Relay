@@ -72,6 +72,9 @@ if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then
     grep -E '(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)' "$fixture/navigation.log" | head -n 20 | while IFS= read -r line; do
       echo "::error::tv-nav: $line"
     done || true
+    adb logcat -d -s RelayTest:I | tail -n 20 | while IFS= read -r line; do
+      echo "::error::tv-nav-log: $line"
+    done || true
   fi
   [ "$gallery_ok" = 1 ] || echo "::error::The $layout gallery test failed."
   [ "$nav_ok" = 1 ] || echo "::error::The TV navigation test failed."

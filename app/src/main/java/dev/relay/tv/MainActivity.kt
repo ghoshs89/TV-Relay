@@ -167,7 +167,7 @@ fun AppRoot() {
                             LocalFocusMemory provides nav.memory(i, ui.focus),
                         ) {
                             Box(Modifier.fillMaxSize().background(Palette.bg)) {
-                                FocusRestorer()
+                                if (route != Route.Home) FocusRestorer()
                                 when (route) {
                                     Route.Login -> LoginScreen(
                                         onDone = { nav.reset(Route.Profiles) },

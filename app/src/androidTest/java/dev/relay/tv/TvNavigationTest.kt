@@ -125,8 +125,15 @@ class TvNavigationTest {
             throw AssertionError("$name: Up from the list must go back towards the chips (focus: $back)")
         }
         if (listPrefix != "ch:") {
-            device.pressDPadDown()
-            Thread.sleep(400)
+            var backInList = false
+            repeat(4) {
+                if (!backInList) {
+                    device.pressDPadDown()
+                    Thread.sleep(300)
+                    backInList = FocusProbe.lastKey?.startsWith(listPrefix) == true
+                }
+            }
+            if (!backInList) throw AssertionError("$name: Down back from chips must enter list before See all (focus: ${FocusProbe.lastKey})")
             seeAll(name, listPrefix)
         }
     }
