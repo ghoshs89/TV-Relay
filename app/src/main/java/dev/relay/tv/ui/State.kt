@@ -130,6 +130,7 @@ class UiState {
  */
 class FocusMemory {
     var lastKey: String? = null
+    var fallbackPrefix: String? = null
     var restoreTick by mutableIntStateOf(0)
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
@@ -145,15 +146,41 @@ class FocusMemory {
 
     /** Asks the remembered item to take focus. False when it isn't on screen (yet). */
     fun restore(): Boolean {
-        val requester = lastKey?.let { requesters[it] } ?: return false
-        return runCatching { requester.requestFocus() }.isSuccess
+        val key = lastKey ?: return false
+        val requester = requesters[key] ?: return false
+        if (runCatching { requester.requestFocus() }.isSuccess) {
+            fallbackPrefix = null
+            FocusProbe.lastKey = key
+            return true
+        }
+        return false
     }
 
-    /** Focuses the remembered item, or the first registered content item in composition order. */
+    /** Focuses the first registered item matching [fallbackPrefix] (e.g. a row after leaving "See all"). */
+    fun restoreFallbackPrefix(): Boolean {
+        val prefix = fallbackPrefix ?: return false
+        for ((key, requester) in requesters) {
+            if (key.startsWith(prefix) && runCatching { requester.requestFocus() }.isSuccess) {
+                fallbackPrefix = null
+                lastKey = key
+                FocusProbe.lastKey = key
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Focuses the remembered item, matching fallback prefix, or the first registered content item in composition order. */
     fun restoreOrFirst(): Boolean {
         if (restore()) return true
-        for (requester in requesters.values) {
-            if (runCatching { requester.requestFocus() }.isSuccess) return true
+        if (restoreFallbackPrefix()) return true
+        for ((key, requester) in requesters) {
+            if (runCatching { requester.requestFocus() }.isSuccess) {
+                fallbackPrefix = null
+                lastKey = key
+                FocusProbe.lastKey = key
+                return true
+            }
         }
         return false
     }

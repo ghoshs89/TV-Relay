@@ -63,6 +63,16 @@ if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then
   echo "::group::Screen when the tests ended"
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | python3 tools/bench/uidump.py || true
   echo "::endgroup::"
+  if [ "$gallery_ok" = 0 ] && [ -f "$fixture/instrumentation.log" ]; then
+    grep -E '(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)' "$fixture/instrumentation.log" | head -n 15 | while IFS= read -r line; do
+      echo "::error::gallery: $line"
+    done || true
+  fi
+  if [ "$nav_ok" = 0 ] && [ -f "$fixture/navigation.log" ]; then
+    grep -E '(INSTRUMENTATION_STATUS: (test|stack|shortMsg|longMsg)=|AssertionError|FAILURES)' "$fixture/navigation.log" | head -n 20 | while IFS= read -r line; do
+      echo "::error::tv-nav: $line"
+    done || true
+  fi
   [ "$gallery_ok" = 1 ] || echo "::error::The $layout gallery test failed."
   [ "$nav_ok" = 1 ] || echo "::error::The TV navigation test failed."
   exit 1

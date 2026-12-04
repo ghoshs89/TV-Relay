@@ -228,6 +228,11 @@ fun MoviesTab() {
     }
     val rowsMemory = LocalFocusMemory.current
     val closeSeeAll: () -> Unit = {
+        val seeAllRow = rowsMemory.lastKey?.takeIf { it.startsWith("seeall:") }?.removePrefix("seeall:")
+        if (seeAllRow != null) {
+            rowsMemory.lastKey = null
+            rowsMemory.fallbackPrefix = "mv:$seeAllRow:"
+        }
         ui.movieSeeAll = false
         rowsMemory.restoreTick++
     }
@@ -484,6 +489,11 @@ fun SeriesTab() {
     }
     val rowsMemory = LocalFocusMemory.current
     val closeSeeAll: () -> Unit = {
+        val seeAllRow = rowsMemory.lastKey?.takeIf { it.startsWith("seeall:") }?.removePrefix("seeall:")
+        if (seeAllRow != null) {
+            rowsMemory.lastKey = null
+            rowsMemory.fallbackPrefix = "sr:$seeAllRow:"
+        }
         ui.seriesSeeAll = false
         rowsMemory.restoreTick++
     }

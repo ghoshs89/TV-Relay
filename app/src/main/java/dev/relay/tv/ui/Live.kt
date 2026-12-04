@@ -285,6 +285,8 @@ fun LiveTab() {
 
     androidx.activity.compose.BackHandler(enabled = ui.liveGrid) { ui.liveGrid = false }
     val channelRequesters = remember { HashMap<Int, FocusRequester>() }
+    val letters = shown?.letters.orEmpty()
+    val showLetters = sort == 2 && letters.isNotEmpty() && !ui.liveGrid
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 600.dp
@@ -298,7 +300,7 @@ fun LiveTab() {
                 Modifier
                     .fillMaxWidth()
                     .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || channels.isEmpty()) false
+                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || showLetters || channels.isEmpty()) false
                         else {
                             val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
                             target != null && runCatching { target.requestFocus() }.isSuccess
@@ -339,8 +341,7 @@ fun LiveTab() {
             }
 
             // A–Z quick jump strip when sorted by name in list mode.
-            val letters = shown?.letters.orEmpty()
-            if (sort == 2 && letters.isNotEmpty() && !ui.liveGrid) {
+            if (showLetters) {
                 LazyRow(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

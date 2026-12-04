@@ -1,6 +1,7 @@
 package dev.relay.tv.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -37,5 +38,34 @@ class FocusMemoryTest {
         ui.movieSeeAll = false
         assertSame(ui.tabFocus(Tabs.MOVIES), ui.activeFocus())
         assertEquals("mv:recent:7", ui.activeFocus().lastKey)
+    }
+
+    @Test
+    fun fallbackPrefixAndRestoreAreSafeWhenEmptyOrUnattached() {
+        val prevProbe = FocusProbe.lastKey
+        try {
+            FocusProbe.lastKey = "tb:filters"
+            val memory = FocusMemory()
+            assertNull(memory.fallbackPrefix)
+            assertFalse(memory.restore())
+            assertFalse(memory.restoreFallbackPrefix())
+            assertFalse(memory.restoreOrFirst())
+
+            val unattached = androidx.compose.ui.focus.FocusRequester()
+            memory.register("mv:recent:1", unattached)
+            memory.lastKey = "mv:recent:1"
+            memory.fallbackPrefix = "mv:recent:"
+            assertFalse(memory.restore())
+            assertFalse(memory.restoreFallbackPrefix())
+            assertFalse(memory.restoreOrFirst())
+            assertEquals("mv:recent:", memory.fallbackPrefix)
+            assertEquals("tb:filters", FocusProbe.lastKey)
+
+            memory.unregister("mv:recent:1", unattached)
+            assertFalse(memory.restoreOrFirst())
+            assertEquals("tb:filters", FocusProbe.lastKey)
+        } finally {
+            FocusProbe.lastKey = prevProbe
+        }
     }
 }
