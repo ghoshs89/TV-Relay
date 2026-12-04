@@ -112,6 +112,7 @@ fun MoviesTab() {
         ui.movieSort = TitleSort.DEFAULT
         ui.movieSeeAllTitle = name
         ui.movieSeeAllFocus.lastKey = null
+        ui.movieSeeAllFocus.fallbackPrefix = null
         ui.movieSeeAll = true
         ui.movieAgeBand = null
     }
@@ -320,7 +321,7 @@ fun MoviesTab() {
             pickerTitle = "Movie categories",
             header = ui.movieSeeAllTitle.ifBlank { "Movies" },
             onBack = closeSeeAll,
-        ) { m ->
+        ) { m, cardFocus ->
             val rt = posterScore("m", m.id)
             val tp = remember(m.name, m.year) { TitleParts.parse(m.name, m.year) }
             val sub = remember(tp, m.rating) { listOfNotNull(tp.year, tp.region, m.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
@@ -328,6 +329,7 @@ fun MoviesTab() {
                 m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "mv:${m.id}", titleParts = tp,
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
+                focusRequester = cardFocus,
                 onFocused = { focusedHero = HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) },
             )
         }
@@ -373,6 +375,7 @@ fun SeriesTab() {
         ui.seriesSort = TitleSort.DEFAULT
         ui.seriesSeeAllTitle = name
         ui.seriesSeeAllFocus.lastKey = null
+        ui.seriesSeeAllFocus.fallbackPrefix = null
         ui.seriesSeeAll = true
         ui.seriesAgeBand = null
     }
@@ -580,7 +583,7 @@ fun SeriesTab() {
             pickerTitle = "Series categories",
             header = ui.seriesSeeAllTitle.ifBlank { "Series" },
             onBack = closeSeeAll,
-        ) { sr ->
+        ) { sr, cardFocus ->
             val rt = posterScore("s", sr.id)
             val tp = remember(sr.name, sr.year) { TitleParts.parse(sr.name, sr.year) }
             val sub = remember(tp, sr.rating) { listOfNotNull(tp.year, tp.region, sr.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
@@ -588,6 +591,7 @@ fun SeriesTab() {
                 sr.name, sr.cover, { nav.push(Route.SeriesDetail(sr)) }, key = "sr:${sr.id}", titleParts = tp,
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
+                focusRequester = cardFocus,
                 onFocused = { focusedHero = HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) },
             )
         }
@@ -751,7 +755,7 @@ private fun <T> Browser(
     onSortSelect: (TitleSort) -> Unit = {},
     onClearFilters: () -> Unit = {},
     onBack: () -> Unit = {},
-    card: @Composable (T) -> Unit,
+    card: @Composable (T, FocusRequester) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(false) }
@@ -789,7 +793,8 @@ private fun <T> Browser(
             kotlinx.coroutines.delay(150)
             repeat(80) {
                 if (focusedCard[0] >= 0) return@LaunchedEffect
-                val card = cardRequesters[0]
+                val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
                 if (card != null && !stale) runCatching { card.requestFocus() }
                 else if (items != null && items.isEmpty()) { runCatching { chipsEntry.requestFocus() }; return@LaunchedEffect }
                 kotlinx.coroutines.delay(100)
@@ -861,10 +866,10 @@ private fun <T> Browser(
                                 onDispose { if (cardRequesters[index] === requester) cardRequesters.remove(index) }
                             }
                             Box(
-                                Modifier.focusRequester(requester).onFocusChanged {
+                                Modifier.onFocusChanged {
                                     if (it.hasFocus) focusedCard[0] = index else if (focusedCard[0] == index) focusedCard[0] = -1
                                 },
-                            ) { card(item) }
+                            ) { card(item, requester) }
                         }
                     }
                 }
