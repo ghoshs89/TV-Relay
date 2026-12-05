@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -136,11 +137,11 @@ class DocumentationScreenshotsTest {
                 }
             }
             waitFor("Download…")
-            compose.onNodeWithText("Download…").performClick()
+            compose.onNodeWithText("Download…").performScrollTo().performClick()
             waitFor("Download an episode")
             capture(folder, "series-download-$layout")
             compose.onNodeWithText("Download a season").performClick()
-            waitFor("to download", substring = true)
+            waitFor("Back")
             compose.onNodeWithText("Back").performClick()
             compose.onNodeWithText("Download an episode").performClick()
             waitFor("Available to download", substring = true)
