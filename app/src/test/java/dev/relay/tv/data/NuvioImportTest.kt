@@ -1,5 +1,6 @@
 package dev.relay.tv.data
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -128,6 +129,41 @@ class NuvioImportTest {
 
         client.closeSession(session)
         assertTrue(requests.any { it == "POST /auth/v1/logout?scope=local" })
+        assertTrue(NuvioImport.inFlight.isEmpty())
+    }
+
+    @Test
+    fun discoveryFailureOrUnverifiedOwnerNeverReadsAddons() = runBlocking {
+        val cases = listOf(MockResponse().setResponseCode(503), MockResponse().setBody("{}"),
+            MockResponse().setBody("""[{"profile_index":1,"uses_primary_addons":false}]"""),
+            MockResponse().setBody("""[{"profile_index":2,"uses_primary_addons":true,"pin_enabled":false}]"""))
+        for (profiles in cases) {
+            server.enqueue(MockResponse().setBody("""{"access_token":"test_discovery"}"""))
+            server.enqueue(profiles)
+            server.enqueue(MockResponse().setResponseCode(204))
+            assertTrue(client.startImport("user@example.com", "secret") is NuvioImport.ImportResult.Failed)
+            assertEquals("/auth/v1/token?grant_type=password", server.takeRequest().path)
+            assertEquals("/rest/v1/rpc/sync_pull_profiles", server.takeRequest().path)
+            assertEquals("/auth/v1/logout?scope=local", server.takeRequest().path)
+            assertTrue(NuvioImport.inFlight.isEmpty())
+        }
+    }
+
+    @Test
+    fun cancellationDuringAddonReadStillAttemptsLocalLogout() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"access_token":"test_cancel"}"""))
+        server.enqueue(MockResponse().setBody("""[{"profile_index":1,"pin_enabled":true,"uses_primary_addons":false},
+            {"profile_index":2,"pin_enabled":false,"uses_primary_addons":false}]"""))
+        server.enqueue(MockResponse().setBody("[]").setBodyDelay(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setResponseCode(503))
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { client.startImport("user@example.com", "secret") }
+        repeat(2) { checkNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)) }
+        val read = checkNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("eq.2", read.requestUrl?.queryParameter("profile_id"))
+        job.cancel()
+        job.join()
+        assertEquals("/auth/v1/logout?scope=local", server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)?.path)
+        assertEquals(4, server.requestCount)
         assertTrue(NuvioImport.inFlight.isEmpty())
     }
 

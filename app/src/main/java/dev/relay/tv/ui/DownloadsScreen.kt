@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Download
 import dev.relay.tv.data.DownloadCenter
+import dev.relay.tv.data.Episode
 import dev.relay.tv.data.DownloadPlaces
 import dev.relay.tv.player.Playback
 
@@ -184,11 +185,11 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
  * the setting. Returns the function to call with what to download.
  */
 @Composable
-fun rememberDownloadStarter(): (List<Download>) -> Unit {
+fun rememberDownloadStarter(retryExisting: Boolean = true): (List<Download>) -> Unit {
     val ctx = LocalContext.current
     var noDrive by remember { mutableStateOf(false) }
     if (noDrive) NoDriveDialog { noDrive = false }
-    return { wanted -> if (DownloadCenter.enqueue(ctx, wanted) == DownloadCenter.Start.NO_DRIVE) noDrive = true }
+    return { wanted -> if (DownloadCenter.enqueue(ctx, wanted, retryExisting) == DownloadCenter.Start.NO_DRIVE) noDrive = true }
 }
 
 @Composable
@@ -228,17 +229,62 @@ fun DownloadPill(itemKey: String, pillKey: String, onStart: () -> Unit, onOpen: 
     PillButton(downloadButtonLabel(d), { if (d == null) onStart() else onOpen(d) }, icon = RelayIcons.Download, key = pillKey)
 }
 
-/** "Download season N", or, once all of it is queued, a way to the Downloads list. */
+private enum class DownloadStep { CHOOSE, SEASONS, EPISODES, CONFIRM }
+
 @Composable
-fun SeasonDownloadPill(episodes: List<dev.relay.tv.data.Episode>, season: Int, pillKey: String, onStart: () -> Unit, onOpenList: () -> Unit) {
+internal fun SeriesDownloadDialog(
+    seasons: Map<Int, List<Episode>>,
+    initialSeason: Int,
+    onDismiss: () -> Unit,
+    onEpisode: (Episode) -> Unit,
+    onSeason: (List<Episode>) -> Unit,
+    onView: () -> Unit,
+) {
+    var season by remember { mutableStateOf(initialSeason) }
+    val seasonOrder = remember(seasons) { seasons.keys.sortedWith(compareBy { if (it <= 0) Int.MAX_VALUE else it }) }
+    var step by remember { mutableStateOf(DownloadStep.CHOOSE) }
+    val episodes = remember(seasons, season) { seasons[season].orEmpty().distinctBy { it.id }.sortedBy { it.number } }
     DownloadCenter.tick.intValue
-    val have = episodes.count { DownloadCenter.get("ep:${it.id}") != null }
-    val all = have == episodes.size
-    PillButton(
-        if (all) "Season $season is in Downloads" else "Download season $season",
-        { if (all) onOpenList() else onStart() },
-        icon = RelayIcons.Download, key = pillKey,
-    )
+    val existing = DownloadCenter.list().associateBy { it.key }
+    val missing = episodes.filter { "ep:${it.id}" !in existing }
+    val first = remember(step) { FocusRequester() }
+    fun back() {
+        if (step == DownloadStep.CHOOSE) onDismiss() else step = DownloadStep.CHOOSE
+    }
+    TvDialog(::back, scrollContent = false) {
+        InitialFocus(first, step)
+        Text("Download series", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
+        Text("Season $season · ${episodes.size} episodes · ${missing.size} to download", color = Palette.dim, fontSize = Type.small)
+        when (step) {
+            DownloadStep.CHOOSE -> {
+                if (episodes.isNotEmpty()) {
+                    PillButton("Download an episode", { step = DownloadStep.EPISODES }, focusRequester = first, fill = true)
+                    PillButton("Download a season", { step = DownloadStep.CONFIRM }, fill = true)
+                }
+                if (seasons.size > 1) PillButton("Change season", { step = DownloadStep.SEASONS },
+                    focusRequester = first.takeIf { episodes.isEmpty() }, fill = true)
+            }
+            DownloadStep.SEASONS -> LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(seasonOrder, key = { it }) { n ->
+                    PillButton("Season $n", { season = n; step = DownloadStep.CHOOSE }, fill = true,
+                        focusRequester = first.takeIf { n == seasonOrder.first() })
+                }
+            }
+            DownloadStep.EPISODES -> LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(episodes, key = { it.id }) { e ->
+                    val status = existing["ep:${e.id}"]?.let(::downloadStatus) ?: "Available to download"
+                    PillButton("E${e.number} · ${e.title} · $status", { onEpisode(e) }, fill = true,
+                        focusRequester = first.takeIf { e.id == episodes.first().id })
+                }
+            }
+            DownloadStep.CONFIRM -> {
+                if (missing.isEmpty()) PillButton("View downloads", onView, focusRequester = first, fill = true)
+                else PillButton("Download ${missing.size} " + if (missing.size == 1) "episode" else "episodes",
+                    { onSeason(missing) }, focusRequester = first, fill = true)
+            }
+        }
+        PillButton(if (step == DownloadStep.CHOOSE) "Cancel" else "Back", ::back, fill = true)
+    }
 }
 
 /** A small status line for the Download button on a title's page. */

@@ -2,6 +2,10 @@
 
 Plans 1 to 4 are finished and their full text is in the repository's history (`git log -- docs/PLAN.md docs/PLAN-2.md docs/PLAN-3.md docs/PLAN-4.md`). This file keeps the parts that still matter: the measurements, the benchmark results, the rules that came out of the work, and where each plan differed from what it set out to do. Later plans (5 to 7 and the work after them) are likewise only in the repository's history, and are summed up in the table below; what is open is in [TODO.md](TODO.md).
 
+## Series downloads and Nuvio profile access (prerelease after 1.0.235)
+
+Series details now offers single-episode and season downloads on TV and phone. The confirmation counts only new episodes. Nuvio import requires an explicitly unlocked add-on owner and attempts local logout even when the dialog closes mid-request. The signed upgrade checks now include the current stable and previous prerelease.
+
 ## 1. The plans in one table
 
 | Plan | About | Released as | Left out (now tracked in TODO.md) |

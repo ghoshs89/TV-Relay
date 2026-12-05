@@ -452,8 +452,8 @@ private fun NuvioImportDialog(onDismiss: () -> Unit) {
         val s = pendingSession ?: return@LaunchedEffect
         delay(5 * 60_000L)
         if (pendingSession === s) {
-            pendingSession = null
             app.nuvioImport.closeSession(s)
+            pendingSession = null
             feedback = listOf("Nuvio sign-in session timed out. Sign in again to continue.")
         }
     }
@@ -505,9 +505,9 @@ private fun NuvioImportDialog(onDismiss: () -> Unit) {
         val s = pendingSession ?: return
         if (busy) return
         busy = true
-        pendingSession = null
         feedback = listOf("Reading add-ons for ${profile.name}…")
         scope.launch {
+            pendingSession = null
             when (val res = app.nuvioImport.importProfile(s, profile)) {
                 is NuvioImport.ImportResult.Ok -> mergeAndFinish(res, s.skippedLockedCount)
                 is NuvioImport.ImportResult.Failed -> feedback = listOf(res.message)
@@ -527,7 +527,7 @@ private fun NuvioImportDialog(onDismiss: () -> Unit) {
     TvDialog(::closeAndLogout, width = 640.dp) {
         Text("Import add-ons from Nuvio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
-            "Relay signs in once to copy your enabled stream add-on URLs, signs out this temporary session immediately " +
+            "Relay signs in once to copy your enabled stream add-on URLs, attempts to sign out this temporary session " +
                 "(keeping your Nuvio TV and phone apps signed in), and never saves your Nuvio email, password, or token. " +
                 "Saved add-on URLs may contain provider keys and are kept private.",
             fontSize = Type.small, color = Palette.dim,

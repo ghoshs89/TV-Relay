@@ -67,6 +67,12 @@ data = {
 }
 if sys.argv[2] == "Relay-1.0.221.apk":
     data["mdb_out"] = [{"kind": "watch", "tv": False, "tmdb": 123, "at": 1795520000000}]
+if sys.argv[2] == "Relay-1.0.235.apk":
+    import hashlib
+    account_key = hashlib.sha256(b'["bench","http://10.0.2.2:8099"]').hexdigest()
+    data["download_account_ids"] = {account_key: "fixture-owner"}
+    data["settings"].update(addonUrls=["https://example.invalid/addon"], mdbSyncProfile="off")
+    data["marks_fixture"] = {"movie:100001": {"watched": True, "thumb": 8, "at": 1795520000000}}
 xml = ET.Element("map")
 for key, value in data.items():
     ET.SubElement(xml, "string", name=key).text = json.dumps(value)
@@ -79,13 +85,13 @@ adb shell "mkdir -p $prefs && owner=\$(stat -c '%u:%g' /data/user/0/dev.relay.tv
   cp /data/local/tmp/relay-upgrade-fixture.xml $prefs/relay.xml &&
   chown \$owner $prefs/relay.xml && chmod 660 $prefs/relay.xml &&
   restorecon -R $prefs"
-if [[ "$(basename "$baseline")" == "Relay-1.0.221.apk" ]]; then
+if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk ]]; then
   dir=/data/user/0/dev.relay.tv/files
-  python3 - "$tmp/downloads.json" "$dir" <<'PYFIXTURE'
+  python3 - "$tmp/downloads.json" "$dir" "$baseline" <<'PYFIXTURE'
 import json
 import sys
 
-path, directory = sys.argv[1:]
+path, directory, baseline = sys.argv[1:]
 records = [
     dict(key=f"movie:{i}", kind="movie", title=name, streamId=str(i), ext="ts",
          dir=folder, file=f"{name}.ts", state=state, bytes=5, total=5)
@@ -95,6 +101,9 @@ records = [
         (3, "paused", "PAUSED", directory + "/missing-drive"),
     )
 ]
+if baseline.endswith("1.0.235.apk"):
+    for index, record in enumerate(records):
+        record.update(localId=f"fixture-{index}", accountId="fixture-owner")
 with open(path, "w") as out:
     json.dump(records, out)
 PYFIXTURE
@@ -108,9 +117,12 @@ PYFIXTURE
     restorecon -R $dir"
 fi
 bash .github/smoke-test.sh "$apk"
-if [[ "$(basename "$baseline")" == "Relay-1.0.221.apk" ]]; then
+if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk ]]; then
   test "$(adb shell cat "$dir/completed.ts")" = "media"
   test "$(adb shell cat "$dir/partial.ts.part")" = "part"
+  if [[ "$baseline" == *1.0.235.apk ]]; then
+    adb shell cat "$dir/downloads.json" | python3 -c 'import json,sys; records=json.load(sys.stdin); assert [(r["localId"],r["accountId"]) for r in records] == [(f"fixture-{i}","fixture-owner") for i in range(3)]'
+  fi
   echo "Upgrade preserved the completed file and unfinished partial."
 fi
 adb pull "$prefs/relay.xml" "$tmp/upgraded.xml"
@@ -123,6 +135,8 @@ before, after = (dict((node.attrib["name"], node.text) for node in ET.parse(p).g
 for key in ("profiles", "fav_fixture", "hist_fixture", "settings"):
     assert json.loads(before[key]) == json.loads(after[key]), f"Upgrade changed {key}"
 assert before["last_profile"] == after["last_profile"]
+for key in ("marks_fixture", "download_account_ids"):
+    if key in before: assert json.loads(before[key]) == json.loads(after[key]), key
 if "mdb_out" in before:
     assert json.loads(after.get("mdb_out", "[]")) == [], "Legacy MDBList operations survived upgrade"
 print("Signed upgrade preserved profiles, parental approvals, favourite, watch entry, resume position and settings.")

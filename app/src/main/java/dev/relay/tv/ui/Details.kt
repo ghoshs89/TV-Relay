@@ -478,8 +478,30 @@ fun SeriesDetailScreen(s: Series) {
     val allWatched = all.isNotEmpty() && all.all { dev.relay.tv.data.Marks.episodeKey(it.id) in watchedSet }
     val seasonWatched = seasonEps.isNotEmpty() && seasonEps.all { dev.relay.tv.data.Marks.episodeKey(it.id) in watchedSet }
     val sThumb = store.mark(pid, sKey)?.thumb ?: 0
-    val canDownload = app.session.profile?.kids != true
-    val startDownload = rememberDownloadStarter()
+    val canDownload = app.session.profile?.kids == false
+    val startDownload = rememberDownloadStarter(retryExisting = false)
+    var choosing by remember(s.id, pid) { mutableStateOf(false) }
+    val owner = remember(s.id, pid) { DownloadCenter.accountId() }
+    fun canQueue() = owner != null && owner == DownloadCenter.accountId() &&
+        pid == app.session.profileId && app.session.profile?.kids == false
+    fun downloadEpisode(e: Episode) {
+        if (!canQueue()) return
+        val existing = DownloadCenter.get("ep:${e.id}")
+        if (existing == null) startDownload(listOf(episodeDownload(s, e))) else downloadActions = existing
+    }
+    if (choosing && canDownload && seasonNow != null) {
+        SeriesDownloadDialog(seasons, seasonNow, onDismiss = { choosing = false }, onEpisode = {
+            choosing = false
+            downloadEpisode(it)
+        }, onSeason = { episodes ->
+            choosing = false
+            if (canQueue()) startDownload(episodes.map { episodeDownload(s, it) })
+        }, onView = {
+            choosing = false
+            nav.pop(app.ui.focus)
+            Dest.DOWNLOADS.open(app.ui)
+        })
+    }
     downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     thumbFor?.let { (k, label) ->
         val ep = all.firstOrNull { dev.relay.tv.data.Marks.episodeKey(it.id) == k }
@@ -502,7 +524,7 @@ fun SeriesDetailScreen(s: Series) {
             },
             onRate = { thumbFor = ek to "${displayTitle(s.name)} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
-            onDownload = if (canDownload) ({ startDownload(listOf(episodeDownload(s, e))) }) else null,
+            onDownload = if (canDownload) ({ downloadEpisode(e) }) else null,
             onDismiss = { episodeMenu = null },
         )
     }
@@ -622,18 +644,8 @@ fun SeriesDetailScreen(s: Series) {
                             add(CompactAction(if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb), RelayIcons.ThumbUp, active = sThumb != 0, key = "sd:thumb") {
                                 thumbFor = sKey to displayTitle(s.name)
                             })
-                            if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
-                                DownloadCenter.tick.intValue
-                                val have = seasonEps.count { DownloadCenter.get("ep:${it.id}") != null }
-                                val allQueued = have == seasonEps.size
-                                add(CompactAction(if (allQueued) "Downloads" else "Download S$seasonNow", RelayIcons.Download, active = allQueued, key = "sd:download") {
-                                    if (allQueued) {
-                                        nav.pop(app.ui.focus)
-                                        Dest.DOWNLOADS.open(app.ui)
-                                    } else {
-                                        startDownload(seasonEps.map { episodeDownload(s, it) })
-                                    }
-                                })
+                            if (canDownload && all.isNotEmpty()) {
+                                add(CompactAction("Download…", RelayIcons.Download, key = "sd:download") { choosing = true })
                             }
                         }
                         CompactActionBar(compactActions)
@@ -687,15 +699,8 @@ fun SeriesDetailScreen(s: Series) {
                                 if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb),
                                 { thumbFor = sKey to displayTitle(s.name) }, icon = RelayIcons.ThumbUp, key = "sd:thumb",
                             )
-                            if (canDownload && seasonNow != null && seasonEps.isNotEmpty()) {
-                                SeasonDownloadPill(
-                                    seasonEps, seasonNow, "sd:download",
-                                    onStart = { startDownload(seasonEps.map { episodeDownload(s, it) }) },
-                                    onOpenList = {
-                                        nav.pop(app.ui.focus)
-                                        Dest.DOWNLOADS.open(app.ui)
-                                    },
-                                )
+                            if (canDownload && all.isNotEmpty()) {
+                                PillButton("Download…", { choosing = true }, icon = RelayIcons.Download, key = "sd:download")
                             }
                         }
                     }

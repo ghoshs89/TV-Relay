@@ -1,5 +1,12 @@
 package dev.relay.tv
 
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.relay.tv.ui.LocalNav
+import dev.relay.tv.ui.Nav
+import dev.relay.tv.ui.Route
+import dev.relay.tv.ui.SeriesDetailScreen
+import dev.relay.tv.ui.RelayTheme
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
@@ -117,6 +124,29 @@ class DocumentationScreenshotsTest {
                     ),
                 )
             }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val series = app.catalog.series.first { app.catalog.restrictions(app.session.restrict(app.store.settings)).allowsTitle(true, it.id) }
+                val nav = Nav(Route.SeriesDetail(series))
+                activity.setContent {
+                    RelayTheme {
+                        CompositionLocalProvider(LocalNav provides nav) { SeriesDetailScreen(series) }
+                    }
+                }
+            }
+            waitFor("Download…")
+            compose.onNodeWithText("Download…").performClick()
+            waitFor("Download an episode")
+            capture(folder, "series-download-$layout")
+            compose.onNodeWithText("Download a season").performClick()
+            waitFor("to download", substring = true)
+            compose.onNodeWithText("Back").performClick()
+            compose.onNodeWithText("Download an episode").performClick()
+            waitFor("Available to download", substring = true)
+            compose.onNodeWithText("Back").performClick()
+            compose.onNodeWithText("Cancel").performClick()
+            assertTrue(dev.relay.tv.data.DownloadCenter.list().isEmpty())
         }
         if (layout == "tv") {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->

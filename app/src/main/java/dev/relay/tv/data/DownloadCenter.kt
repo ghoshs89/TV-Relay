@@ -187,7 +187,7 @@ object DownloadCenter {
      * Adds downloads that are not already there (a failed or paused one is queued again). On a TV nothing is queued
      * unless there is external storage to put it on: a USB drive, an SD card or a chosen network folder.
      */
-    fun enqueue(ctx: Context, wanted: List<Download>): Start {
+    fun enqueue(ctx: Context, wanted: List<Download>, retryExisting: Boolean = true): Start {
         val account = accountId() ?: return Start.NO_ACCOUNT
         if (target(ctx, RelayApp.instance.store.settings.downloadDir) == null) {
             AppLog.i("Downloads", "Not queued: no external storage to save to")
@@ -200,7 +200,7 @@ object DownloadCenter {
                 val i = next.indexOfFirst { it.key == d.key && it.accountId == account }
                 if (i >= 0) {
                     val cur = next[i]
-                    if (cur.state == Download.FAILED || cur.state == Download.PAUSED) next[i] = cur.copy(state = Download.QUEUED, error = null)
+                    if (retryExisting && (cur.state == Download.FAILED || cur.state == Download.PAUSED)) next[i] = cur.copy(state = Download.QUEUED, error = null)
                     continue
                 }
                 next += d.copy(state = Download.QUEUED, addedAt = System.currentTimeMillis(),

@@ -1,5 +1,11 @@
 # Relay to-do list
 
+## Checks before stable promotion
+
+- On a physical TV, interrupt and resume an episode download on USB and network storage, disconnect and reconnect the destination, play offline, then switch provider accounts and check isolation.
+- With a designated Nuvio test account, verify another signed-in device remains signed in after import.
+
+
 Nothing here is started until it's asked for. Newest additions at the top of each section.
 
 The plans so far are finished. What they did, measured and learned is in [HISTORY.md](HISTORY.md); their full text is in the repository's history (`git log -- docs/PLAN-5.md docs/PLAN-6.md docs/PLAN-7.md`, and the same for the older plan files).

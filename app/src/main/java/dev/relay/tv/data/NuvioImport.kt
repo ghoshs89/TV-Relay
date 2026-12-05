@@ -1,6 +1,8 @@
 package dev.relay.tv.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -53,7 +55,7 @@ class NuvioImport(
         val profiles: List<NuvioProfile>,
         val skippedLockedCount: Int,
     ) {
-        @Volatile internal var closed = false
+        internal val claimed = AtomicBoolean(false)
     }
 
     sealed interface ImportResult {
@@ -79,7 +81,7 @@ class NuvioImport(
                     "password" to JsonPrimitive(password),
                 ),
             )
-            val login = post("auth/v1/token?grant_type=password", body, token = null)
+            val login = withContext(NonCancellable) { post("auth/v1/token?grant_type=password", body, token = null) }
             if (login.code !in 200..299) {
                 return ImportResult.Failed(loginErrorMessage(login.code, login.json))
             }
@@ -91,18 +93,15 @@ class NuvioImport(
             if (token.length >= 4) inFlight += token
 
             val profiles = fetchProfiles(token)
-            if (profiles == null) {
-                // If profile RPC isn't available, fall back to profile 1 directly.
-                return fetchAddons(token, profileId = 1)
-            }
-            val primaryLocked = profiles.firstOrNull { it.index == 1 }?.locked == true
+                ?: return ImportResult.Failed("Couldn't verify Nuvio profile access. Try signing in again.")
+            val primary = profiles.singleOrNull { it.index == 1 }
             val unlocked = profiles.filter { p ->
-                !p.locked && !(p.usesPrimaryAddons && primaryLocked)
+                !p.locked && (!p.usesPrimaryAddons || primary?.locked == false)
             }
             val skippedLocked = profiles.size - unlocked.size
             if (unlocked.isEmpty()) {
                 return ImportResult.Failed(
-                    "Every profile on that Nuvio account is PIN-locked. Unlock a profile in Nuvio or paste the add-on URL directly.",
+                    "No verified unlocked profile is available. Check PIN-locked profiles in Nuvio and try again.",
                 )
             }
             val distinctAddonSources = unlocked.map { it.effectiveProfileId }.distinct()
@@ -127,11 +126,11 @@ class NuvioImport(
 
     /** Completes a multi-profile import and revokes the temporary session locally. */
     suspend fun importProfile(session: PendingSession, profile: NuvioProfile): ImportResult {
-        if (session.closed) {
+        if (!session.claimed.compareAndSet(false, true)) {
             return ImportResult.Failed("That Nuvio sign-in session has expired. Sign in again.")
         }
-        session.closed = true
         return try {
+            if (profile !in session.profiles) return ImportResult.Failed("Select a verified Nuvio profile.")
             fetchAddons(session.accessToken, profile.effectiveProfileId)
         } finally {
             closeToken(session.accessToken)
@@ -140,14 +139,13 @@ class NuvioImport(
 
     /** Cancels a pending multi-profile session and revokes the temporary token locally. */
     suspend fun closeSession(session: PendingSession) {
-        if (session.closed) return
-        session.closed = true
+        if (!session.claimed.compareAndSet(false, true)) return
         closeToken(session.accessToken)
     }
 
     private suspend fun closeToken(accessToken: String) {
         try {
-            logoutLocal(accessToken)
+            withContext(NonCancellable) { logoutLocal(accessToken) }
         } finally {
             inFlight -= accessToken
         }
@@ -159,19 +157,18 @@ class NuvioImport(
         val arr = resp.array ?: return null
         val out = ArrayList<NuvioProfile>(arr.size)
         for (el in arr) {
-            val obj = el as? JsonObject ?: continue
-            val idx = obj["profile_index"].str()?.toIntOrNull()
-                ?: (obj["profile_index"] as? JsonPrimitive)?.content?.toIntOrNull()
-                ?: continue
+            val obj = el as? JsonObject ?: return null
+            val idx = obj["profile_index"].str()?.toIntOrNull() ?: return null
+            if (idx !in 1..6 || out.any { it.index == idx }) return null
             val name = obj["name"].str()?.trim().orEmpty().ifEmpty { "Profile $idx" }
-            val usesPrimary = obj["uses_primary_addons"].flag()
-            val pinEnabled = obj["pin_enabled"].flag()
+            val usesPrimary = obj["uses_primary_addons"].str()?.toBooleanStrictOrNull()
+            val pinEnabled = obj["pin_enabled"].str()?.toBooleanStrictOrNull()
             val pinLockedUntil = obj["pin_locked_until"].str()?.takeIf { it.isNotBlank() && it != "null" }
             out += NuvioProfile(
                 index = idx,
                 name = name,
-                usesPrimaryAddons = usesPrimary,
-                locked = pinEnabled || pinLockedUntil != null,
+                usesPrimaryAddons = usesPrimary == true,
+                locked = pinEnabled != false || usesPrimary == null || pinLockedUntil != null,
             )
         }
         return out.sortedBy { it.index }
