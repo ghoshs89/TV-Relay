@@ -122,12 +122,12 @@ class RatingsCache(private val file: File?, private val clock: () -> Long, priva
 
     val usedToday: Int get() = synchronized(lock) { if (data.day == clock() / DAY) data.used else 0 }
 
-    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "relay-ratings-io").apply { isDaemon = true } }
+    private val ioLock = Any()
 
     private fun save() {
         val f = file ?: return
-        val text = synchronized(lock) { Jsons.json.encodeToString(Data.serializer(), data) }
-        io.execute {
+        synchronized(ioLock) {
+            val text = synchronized(lock) { Jsons.json.encodeToString(Data.serializer(), data) }
             try {
                 f.parentFile?.mkdirs()
                 val tmp = File.createTempFile(f.name + ".", ".tmp", f.parentFile)
