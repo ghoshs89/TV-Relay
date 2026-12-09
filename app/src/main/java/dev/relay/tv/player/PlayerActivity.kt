@@ -1264,7 +1264,7 @@ class PlayerActivity : ComponentActivity() {
             lastItem = currentItem()
             lastDuration = 0
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) infoPending = true
-            trackPrefs.apply(player, currentItem())
+            currentItem()?.let { trackPrefs.apply(player, it) }
             currentItem()?.let { showOverlay(label(it)) }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stillWatching.onAutoAdvance(SystemClock.elapsedRealtime())) {
                 askStillWatching()

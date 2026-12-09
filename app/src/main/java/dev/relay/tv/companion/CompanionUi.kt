@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,7 +83,7 @@ fun CompanionPanel(url: String?, title: String, subtitle: String) {
     if (narrow) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (url != null) QrCode(url, 132.dp)
-            info(androidx.compose.foundation.layout.fillMaxWidth())
+            info(Modifier.fillMaxWidth())
         }
     } else {
         Row {
