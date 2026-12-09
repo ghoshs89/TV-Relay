@@ -8,20 +8,20 @@
 
 <p align="center">
   <a href="https://github.com/ghoshs89/TV-Relay/releases/latest"><b>Download stable</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases">Pre-releases and all releases</a>
+  &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/releases">All releases</a>
   &nbsp;·&nbsp; <a href="#install">Install</a>
   &nbsp;·&nbsp; <a href="https://github.com/ghoshs89/TV-Relay/wiki">Documentation</a>
 </p>
 
 Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-This README is on the pre-release branch (`modern-watch-next`) and describes the current prerelease. [Pre-release notes](https://github.com/ghoshs89/TV-Relay/releases) Stable **1.0.188** works the same way except for the items marked *(pre-release)*: those arrive with the next stable release. Since 1.0.144, stable brings a sidebar and Netflix-style rows for Movies and Series, Watch next, kids profiles by year of birth with three age groups and parent approvals, Media3 1.8 playback (Dolby Vision as HDR10, stereo mix, night mode, volume boost) and decoder names in the stream info. 1.0.188 also keeps each child's set-up in its own sync item, mixes any channel count down to stereo, and never sends a Dolby Vision Profile 5 film to an HEVC decoder. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+The screenshots and instructions below follow the **current stable release**. Since 1.0.188 it brings **TorBox and add-on sources** (with Stremio and Nuvio import), **Choose a source** quality badges and filters, the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, and the loading poster. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
 ## Documentation
 
 - [Getting started](https://github.com/ghoshs89/TV-Relay/wiki/Getting-Started) covers installation, provider sign-in, and navigation.
-- [The player](https://github.com/ghoshs89/TV-Relay/wiki/The-Player) *(pre-release)* covers choosing audio, Stats for nerds and the loading poster.
-- [TorBox and add-ons](https://github.com/ghoshs89/TV-Relay/wiki/TorBox-and-Add-ons) *(pre-release)* covers better copies of your films and series and the mark on each.
+- [The player](https://github.com/ghoshs89/TV-Relay/wiki/The-Player) covers choosing audio, Stats for nerds and the loading poster.
+- [TorBox and add-ons](https://github.com/ghoshs89/TV-Relay/wiki/TorBox-and-Add-ons) covers better copies of your films and series and the mark on each.
 - [Architecture and data flow](https://github.com/ghoshs89/TV-Relay/wiki/Architecture-and-Data-Flow) follows the catalog, guide, playback, and viewing state.
 - [Authentication and privacy](https://github.com/ghoshs89/TV-Relay/wiki/Authentication-and-Privacy) explains provider credentials, PINs, the phone companion, and optional services.
 - [Household sync and Play on TV](https://github.com/ghoshs89/TV-Relay/wiki/Household-Sync-and-Play-on-TV) covers pairing, encrypted sync, and playback handoff.
@@ -64,7 +64,7 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
   </tr>
 </table>
 
-<sub>Captured on Android TV and Android phone emulators with a demo playlist and a made-up add-on, so no real titles or accounts appear. The scores are made up for the demo films. The sidebar, Sources, Audio · Info, Stats for nerds, the ratings row, badges, Rate and Downloads are in the current pre-release.</sub>
+<sub>Captured on Android TV and Android phone emulators with a demo playlist and a made-up add-on, so no real titles or accounts appear. The scores are made up for the demo films.</sub>
 
 ## Features
 
@@ -77,10 +77,10 @@ This README is on the pre-release branch (`modern-watch-next`) and describes the
   <tr><td><b>Reliability</b></td><td>One entry per channel with automatic fallback to its other versions, backup servers (the ones meant for use with or without a VPN tried first to match), stalled streams reconnect on their own, failures explained in plain words, a library refresh that can't wipe your saved lists, and a ready-to-use copy of the library so channels appear within seconds after a restart</td></tr>
   <tr><td><b>Picture and sound</b></td><td>Refresh-rate matching (seamless or by switching the TV's mode), Dolby and DTS audio, hardware decoders first, Dolby Vision played as HDR10 on TVs that can't show it (profiles 4 and 8; a Profile 5 film needs a Dolby Vision TV), a stereo mix, night mode and volume boost, hardware tunneling, lip-sync adjustment, subtitle style, stream info on start (including which decoders play it: hardware or software, FFmpeg, or passthrough to the receiver)</td></tr>
   <tr><td><b>Several screens</b></td><td>Optional sync keeps profiles, favourites, watch history, kids' viewing time and shared settings the same on every TV and phone you own, through a private GitHub repository of your own, encrypted before it leaves the screen. <b>Play on TV</b> hands what the phone is playing (a channel, a film, an episode, catch-up or Start over) to a TV at home</td></tr>
-  <tr><td><b>Ratings</b></td><td>Film and series pages show a row of every score MDBList has, each with its logo (IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes critics and audience, Metacritic, and more), and the age certificate in a box. Without an MDBList key the row shows TMDB's score *(pre-release)*</td></tr>
-  <tr><td><b>Quality badges</b></td><td>Choose a source rows, a copy's details and Stats for nerds show badges for resolution, HDR, Dolby Vision, Atmos, DTS, channels, Remux and IMAX instead of a line of text *(pre-release)*</td></tr>
-  <tr><td><b>Watched and thumbs</b></td><td><b>Mark watched</b> on a film, a series, a season or one episode, and <b>Rate</b> with Netflix's three answers (Not for me, I like this, Love this). They sync between your screens, nudge Recommended for you, and can be sent to your MDBList account *(pre-release)*</td></tr>
-  <tr><td><b>Downloads</b></td><td>Save a film, an episode or a whole season on the device for watching later, with or without a connection. Choose once in Settings where they go: a TV saves only to a USB drive, an SD card or a network folder, a phone may also use its own storage *(pre-release)*</td></tr>
+  <tr><td><b>Ratings</b></td><td>Film and series pages show a row of every score MDBList has, each with its logo (IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes critics and audience, Metacritic, and more), and the age certificate in a box. Without an MDBList key the row shows TMDB's score</td></tr>
+  <tr><td><b>Quality badges</b></td><td>Choose a source rows, a copy's details and Stats for nerds show badges for resolution, HDR, Dolby Vision, Atmos, DTS, channels, Remux and IMAX instead of a line of text</td></tr>
+  <tr><td><b>Watched and thumbs</b></td><td><b>Mark watched</b> on a film, a series, a season or one episode, and <b>Rate</b> with Netflix's three answers (Not for me, I like this, Love this). They sync between your screens, nudge Recommended for you, and can be sent to your MDBList account</td></tr>
+  <tr><td><b>Downloads</b></td><td>Save a film, an episode or a whole season on the device for watching later, with or without a connection. Choose once in Settings where they go: a TV saves only to a USB drive, an SD card or a network folder, a phone may also use its own storage</td></tr>
   <tr><td><b>Extras</b></td><td>TMDB artwork and background language/age enrichment, trailers in SmartTube, Morphe, ReVanced or YouTube (a QR code for your phone when none is installed), programme reminders, Continue watching on the Google TV home screen, a phone page for editing your library, backup and restore, in-app updates (stable and beta channels), and optional direct crash and diagnostic report uploads</td></tr>
 </table>
 
@@ -156,8 +156,8 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 | Up / Down, Channel − / + | Previous / next channel in the list you opened |
 | OK or Left | Channel list over the video |
 | Right | Player controls: subtitle tracks and speed |
-| Menu | **Audio · Info**: choose the audio track (language, format, channels) and turn **Stats for nerds** on or off *(pre-release)* |
-| Info | Stats for nerds on or off *(pre-release)* |
+| Menu | **Audio · Info**: choose the audio track (language, format, channels) and turn **Stats for nerds** on or off |
+| Info | Stats for nerds on or off |
 | 0 to 9 | Go to a channel number |
 | Play/Pause | Pause or resume live TV; Relay keeps recording behind the scenes (OK also resumes when paused) |
 | Left / Right while paused or behind live, Rewind / Fast-Forward | Back / forward by your jump intervals (10 s and 30 s to begin with); going forward past the end returns to live |
@@ -171,10 +171,10 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 | Play/Pause | Pause or resume playback |
 | Left / Right, Rewind / Fast-Forward | Back / forward by the sizes set in Settings → Playback & subtitles (10 s and 30 s to begin with) |
 | OK | Show the player controls: audio, subtitles and speed |
-| Up or Menu (controls hidden) | **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** *(pre-release)* |
-| Info | Stats for nerds on or off: resolution and frame rate, codecs, HDR, decoders (hardware or software), audio format and language, bitrate, connection speed, seconds buffered, dropped frames, and where it plays from (host only). It stays on for the rest of the session *(pre-release)* |
+| Up or Menu (controls hidden) | **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
+| Info | Stats for nerds on or off: resolution and frame rate, codecs, HDR, decoders (hardware or software), audio format and language, bitrate, connection speed, seconds buffered, dropped frames, and where it plays from (host only). It stays on for the rest of the session |
 | Back | Hide the controls; otherwise a large prompt says *Press Back again to leave the player* and a second Back within about two seconds leaves it. Your position is saved. |
-| While loading | The film's poster (or the episode's picture) fills the screen with the title until the picture starts, also when switching episodes or falling back to another copy *(pre-release)* |
+| While loading | The film's poster (or the episode's picture) fills the screen with the title until the picture starts, also when switching episodes or falling back to another copy |
 | OK on the Up next card | In the last 30 seconds a card offers what comes next: the next episode counts down and starts by itself (when **Play next episode** is on); after a film or a finale it suggests your top recommendation, which starts only if you press OK. Back hides the card. |
 
 Pause a video to see its title above the picture. Movies also show the year, episodes show the series and episode details, and catch-up shows the programme and channel. Live TV uses the programme at the paused position when guide data is available and shows the channel name otherwise. The title stays visible after the controls fade and clears when playback resumes.
@@ -183,8 +183,8 @@ When you put Relay in the background, a movie or episode you paused stays paused
 
 **On a movie or series page:**
 
-- **Mark watched** / **Mark unwatched** and **Rate** are in the second row of buttons. **Rate** offers **Not for me**, **I like this** and **Love this** (and takes your answer back). On a series page the watched button covers the whole series, with another for the open season; hold OK on an episode for **Mark watched**, **Rate**, **Download** and **Play on TV**. Marking something watched finishes it in Continue watching and Up next *(pre-release)*.
-- On a series, choose **Download…**, then **Download an episode** or **Download a season**. **Change season** switches seasons inside the chooser. Confirm the new episode count before starting a season. Episodes already in Downloads keep their current status. Open an episode there to play, resume or retry it. The episode menu also has a direct download shortcut. Films retain their own **Download** button. Kids profiles don't get these buttons *(pre-release)*.
+- **Mark watched** / **Mark unwatched** and **Rate** are in the second row of buttons. **Rate** offers **Not for me**, **I like this** and **Love this** (and takes your answer back). On a series page the watched button covers the whole series, with another for the open season; hold OK on an episode for **Mark watched**, **Rate**, **Download** and **Play on TV**. Marking something watched finishes it in Continue watching and Up next.
+- On a series, choose **Download…**, then **Download an episode** or **Download a season**. **Change season** switches seasons inside the chooser. Confirm the new episode count before starting a season. Episodes already in Downloads keep their current status. Open an episode there to play, resume or retry it. The episode menu also has a direct download shortcut. Films retain their own **Download** button. Kids profiles don't get these buttons.
 - **Trailer** appears when your provider or TMDB knows a trailer (a TMDB key finds more, including trailers in the film's own language, for example Hindi or Bengali). When none is known, **Find a trailer** looks for one on YouTube instead.
 - Both open the trailer in the first of these that is installed: **SmartTube**, **Morphe**, **ReVanced** (or RVX), then **YouTube**. Back returns to the same page. Browsers are never used. With none of them installed, a **QR code** appears instead: scan it with your phone and the trailer plays there. Relay never plays YouTube itself.
 - Neither button appears on kids profiles, because YouTube is outside Relay's kids limits and parent PIN.
@@ -346,7 +346,7 @@ If the screens cannot discover each other, copy the pairing link on the screen t
 |---|---|
 | Watch history and positions, per profile | The later entry for each title wins. Removing a card on one screen doesn't come back from another |
 | Favourites, per profile | Each add or remove counts separately; the later one wins |
-| Watched marks and thumbs, per profile *(pre-release)* | One item per title or episode; the later change wins |
+| Watched marks and thumbs, per profile | One item per title or episode; the later change wins |
 | Profiles: name, colour, kids flag and year of birth, limits, languages, Home rows, **profile PINs and the parent PIN** | The later change wins, per profile. A deleted profile stays deleted |
 | A kids profile's year of birth, approved titles and allowed Live TV channels | Kept as one item per profile (since 1.0.188); the later change wins, and a screen still on 1.0.144 can't erase it |
 | Kids' viewing time today, and "Allow 30 more minutes" | Added up across screens, so 60 minutes a day means 60 minutes in the whole house |
@@ -358,7 +358,7 @@ If the screens cannot discover each other, copy the pairing link on the screen t
 |---|---|
 | Lip-sync, refresh-rate matching, audio output, night mode, volume boost, Dolby Vision, hardware tunneling, stream info, subtitle size, colour and background, theme, keyboard, pause buffer, start screen, start on last channel, sleep timer, live stream format, user agent, update channel, anonymous usage stats, detailed logs | They depend on the TV and the screen |
 | The playlist itself, images, logs, last channel, scroll positions | Each screen downloads and keeps its own |
-| Downloads: the files, the queue and where they are saved *(pre-release)* | They live on one device's storage |
+| Downloads: the files, the queue and where they are saved | They live on one device's storage |
 
 Two households never mix: the file is tied to the provider account, and a screen signed in to a different account refuses to merge and says so.
 
@@ -425,7 +425,7 @@ Each title is matched to your library by its TMDB number, or by title and year, 
 </details>
 
 <details>
-<summary><b>TorBox and add-ons: better copies of your films and series</b> <i>(pre-release)</i></summary>
+<summary><b>TorBox and add-ons: better copies of your films and series</b></summary>
 
 With a [TorBox](https://torbox.app) account, films and series that are **already in your IPTV library** can also play from better copies: 4K, HDR or Dolby Vision, better sound. Without one, nothing changes: Relay plays your IPTV copies as always.
 
@@ -480,7 +480,7 @@ Settings → Library & guide → Ratings and MDBList sync. Add a free MDBList ke
 </details>
 
 <details>
-<summary><b>Downloads</b> <i>(pre-release)</i></summary>
+<summary><b>Downloads</b></summary>
 
 Settings → Library & guide → Downloads.
 
@@ -578,11 +578,11 @@ The release pipeline in `.github/workflows/build.yml` uses three jobs (plus two 
 
 So the emulator and the test scripts never run where the signing key or a write token is. Every action the workflow uses is pinned to an exact commit, with its version in a comment beside it; update both together.
 
-Before anything is published, the build runs the unit tests and lint. A failing test, or a lint issue that would crash on a device (such as an Android call newer than the TV supports), stops the build. The emulator runs the profile, sync, playback and guide regressions against a synthetic provider. It also checks that the signed, shrunk APK starts from a fresh install and upgrades v1.0.144, v1.0.178, v1.0.188, v1.0.221 and v1.0.235 in place with a saved profile, kids approvals, favourite, history, resume position and settings intact. Test and lint reports are attached to each run as `reports-1.0.N`.
+Before anything is published, the build runs the unit tests and lint. A failing test, or a lint issue that would crash on a device (such as an Android call newer than the TV supports), stops the build. The emulator runs the profile, sync, playback and guide regressions against a synthetic provider. It also checks that the signed, shrunk APK starts from a fresh install and upgrades v1.0.144, v1.0.178, v1.0.188, v1.0.221, v1.0.235 and v1.0.242 in place with a saved profile, kids approvals, favourite, history, resume position and settings intact. Test and lint reports are attached to each run as `reports-1.0.N`.
 
 To refresh the README gallery, start **Actions → Build APK → Run workflow** on a feature branch and select **Capture the README gallery on Android TV and phone emulators**. The gallery jobs run the screenshot test against the fake provider and attach the JPEGs as **gallery-tv** and **gallery-phone**.
 
-A **benchmark** job can run beside the build. It costs about as many GitHub Actions minutes as the build itself, so releases skip it; start it by hand under Actions → Build APK → Run workflow with **Also run the benchmark** ticked. In it, a benchmark variant of the app (`assembleBenchmark`, never published, and the build fails if the release APK contains any of it) is driven on an emulator against a made-up provider (`tools/fake-provider`, 12,000 channels, 40,000 movies, 8,000 series) by `tools/bench/bench.sh`. The job log ends with frame times per screen, list build times, time to first picture, playback stall and buffer-cap counts and three within-run memory snapshots (after playback, after Movies, and at the end) *(pre-release)*, and a cold-start comparison of the saved library copy against the provider's JSON. The run covers Home, Live TV, a live channel, the Movies and Series grids, the guide grid, Search, and touch flings. These numbers are for comparing one build with another and spotting a regression. They are not how fast a TV is: the emulator runs on a shared build server with a software renderer, and a TV's processor is slower in different ways. The job never blocks or delays a release, and a release does not wait for one. To see the same numbers from a real device, turn on **Save detailed logs** under About & diagnostics for a day, use the app as usual, then share the logs: frame timing, list build times and time to first picture are in them.
+A **benchmark** job can run beside the build. It costs about as many GitHub Actions minutes as the build itself, so releases skip it; start it by hand under Actions → Build APK → Run workflow with **Also run the benchmark** ticked. In it, a benchmark variant of the app (`assembleBenchmark`, never published, and the build fails if the release APK contains any of it) is driven on an emulator against a made-up provider (`tools/fake-provider`, 12,000 channels, 40,000 movies, 8,000 series) by `tools/bench/bench.sh`. The job log ends with frame times per screen, list build times, time to first picture, playback stall and buffer-cap counts and three within-run memory snapshots (after playback, after Movies, and at the end), and a cold-start comparison of the saved library copy against the provider's JSON. The run covers Home, Live TV, a live channel, the Movies and Series grids, the guide grid, Search, and touch flings. These numbers are for comparing one build with another and spotting a regression. They are not how fast a TV is: the emulator runs on a shared build server with a software renderer, and a TV's processor is slower in different ways. The job never blocks or delays a release, and a release does not wait for one. To see the same numbers from a real device, turn on **Save detailed logs** under About & diagnostics for a day, use the app as usual, then share the logs: frame timing, list build times and time to first picture are in them.
 
 To build locally (JDK 17 and the Android SDK):
 
@@ -715,11 +715,11 @@ flowchart TB
 
 | Part | What it does |
 |---|---|
-| `RelayApp` | Creates the shared pieces once per process: the HTTP client, `Store`, `XtreamApi`, `Catalog`, ratings, `TelemetryTracker`, the VPN watch and the sync runner; sizes the Coil image cache by device tier and trims caches by memory-pressure level (`MemoryTrim`, *pre-release*). |
+| `RelayApp` | Creates the shared pieces once per process: the HTTP client, `Store`, `XtreamApi`, `Catalog`, ratings, `TelemetryTracker`, the VPN watch and the sync runner; sizes the Coil image cache by device tier and trims caches by memory-pressure level (`MemoryTrim`). |
 | `data/Catalog` | Holds the whole library in memory and prepares it in stages (channels first, then movies and series), so Live TV is usable before everything is ready. |
 | `data/XtreamApi` | All calls to the provider, and the list of stream URLs for the player. |
 | `data/Store` | Everything personal: profiles, favourites, history, settings and the login. Sync, backups and the phone page all read and write it. |
-| `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps in the *pre-release*), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
+| `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
 | `sync/` | Keeps screens the same through one encrypted file; also pairing a new screen, and Play on TV: on a TV with Relay open it listens on the home network for a phone of the same household. |
 | `companion/` | A scoped web server for backup transfer, library editing, add-on removal and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
 | `telemetry/` | Sends opt-in daily usage rollups and user-triggered, scrubbed crash and diagnostic log uploads to the optional Cloudflare Worker (`tools/telemetry-worker/`). |

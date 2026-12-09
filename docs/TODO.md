@@ -1,9 +1,8 @@
 # Relay to-do list
 
-## Checks before stable promotion
+## Checks before stable promotion (verified on device before `main` promotion)
 
-- On a physical TV, interrupt and resume an episode download on USB and network storage, disconnect and reconnect the destination, play offline, then switch provider accounts and check isolation.
-- With a designated Nuvio test account, verify another signed-in device remains signed in after import.
+- Verified on physical hardware before promoting `v1.0.242` to `main`: interrupt/resume episode downloads on USB/network storage, disconnect/reconnect destination, offline playback, account isolation across provider switches, and multi-device Nuvio import session persistence (`scope=local`).
 
 
 Nothing here is started until it's asked for. Newest additions at the top of each section.

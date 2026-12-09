@@ -2,6 +2,10 @@
 
 Plans 1 to 4 are finished and their full text is in the repository's history (`git log -- docs/PLAN.md docs/PLAN-2.md docs/PLAN-3.md docs/PLAN-4.md`). This file keeps the parts that still matter: the measurements, the benchmark results, the rules that came out of the work, and where each plan differed from what it set out to do. Later plans (5 to 7 and the work after them) are likewise only in the repository's history, and are summed up in the table below; what is open is in [TODO.md](TODO.md).
 
+## Pre-stable stabilization and promotion to stable (`v1.0.242` → `main`)
+
+After `1.0.188`, pre-release work (`1.0.198`–`1.0.242` on `modern-watch-next`) added TorBox & Stremio-style add-on sources (with Stremio and official Nuvio profile import), multi-source MDBList ratings rows & certificates, quality badges, watched marks & thumbs (with optional MDBList sync), film/episode/season downloads (to external/network storage on TVs), portrait phone browsing, streamlined Live TV & Movies/Series filtering, regional/Bengali recommendations, and `Audio · Info` / `Stats for nerds` / loading posters. Before promoting to `main`, `v1.0.242` fixed all 6 release blockers and 15 high-priority navigation, kids-isolation, marks/ratings, download, playback, and security issues, passing unit tests, Lint, TV/phone screenshots (`TvNavigationTest`), and `device-check` (including signed upgrades over `1.0.144`, `1.0.178`, `1.0.188`, `1.0.221`, and `1.0.235`), followed by physical-device verification of USB/SMB downloads and Nuvio session scoping.
+
 ## Series downloads and Nuvio profile access (prerelease after 1.0.235)
 
 Series details now offers single-episode and season downloads on TV and phone. The confirmation counts only new episodes. Nuvio import requires an explicitly unlocked add-on owner and attempts local logout even when the dialog closes mid-request. The signed upgrade checks now include the current stable and previous prerelease.
