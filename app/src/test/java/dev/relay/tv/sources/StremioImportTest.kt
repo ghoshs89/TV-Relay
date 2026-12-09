@@ -1,6 +1,7 @@
 package dev.relay.tv.sources
 
 import dev.relay.tv.data.StremioImport
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -119,7 +120,7 @@ class StremioImportTest {
         slowServer.start()
         try {
             val importer = StremioImport(OkHttpClient(), slowServer.url("/"))
-            val job = kotlinx.coroutines.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val job = launch(kotlinx.coroutines.Dispatchers.Default) {
                 importer.importWithLogin("good@example.com", "secret-pw")
             }
             kotlinx.coroutines.delay(150)
