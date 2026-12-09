@@ -132,7 +132,7 @@ class Store(ctx: Context) {
         val changed = synchronized(accountLock) {
             val old = account
             val previousId = old?.let { downloadId(it) }
-            val canPreserve = editing && old != null && value != null && old.username == value.username &&
+            val canPreserve = old != null && value != null && old.username == value.username &&
                 old.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.intersect(
                     value.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.toSet(),
                 ).isNotEmpty()
@@ -276,6 +276,13 @@ class Store(ctx: Context) {
         return next
     }
 
+    /** Replaces or updates multiple marks for [pid] in one serialization/sync step. */
+    fun setMarks(pid: String, change: (Map<String, Mark>) -> Map<String, Mark>) {
+        val cur = marks(pid)
+        val next = change(cur)
+        if (next != cur) write("marks_$pid", next)
+    }
+
     // ---------- Waiting for MDBList (this screen only) ----------
 
     private val mdbLock = Any()
@@ -359,7 +366,9 @@ class Store(ctx: Context) {
         if (sent.isEmpty()) return
         synchronized(mdbLock) {
             val ids = sent.mapTo(HashSet()) { it.opId }
-            write("mdb_out", currentMdbOps(mdbConsent()).filterNot { it.opId in ids }, sync = false)
+            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                write("mdb_out", currentMdbOps(mdbConsent()).filterNot { it.opId in ids }, sync = false)
+            }
         }
     }
 
@@ -371,6 +380,13 @@ class Store(ctx: Context) {
 
     fun record(pid: String, e: WatchEntry) {
         write("hist_$pid", (listOf(e) + history(pid).filterNot { it.key == e.key }).take(400), history = true)
+    }
+
+    /** Updates [pid]'s watch history in one write, preserving the 400-entry cap. */
+    fun updateHistory(pid: String, change: (List<WatchEntry>) -> List<WatchEntry>) {
+        val cur = history(pid)
+        val next = change(cur).take(400)
+        if (next != cur) write("hist_$pid", next, history = true)
     }
 
     fun removeHistory(pid: String, key: String) {

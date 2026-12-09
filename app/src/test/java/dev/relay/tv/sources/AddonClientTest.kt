@@ -98,4 +98,19 @@ class AddonClientTest {
         assertEquals(1080, list[1].traits.height)
         assertEquals(Source.Readiness.UNVERIFIED, list[1].readiness)
     }
+
+    @Test fun debridServiceInDescriptionAndProxyHeaderSanitization() {
+        val json = """{"streams":[
+          {"name":"4K","description":"[RD+] Same.Release.mkv","url":"https://rd.example/1",
+           "behaviorHints":{"filename":"Same.Release.mkv","proxyHeaders":{"request":{"X-Ok":"abc","Bad\nName":"x","Range":"bytes=0-1","Null":null}}}},
+          {"name":"4K","description":"[TB+] Same.Release.mkv","url":"https://tb.example/1",
+           "behaviorHints":{"filename":"Same.Release.mkv"}}
+        ]}"""
+        val list = AddonClient.parseStreams(Jsons.json.parseToJsonElement(json), "AIOStreams")
+        assertEquals(2, list.size)
+        assertEquals(dev.relay.tv.data.DebridService.REAL_DEBRID, list[0].service)
+        assertEquals(dev.relay.tv.data.DebridService.TORBOX, list[1].service)
+        val hdrs = (list[0].kind as Source.Kind.DirectUrl).headers
+        assertEquals(mapOf("X-Ok" to "abc"), hdrs)
+    }
 }

@@ -103,4 +103,10 @@ class TorBoxClientTest {
         assertEquals(Result.Ok("new-key"), tb.deviceToken("dc"))
         assertFalse(start.intervalSec < 2)
     }
+
+    @Test fun nonJsonHttp200IsRejectedAsBadResponse() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>Captive Portal</html>"))
+        val res = tb.deviceStart()
+        assertTrue(res is Result.Err && res.failure is TorBoxClient.Failure.Refused)
+    }
 }

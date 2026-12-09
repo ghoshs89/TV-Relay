@@ -21,8 +21,25 @@ import java.io.File
 
 /** When downloading should hold still: someone is watching, or the connection is a metered one. */
 object DownloadGate {
-    /** True while the player is on screen (set by PlayerActivity). */
-    @Volatile var watching = false
+    private val players = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** True while any player is on screen (set by PlayerActivity). */
+    val watching: Boolean get() = players.get() > 0
+
+    fun enterPlayer() {
+        players.incrementAndGet()
+    }
+
+    fun leavePlayer(ctx: Context) {
+        if (players.updateAndGet { (it - 1).coerceAtLeast(0) } == 0) {
+            val app = RelayApp.instance
+            if (app.store.settings.downloadPauseWhileWatching && DownloadCenter.next() != null &&
+                !closed(app.store.settings, DownloadCenter.metered(ctx))
+            ) {
+                dev.relay.tv.DownloadService.start(ctx)
+            }
+        }
+    }
 
     fun closed(s: Settings, metered: Boolean): Boolean = (s.downloadPauseWhileWatching && watching) || (s.downloadWifiOnly && metered)
 }
@@ -39,7 +56,7 @@ object DownloadCenter {
     private var lastSave = 0L
     private val probes = java.util.concurrent.ThreadPoolExecutor(
         2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
-        java.util.concurrent.ArrayBlockingQueue(24),
+        java.util.concurrent.LinkedBlockingQueue(),
         { task -> Thread(task, "relay-storage-probe").apply { isDaemon = true } },
     ).asCoroutineDispatcher()
     private val pendingProbes = mutableMapOf<String, Deferred<Boolean>>()

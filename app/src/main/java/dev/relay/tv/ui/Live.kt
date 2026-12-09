@@ -283,7 +283,7 @@ fun LiveTab() {
     }
     val inSubCat = (cat != UiState.FAV && cat != UiState.HISTORY && cat != UiState.ALL) || activeKind != null
 
-    androidx.activity.compose.BackHandler(enabled = ui.liveGrid) { ui.liveGrid = false }
+    androidx.activity.compose.BackHandler(enabled = LocalFocusEnabled.current && ui.liveGrid) { ui.liveGrid = false }
     val channelRequesters = remember { HashMap<Int, FocusRequester>() }
     val letters = shown?.letters.orEmpty()
     val showLetters = sort == 2 && letters.isNotEmpty() && !ui.liveGrid
@@ -398,7 +398,7 @@ fun LiveTab() {
                                         Toast.makeText(ctx, dev.relay.tv.data.Favourites.message(added), Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onInfo = if (narrow && !isTv) ({ infoChannel = ch }) else null,
+                                onInfo = if (!isTv) ({ if (narrow) infoChannel = ch else focused.value = ch }) else null,
                                 focusRequester = rowRequester,
                                 onClick = { Playback.live(ctx, channels, i) },
                             )
@@ -939,7 +939,7 @@ private fun ChannelVersionsDialog(ch: Channel, onDismiss: () -> Unit) {
                 "Use as main moves it to the top.",
             fontSize = Type.small, color = Palette.dim,
         )
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(versions.size) { i ->
                 val v = versions[i]
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

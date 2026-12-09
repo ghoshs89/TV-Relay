@@ -27,6 +27,7 @@ class AddonClient(client: OkHttpClient) {
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
 
     // Aggregators such as AIOStreams fan out to multiple scrapers plus TorBox cache checks before answering,
@@ -35,6 +36,7 @@ class AddonClient(client: OkHttpClient) {
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
 
     data class Manifest(
@@ -282,7 +284,7 @@ class AddonClient(client: OkHttpClient) {
                 // Some add-ons (PenguPlay) pack search tags after "|^|"; they are for machines, not people.
                 val label = (fileName ?: title.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
                     .substringBefore("|^|").trim().take(200)
-                val service = DebridService.detect(addonName, name)
+                val service = DebridService.detect(addonName, name, title)
                 val binge = hints?.get("bingeGroup").str()
                 val url = o["url"].str()
                 val hash = o["infoHash"].str()?.lowercase()?.takeIf { HASH.matches(it) }
@@ -303,7 +305,7 @@ class AddonClient(client: OkHttpClient) {
                     // externalUrl (opens a browser) and ytId (YouTube) can't play here.
                     else -> null
                 }
-            }.distinctBy { listOf(it.id.substringBeforeLast(':'), it.label, it.traits.sizeBytes, it.traits.height, it.readiness) }
+            }.distinctBy { listOf(it.id.substringBeforeLast(':'), it.label, it.traits.sizeBytes, it.traits.height, it.readiness, it.service) }
         }
 
         private fun looksLikeHtml(body: String): Boolean {
@@ -312,12 +314,22 @@ class AddonClient(client: OkHttpClient) {
         }
 
         private val HASH = Regex("^[0-9a-f]{40}$")
+        private val BLOCKED_HEADERS = setOf("host", "range", "content-length", "transfer-encoding", "connection", "upgrade")
+
+        private fun isValidHeaderName(name: String): Boolean =
+            name.isNotEmpty() && name.length < 64 && name.all { it in '\u0021'..'\u007e' }
+
+        private fun isValidHeaderValue(value: String): Boolean =
+            value.length <= 1024 && value.all { it == '\t' || (it in '\u0020'..'\u007e') }
 
         private fun headersOf(hints: JsonObject?): Map<String, String> {
             val req = hints?.get("proxyHeaders").at("request") as? JsonObject ?: return emptyMap()
-            return req.entries.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }
-                .filter { (k, _) -> k.isNotBlank() && k.length < 64 && !k.equals("host", ignoreCase = true) }
-                .take(8).toMap()
+            return req.entries.mapNotNull { (k, v) ->
+                val prim = v as? JsonPrimitive ?: return@mapNotNull null
+                if (prim is kotlinx.serialization.json.JsonNull) return@mapNotNull null
+                val s = prim.content
+                if (!isValidHeaderName(k) || k.lowercase() in BLOCKED_HEADERS || !isValidHeaderValue(s)) null else k to s
+            }.take(8).toMap()
         }
     }
 }

@@ -155,7 +155,8 @@ fun HomeLayoutDialog(onDismiss: () -> Unit) {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Done", onDismiss, primary = true)
             PillButton("Live TV first", { save(HomeLayout.liveFirst(featured)) })
             PillButton("Default", { save(HomeLayout.defaults(featured)) })

@@ -93,8 +93,8 @@ private enum class SettingsPage(val title: String, val subtitle: String, val ico
     LIBRARY("Library & guide", "Languages, TMDB, MDBList, TorBox & add-ons", Icons.Filled.List),
     PROFILES("Profiles & parental controls", "Profiles, kids age limits, parent PIN", Icons.Filled.Person),
     ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.Settings),
-    APPEARANCE("Appearance", "Text size and display preferences", Icons.Filled.Star),
-    BACKUP("Backup & phone", "Export, restore, send keys from phone", Icons.Filled.Build),
+    APPEARANCE("Appearance", "Start screen and display preferences", Icons.Filled.Star),
+    BACKUP("Backup & phone", "Export, restore, library management", Icons.Filled.Build),
     ABOUT("About & diagnostics", "Updates, logs, library report", Icons.Filled.Info),
     ADVANCED("Advanced playback", "Buffer, decoder, audio delay", Icons.Filled.Build),
 }
@@ -119,7 +119,7 @@ fun SettingsTab() {
         restore = page
         page = if (page == SettingsPage.ADVANCED) SettingsPage.PLAYBACK else null
     }
-    BackHandler(enabled = page != null) { back() }
+    BackHandler(enabled = LocalFocusEnabled.current && page != null) { back() }
 
     var info by remember { mutableStateOf<AccountInfo?>(null) }
     var infoError by remember { mutableStateOf<String?>(null) }
@@ -522,7 +522,12 @@ fun SettingsTab() {
                     }
                     item {
                         val n = dev.relay.tv.data.DownloadCenter.list().size
-                        Setting("Open downloads", if (n == 0) "Nothing downloaded yet" else "$n title${if (n == 1) "" else "s"} · ${String.format(java.util.Locale.US, "%.1f", dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB", false) {
+                        val subtitle = when {
+                            current?.kids == true -> "View available downloads"
+                            n == 0 -> "Nothing downloaded yet"
+                            else -> "$n title${if (n == 1) "" else "s"} · ${String.format(java.util.Locale.US, "%.1f", dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB"
+                        }
+                        Setting("Open downloads", subtitle, false) {
                             dev.relay.tv.ui.Dest.DOWNLOADS.open(app.ui)
                         }
                     }

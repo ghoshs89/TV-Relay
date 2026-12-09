@@ -85,7 +85,8 @@ fun KidsBlocker(p: Profile, onSwitchProfile: () -> Unit) {
                 fontSize = Type.body, color = Palette.dim, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Set year of birth", { gate.run("Parent PIN to set the year of birth") { asking = 1 } }, primary = true, key = "kb:set", focusRequester = first)
                 PillButton("Switch profile", onSwitchProfile, key = "kb:switch")
             }

@@ -98,4 +98,37 @@ class StremioImportTest {
         assertTrue(res.message.contains("Invalid email or password"))
         assertFalse("/api/logout" in calls)
     }
+
+    @Test fun cancellationDuringCollectionStillLogsOutWithMaskedKey() = runBlocking {
+        val slowServer = MockWebServer()
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        slowServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen += request.path.orEmpty()
+                return when (request.path) {
+                    "/api/login" -> MockResponse().setBody("""{"result":{"authKey":"stremio-secret-key-999"}}""")
+                    "/api/addonCollectionGet" -> MockResponse().setBody("""{"result":{"addons":[]}}""").setBodyDelay(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    "/api/logout" -> {
+                        assertTrue("stremio-secret-key-999" in StremioImport.inFlight)
+                        MockResponse().setBody("""{"result":{"success":true}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        slowServer.start()
+        try {
+            val importer = StremioImport(OkHttpClient(), slowServer.url("/"))
+            val job = kotlinx.coroutines.launch(kotlinx.coroutines.Dispatchers.Default) {
+                importer.importWithLogin("good@example.com", "secret-pw")
+            }
+            kotlinx.coroutines.delay(150)
+            job.cancel()
+            job.join()
+            assertEquals(listOf("/api/login", "/api/addonCollectionGet", "/api/logout"), seen)
+            assertFalse("stremio-secret-key-999" in StremioImport.inFlight)
+        } finally {
+            slowServer.shutdown()
+        }
+    }
 }

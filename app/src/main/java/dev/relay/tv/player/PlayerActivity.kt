@@ -259,6 +259,7 @@ class PlayerActivity : ComponentActivity() {
         handler.removeCallbacks(retryLiveRunnable)
         saveProgress(finished = false)
         player.pause()
+        backdropOn = false
         overlay.visibility = View.GONE
         view.hideController()
         pauseTitle.visibility = View.GONE
@@ -370,6 +371,7 @@ class PlayerActivity : ComponentActivity() {
         skipBackSec = SkipSizes.clean(s.skipBackSec, SkipSizes.DEFAULT_BACK)
         skipForwardSec = SkipSizes.clean(s.skipForwardSec, SkipSizes.DEFAULT_FORWARD)
         // Streams give up after 15 s without data (menus keep the longer default) so recovery starts sooner.
+        val hasSourceHeaders = !req.live && req.items.any { it.urlHeaders.values.any { h -> h.isNotEmpty() } }
         val streamHttp = app.http.newBuilder()
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .addInterceptor { chain ->
@@ -385,11 +387,27 @@ class PlayerActivity : ComponentActivity() {
                     throw e
                 }
             }
+            .apply {
+                if (hasSourceHeaders) {
+                    addNetworkInterceptor { chain ->
+                        val request = chain.request()
+                        val scope = activeHeaderScope
+                        if (scope != null && scope.headers.isNotEmpty() &&
+                            SourceHeaders.originOf(request.url.toString()) != scope.origin
+                        ) {
+                            val b = request.newBuilder()
+                            for (key in scope.headers.keys) b.removeHeader(key)
+                            chain.proceed(b.build())
+                        } else {
+                            chain.proceed(request)
+                        }
+                    }
+                }
+            }
             .build()
         val httpSource = OkHttpDataSource.Factory(streamHttp).setUserAgent(s.userAgent.ifBlank { "RelayTV/1.0" })
         // Scope add-on headers strictly to the active external source and its trusted origin (covering HLS
         // variant playlists, keys, and segments) so IPTV fallbacks and cross-origin hosts never receive them.
-        val hasSourceHeaders = req.items.any { it.urlHeaders.values.any { h -> h.isNotEmpty() } }
         val dataSource: androidx.media3.datasource.DataSource.Factory = PlaybackSources.factory(
             this, httpSource,
             if (hasSourceHeaders) { url -> SourceHeaders.headersForRequest(activeHeaderScope, url) } else null,
@@ -1234,16 +1252,27 @@ class PlayerActivity : ComponentActivity() {
             playingDownloadId = null
             hostAttempt = 0
             activeHeaderScope = SourceHeaders.scopeFor(currentItem(), 0)
-            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) showBackdrop(currentItem())
+            val alreadyReady = player.playbackState == Player.STATE_READY
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && !alreadyReady) {
+                showBackdrop(currentItem())
+            } else if (alreadyReady) {
+                backdropOn = false
+            }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration, previousDownloadId) }
             }
             lastItem = currentItem()
             lastDuration = 0
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) infoPending = true
+            trackPrefs.apply(player, currentItem())
             currentItem()?.let { showOverlay(label(it)) }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stillWatching.onAutoAdvance(SystemClock.elapsedRealtime())) {
                 askStillWatching()
+            }
+            if (alreadyReady) {
+                playingDownloadId = localDownloadBeingPlayed()
+                if (player.duration != C.TIME_UNSET) lastDuration = player.duration
+                onReady()
             }
             prefetchUpNextSimilar(currentItem())
         }
@@ -1286,7 +1315,7 @@ class PlayerActivity : ComponentActivity() {
                     } else if (!tryNextVersion()) {
                         showFailure("This channel isn't responding")
                     }
-                } else {
+                } else if (!upNextLaunching) {
                     finishedOnLeave = true
                     saveProgress(finished = true)
                     app.store.flush()
@@ -1490,7 +1519,7 @@ class PlayerActivity : ComponentActivity() {
     private fun updateUpNext() {
         if (!::player.isInitialized || !::upNext.isInitialized || req.live) return
         // Not over a failure, time's-up or still-watching panel: OK belongs to that panel then.
-        if (failing || (::stillWatching.isInitialized && stillWatching.asking)) return upNext.hide()
+        if (failing || upNextLaunching || (::stillWatching.isInitialized && stillWatching.asking)) return upNext.hide()
         val item = currentItem() ?: return upNext.hide()
         val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return upNext.hide()
         val offer = UpNextRules.offer(item.kind, dur, player.currentPosition, player.hasNextMediaItem(), app.store.settings.autoNext, upNextHiddenFor == item.key)
@@ -1537,7 +1566,7 @@ class PlayerActivity : ComponentActivity() {
         val t = pick.title
         if (!t.tv) {
             val m = app.catalog.movieById[t.id] ?: return
-            if (Playback.movie(this, m, m.ext, 0)) {
+            if (Playback.movie(applicationContext, m, m.ext, 0)) {
                 finishedOnLeave = true
                 saveProgress(finished = true)
                 app.store.flush()
@@ -1559,13 +1588,14 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                     val ordered = dev.relay.tv.data.UpNext.ordered(raw.orEmpty())
-                    if (ordered.isNotEmpty() && Playback.episodes(this@PlayerActivity, s, ordered, 0, 0)) {
+                    if (ordered.isNotEmpty() && Playback.episodes(applicationContext, s, ordered, 0, 0)) {
                         finishedOnLeave = true
                         saveProgress(finished = true)
                         app.store.flush()
                         finish()
                     } else {
                         Toast.makeText(this@PlayerActivity, "Couldn't start ${dev.relay.tv.data.TitleParts.parse(s.name).title}", Toast.LENGTH_SHORT).show()
+                        if (player.playbackState == Player.STATE_ENDED) finish()
                     }
                 } finally {
                     upNextLaunching = false
@@ -1700,6 +1730,7 @@ class PlayerActivity : ComponentActivity() {
     /** Plays the chosen audio track; [PlayerTracks] then remembers it for the series like any viewer choice. */
     private fun pickAudio(o: AudioTracks.Option) {
         val group = player.currentTracks.groups.getOrNull(o.group) ?: return
+        if (group.type != C.TRACK_TYPE_AUDIO || o.track !in 0 until group.length) return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, o.track))
@@ -1724,7 +1755,7 @@ class PlayerActivity : ComponentActivity() {
     private fun updateStats() {
         val item = currentItem()
         val external = item != null && item.externalUrls > hostAttempt
-        val url = item?.urls?.getOrNull(hostAttempt)
+        val url = item?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
         val snap = StatsLines.Snapshot(
             video = player.videoFormat, audio = player.audioFormat,
             videoDecoder = videoDecoder?.let { "$it (${kindWord(decoderKind(it))})" },
@@ -1734,7 +1765,7 @@ class PlayerActivity : ComponentActivity() {
             droppedFrames = droppedFrames,
             source = StatsLines.sourceName(external, item?.sourceLabel),
             // The host only: links can carry account keys. A file on this device has none.
-            host = url?.takeIf { !PlaybackSources.isLocal(it) }?.substringAfter("://")?.substringBefore('/')?.substringBefore('@')?.substringBefore(':'),
+            host = url?.takeIf { !PlaybackSources.isLocal(it) }?.let { hostOf(it) }?.takeIf { it != "?" },
             state = when (player.playbackState) {
                 Player.STATE_BUFFERING -> "buffering"
                 Player.STATE_READY -> if (player.isPlaying) "playing" else "paused"
@@ -2034,7 +2065,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        dev.relay.tv.data.DownloadGate.watching = true
+        dev.relay.tv.data.DownloadGate.enterPlayer()
         val blockedByPrompt = failing ||
             (::stillWatching.isInitialized && stillWatching.asking) ||
             (::limits.isInitialized && limits.reached)
@@ -2055,7 +2086,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        dev.relay.tv.data.DownloadGate.watching = false
+        dev.relay.tv.data.DownloadGate.leavePlayer(applicationContext)
         handler.removeCallbacks(retryLiveRunnable)
         handler.removeCallbacks(clearLiveRetries)
         if (::limits.isInitialized) {
@@ -2104,7 +2135,8 @@ class PlayerActivity : ComponentActivity() {
             player.removeListener(listener)
             player.release()
         }
-        if (::req.isInitialized && app.store.settings.downloadDeleteWatched && req.downloadAccountId != null &&
+        val isKidsProfile = ::req.isInitialized && app.store.profiles.firstOrNull { it.id == req.profileId }?.kids != false
+        if (::req.isInitialized && !isKidsProfile && app.store.settings.downloadDeleteWatched && req.downloadAccountId != null &&
             req.downloadAccountId == dev.relay.tv.data.DownloadCenter.accountId()) {
             finishedDownloads.forEach(dev.relay.tv.data.DownloadCenter::removeId)
         }

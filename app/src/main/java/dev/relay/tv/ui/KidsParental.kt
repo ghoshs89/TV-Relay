@@ -89,7 +89,8 @@ fun KidsChannelsDialog(profileId: String, onDismiss: () -> Unit) {
                 "providers rarely rate them, so nothing else is let through. ${p.kidsChannels.size / 2} allowed.",
             fontSize = Type.small, color = Palette.dim,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(
                 "Allow suggested up to age $age",
                 {
@@ -103,7 +104,7 @@ fun KidsChannelsDialog(profileId: String, onDismiss: () -> Unit) {
             PillButton("Find a channel", { finding = true }, key = "kc:find")
             PillButton("Done", onDismiss, key = "kc:done")
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (found.isNotEmpty()) {
                 item(key = "h:found") { Text("Found for “$query”", color = Palette.dim, fontSize = Type.small) }
                 items(found, key = { "f:${it.id}" }) { ch ->

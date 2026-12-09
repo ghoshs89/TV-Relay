@@ -239,8 +239,9 @@ fun MoviesTab() {
     }
     CompositionLocalProvider(LocalFocusMemory provides ui.movieSeeAllFocus) {
         FocusRestorer()
+        val seeAllActive = LocalFocusEnabled.current
         // "See all": Back returns to the rows where they were.
-        androidx.activity.compose.BackHandler { closeSeeAll() }
+        androidx.activity.compose.BackHandler(enabled = seeAllActive) { closeSeeAll() }
 
         val fixedLangView = ui.movieCat.startsWith(LANG)
         val activeLang = if (fixedLangView) null else ui.movieLangFilter
@@ -502,8 +503,9 @@ fun SeriesTab() {
     }
     CompositionLocalProvider(LocalFocusMemory provides ui.seriesSeeAllFocus) {
         FocusRestorer()
+        val seeAllActive = LocalFocusEnabled.current
         // "See all": Back returns to the rows where they were.
-        androidx.activity.compose.BackHandler { closeSeeAll() }
+        androidx.activity.compose.BackHandler(enabled = seeAllActive) { closeSeeAll() }
 
         val fixedLangView = ui.seriesCat.startsWith(LANG)
         val activeLang = if (fixedLangView) null else ui.seriesLangFilter
@@ -826,28 +828,61 @@ private fun <T> Browser(
         val heroHeight = (maxHeight * 0.27f).coerceIn(136.dp, 210.dp)
 
         Column(Modifier.fillMaxSize()) {
-            // "See all": Back to the rows, the list's name, Filter ▾, and Categories ▾.
-            // A plain scrollable-safe row so the Back chip never scrolls out of sight.
-            Row(
-                Modifier.onPreviewKeyEvent(downToGrid)
-                    .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Chip("‹  Back", false, "sp:back", focusRequester = chipsEntry) { onBack() }
-                Text(
-                    header.orEmpty(),
-                    Modifier.weight(1f, fill = false),
-                    color = Palette.text, fontSize = if (narrow) Type.bodyLarge else Type.title,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Chip(
-                    if (activeFilterCount > 0) "Filter ($activeFilterCount) ▾" else "Filter ▾",
-                    activeFilterCount > 0,
-                    "sp:filter",
-                ) { filterOpen = true }
-                Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
+            if (narrow) {
+                Column(
+                    Modifier.onPreviewKeyEvent(downToGrid)
+                        .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Chip("‹  Back", false, "sp:back", focusRequester = chipsEntry) { onBack() }
+                        Text(
+                            header.orEmpty(),
+                            Modifier.weight(1f),
+                            color = Palette.text, fontSize = Type.bodyLarge,
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Chip(
+                            if (activeFilterCount > 0) "Filter ($activeFilterCount) ▾" else "Filter ▾",
+                            activeFilterCount > 0,
+                            "sp:filter",
+                        ) { filterOpen = true }
+                        Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.onPreviewKeyEvent(downToGrid)
+                        .padding(start = side, end = side, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Chip("‹  Back", false, "sp:back", focusRequester = chipsEntry) { onBack() }
+                    Text(
+                        header.orEmpty(),
+                        Modifier.weight(1f, fill = false),
+                        color = Palette.text, fontSize = Type.title,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Chip(
+                        if (activeFilterCount > 0) "Filter ($activeFilterCount) ▾" else "Filter ▾",
+                        activeFilterCount > 0,
+                        "sp:filter",
+                    ) { filterOpen = true }
+                    Chip("Categories ▾", false, "sp:cats") { pickerOpen = true }
+                }
             }
 
             // Compact focused Hero strip matching Home.

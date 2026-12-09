@@ -90,7 +90,8 @@ fun ParentPinDialog(onDismiss: () -> Unit, intro: String? = null) {
             password = true, number = true, imeAction = ImeAction.Done, onDone = save,
         )
         err?.let { Text(it, color = Palette.danger, fontSize = Type.small) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Save", save, primary = true)
             if (store.hasParentPin) {
                 PillButton("Remove PIN", {

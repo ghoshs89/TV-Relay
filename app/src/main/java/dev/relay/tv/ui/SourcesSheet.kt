@@ -68,8 +68,10 @@ class SourcesState {
     var runtimeSec: Int? = null
 }
 
-/** Whether this household looks for other copies at all (a TorBox key or an add-on). */
-fun sourcesEnabled(): Boolean = RelayApp.instance.store.settings.let { it.torboxKey.isNotBlank() || it.addonUrls.isNotEmpty() }
+/** Whether this profile looks for other copies at all (non-kids profile with a TorBox key or an add-on). */
+fun sourcesEnabled(): Boolean = RelayApp.instance.let { app ->
+    app.session.profile?.kids == false && app.store.settings.let { it.torboxKey.isNotBlank() || it.addonUrls.isNotEmpty() }
+}
 
 /**
  * Looks for other copies of a title while its detail page is open. [query] is called once [key] is known (it needs
@@ -164,7 +166,7 @@ fun SourcesSheet(
         )
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

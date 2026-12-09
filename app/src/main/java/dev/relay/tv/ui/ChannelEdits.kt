@@ -94,13 +94,15 @@ fun ChannelOptionsDialog(ch: Channel, groupId: String?, onDismiss: () -> Unit) {
 
     TvDialog(onDismiss, width = 560.dp) {
         Text(ch.name, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Rename", { renaming = true }, focusRequester = first)
             if (ChannelEdits.isRenamed(ch.id)) PillButton("Original name", { ChannelEdits.rename(ch.id, "") })
         }
         if (inGroup != null) {
             Text("In ${inGroup.name}", color = Palette.dim, fontSize = Type.small)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Move up", { ChannelEdits.move(inGroup.id, ch.id, -1) })
                 PillButton("Move down", { ChannelEdits.move(inGroup.id, ch.id, +1) })
                 PillButton("Remove", {
@@ -159,7 +161,8 @@ fun GroupManageDialog(group: ChannelGroup, onDismiss: () -> Unit) {
         Text(group.name, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text("${group.channelIds.size} channels. Reorder them from Live TV → this group → a channel → Options.", color = Palette.dim, fontSize = Type.small)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Rename", { renaming = true }, focusRequester = first)
                 PillButton(if (confirmDelete) "Tap again to delete" else "Delete group", {
                     if (confirmDelete) {

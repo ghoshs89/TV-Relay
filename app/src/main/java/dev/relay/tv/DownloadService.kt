@@ -30,22 +30,29 @@ class DownloadService : Service() {
     // The worker and the start commands meet here. The worker only gives up once it has looked at the queue again
     // while holding the lock, and a start command either sees the worker still running (which will then see the new
     // item) or sees none and starts one: an item queued at the wrong moment can't be left waiting.
+    private class WorkerHandle(val stop: java.util.concurrent.atomic.AtomicBoolean, val thread: Thread)
+
     private val lock = Any()
-    private var worker: Thread? = null
+    private var worker: WorkerHandle? = null
     private var lastStartId = 0
-    @Volatile private var timedOut = false
     @Volatile private var currentTransfer: DownloadCenter.Transfer? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundNow("Getting ready", 0)
+        try {
+            startForegroundNow("Getting ready", 0)
+        } catch (e: Exception) {
+            AppLog.w("Downloads", "Could not enter foreground: ${e.javaClass.simpleName}")
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         synchronized(lock) {
             lastStartId = startId
-            if (worker?.isAlive != true) {
-                timedOut = false
-                val t = Thread({ run() }, "relay-downloads").apply { isDaemon = true }
-                worker = t
+            if (worker?.thread?.isAlive != true) {
+                val stopFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+                val t = Thread({ run(stopFlag) }, "relay-downloads").apply { isDaemon = true }
+                worker = WorkerHandle(stopFlag, t)
                 t.start()
             }
         }
@@ -55,30 +62,48 @@ class DownloadService : Service() {
     /** Android 15 limits how long this kind of service may run in a day: wait in line again and stop. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         AppLog.w("Downloads", "Android's time limit for background downloads was reached; stopping until Relay is opened again")
-        timedOut = true
+        val prev = synchronized(lock) { worker.also { worker = null } }
+        prev?.stop?.set(true)
         currentTransfer?.cancel(Downloader.Stop.PAUSE)
-        synchronized(lock) { worker?.interrupt() }
+        prev?.thread?.interrupt()
         stopSelf()
     }
 
     override fun onDestroy() {
-        timedOut = true
+        val prev = synchronized(lock) { worker.also { worker = null } }
+        prev?.stop?.set(true)
         currentTransfer?.cancel(Downloader.Stop.PAUSE)
-        synchronized(lock) { worker?.interrupt() }
+        prev?.thread?.interrupt()
         super.onDestroy()
     }
 
-    private fun run() {
+    private fun run(stopFlag: java.util.concurrent.atomic.AtomicBoolean) {
         val app = RelayApp.instance
         val me = Thread.currentThread()
         var stopId: Int? = null
         try {
-            while (!timedOut) {
+            while (!stopFlag.get()) {
+                if (app.api.account != app.store.account || gateClosed(app)) {
+                    var waited = 0
+                    while (!stopFlag.get() && waited < 15 && (app.api.account != app.store.account || gateClosed(app))) {
+                        Thread.sleep(1_000)
+                        waited++
+                    }
+                    if (stopFlag.get() || app.api.account != app.store.account || gateClosed(app)) {
+                        synchronized(lock) {
+                            if (worker?.thread === me) {
+                                worker = null
+                                stopId = lastStartId
+                            }
+                        }
+                        break
+                    }
+                }
                 val d = DownloadCenter.next()
                 if (d == null) {
                     val done = synchronized(lock) {
                         if (DownloadCenter.next() == null) {
-                            if (worker === me) {
+                            if (worker?.thread === me) {
                                 worker = null
                                 stopId = lastStartId
                             }
@@ -96,7 +121,7 @@ class DownloadService : Service() {
                 }
                 currentTransfer = transfer
                 try {
-                    process(app, transfer)
+                    process(app, transfer, stopFlag)
                 } catch (e: InterruptedException) {
                     throw e
                 } catch (e: Exception) {
@@ -114,7 +139,7 @@ class DownloadService : Service() {
             AppLog.w("Downloads", "The download service stopped on an error", e)
         } finally {
             synchronized(lock) {
-                if (worker === me) {
+                if (worker?.thread === me) {
                     worker = null
                     stopId = lastStartId
                 }
@@ -126,11 +151,11 @@ class DownloadService : Service() {
     private fun changeRunning(id: String, durable: Boolean = false, change: (Download) -> Download) =
         DownloadCenter.update(id, durable = durable) { if (it.state == Download.RUNNING) change(it) else it }
 
-    private fun process(app: RelayApp, transfer: DownloadCenter.Transfer) {
+    private fun process(app: RelayApp, transfer: DownloadCenter.Transfer, stopFlag: java.util.concurrent.atomic.AtomicBoolean) {
         val first = transfer.download
         val id = first.localId
         val ctx = applicationContext
-        fun allowed() = transfer.stop == null && !timedOut && DownloadCenter.accountId() == first.accountId
+        fun allowed() = transfer.stop == null && !stopFlag.get() && DownloadCenter.accountId() == first.accountId
         if (!allowed()) return
         val place = first.dir.ifEmpty { DownloadCenter.target(ctx, app.store.settings.downloadDir).orEmpty() }
         if (place.isEmpty()) {
@@ -153,7 +178,8 @@ class DownloadService : Service() {
             disconnected()
             return
         }
-        val partial = d.partialUri ?: sink.create("relay-$id.part", partial = true).also { handle ->
+        val partialRel = d.file.substringBeforeLast('/', "").let { if (it.isEmpty()) "relay-$id.part" else "$it/relay-$id.part" }
+        val partial = d.partialUri ?: sink.create(partialRel, partial = true).also { handle ->
             try {
                 val saved = changeRunning(id, durable = true) { it.copy(partialUri = handle) }
                 if (saved?.partialUri != handle) {
@@ -169,8 +195,26 @@ class DownloadService : Service() {
             if (!still()) return
             val pending = changeRunning(id, durable = true) { it.copy(finalizingBytes = bytes) } ?: return
             if (pending.state != Download.RUNNING) return
-            if (sink.length(partial) != bytes) {
-                changeRunning(id) { it.copy(state = Download.FAILED, error = "The partial download changed") }
+            val partLen = sink.lengthOrNull(partial)
+            if (partLen != null && partLen != bytes) {
+                changeRunning(id, durable = true) { it.copy(state = Download.FAILED, error = "The partial download changed", finalizingBytes = 0) }
+                return
+            }
+            val moved = if (pending.uri == null) sink.move(partial, pending.file) else null
+            if (moved != null) {
+                val done = changeRunning(id, durable = true) {
+                    it.copy(state = Download.DONE, uri = moved, partialUri = null, bytes = bytes, total = bytes, error = null, finalizingBytes = 0)
+                }
+                if (done?.done == true) {
+                    AppLog.i("Downloads", "Finished ${d.key} (${bytes / 1_000_000} MB)")
+                }
+                return
+            }
+            val free = sink.freeBytes()
+            if (free < bytes + Downloader.SPARE_BYTES) {
+                changeRunning(id, durable = true) {
+                    it.copy(state = Download.FAILED, error = "Not enough space: needs ${(bytes + Downloader.SPARE_BYTES) / 1_000_000} MB", finalizingBytes = 0)
+                }
                 return
             }
             val target = pending.uri ?: sink.create(pending.file, partial = false).also { handle ->
@@ -182,13 +226,20 @@ class DownloadService : Service() {
             }
             if (!still()) return
             try {
-                if (sink.copy(partial, target, ::still) != bytes || sink.length(target) != bytes) {
+                val copied = sink.copy(partial, target, ::still)
+                val targetLen = sink.lengthOrNull(target)
+                if (copied != bytes || (targetLen != null && targetLen != bytes)) {
                     throw java.io.IOException("Downloaded file size changed during copy")
                 }
             } catch (e: java.io.IOException) {
                 if (!still()) return
                 if (!sink.present()) disconnected()
-                else changeRunning(id) { it.copy(state = Download.FAILED, error = "Could not save the file") }
+                else {
+                    val keepFinalizing = sink.lengthOrNull(partial) == bytes
+                    changeRunning(id, durable = true) {
+                        it.copy(state = Download.FAILED, error = "Could not save the file", finalizingBytes = if (keepFinalizing) bytes else 0)
+                    }
+                }
                 return
             }
             if (!still()) return
@@ -217,9 +268,17 @@ class DownloadService : Service() {
             val urlId = Downloader.urlIdentity(url)
             var attempt = 0
             while (attempt < DownloadRetry.MAX_TRIES) {
-                while (gateClosed(app) && still()) {
-                    updateNotification(d, "Waiting")
-                    Thread.sleep(2_000)
+                if (gateClosed(app) && still()) {
+                    var waited = 0
+                    while (gateClosed(app) && still() && waited < 15) {
+                        updateNotification(d, "Waiting")
+                        Thread.sleep(1_000)
+                        waited++
+                    }
+                    if (gateClosed(app)) {
+                        stopFlag.set(true)
+                        return
+                    }
                 }
                 if (!still()) return
                 val outcome = downloader.fetch(

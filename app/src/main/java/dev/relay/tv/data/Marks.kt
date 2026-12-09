@@ -148,16 +148,32 @@ object MdbSyncBody {
                 if (wholeEntry != null) primary += wholeEntry
                 continue
             }
-            val seasons = nested.filter { it.season != null }.groupBy { it.season!! }.map { (n, inSeason) ->
+            val seasonMap = nested.filter { it.season != null }.groupBy { it.season!! }
+            val nestedOps = ArrayList<MdbOp>()
+            val seasons = ArrayList<JsonObject>()
+            val splitSeasons = ArrayList<Entry>()
+            for ((n, inSeason) in seasonMap) {
                 val seasonOnly = inSeason.firstOrNull { it.episode == null }
-                val episodes = inSeason.filter { it.episode != null }.map { e -> JsonObject(mapOf("number" to JsonPrimitive(e.episode!!)) + stamp(e)) }
-                val fields = LinkedHashMap<String, JsonElement>()
-                fields["number"] = JsonPrimitive(n)
-                if (seasonOnly != null) fields.putAll(stamp(seasonOnly))
-                if (episodes.isNotEmpty()) fields["episodes"] = JsonArray(episodes)
-                JsonObject(fields)
+                val episodeOps = inSeason.filter { it.episode != null }
+                val episodes = episodeOps.map { e -> JsonObject(mapOf("number" to JsonPrimitive(e.episode!!)) + stamp(e)) }
+                if (episodes.isEmpty()) {
+                    if (seasonOnly != null) {
+                        seasons += JsonObject(mapOf("number" to JsonPrimitive(n)) + stamp(seasonOnly))
+                        nestedOps += seasonOnly
+                    }
+                } else {
+                    seasons += JsonObject(mapOf("number" to JsonPrimitive(n), "episodes" to JsonArray(episodes)))
+                    nestedOps += episodeOps
+                    if (seasonOnly != null) {
+                        val sObj = JsonObject(mapOf("number" to JsonPrimitive(n)) + stamp(seasonOnly))
+                        splitSeasons += Entry(JsonObject(mapOf("ids" to ids(tmdb), "seasons" to JsonArray(listOf(sObj)))), listOf(seasonOnly))
+                    }
+                }
             }
-            primary += Entry(JsonObject(mapOf("ids" to ids(tmdb), "seasons" to JsonArray(seasons))), nested)
+            if (seasons.isNotEmpty()) {
+                primary += Entry(JsonObject(mapOf("ids" to ids(tmdb), "seasons" to JsonArray(seasons))), nestedOps)
+            }
+            secondary += splitSeasons
             if (wholeEntry != null) secondary += wholeEntry
         }
         val out = ArrayList<Batch>()

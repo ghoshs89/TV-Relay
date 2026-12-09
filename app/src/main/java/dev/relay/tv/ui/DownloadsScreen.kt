@@ -75,13 +75,14 @@ fun DownloadsTab() {
         if (DownloadCenter.next() != null) dev.relay.tv.DownloadService.start(ctx)
     }
 
+    val isKids = app.session.profile?.kids != false
     // Kids see only downloads of titles they may open.
     val all = DownloadCenter.list().filter { d ->
         if (d.kind == "episode") d.seriesId?.let { access.allowsTitle(true, it) } ?: false
         else d.key.removePrefix("movie:").toIntOrNull()?.let { access.allowsTitle(false, it) } ?: false
     }.sortedWith(compareBy<Download>({ it.kind }, { it.title.lowercase() }, { it.season ?: 0 }, { it.episode ?: 0 }))
 
-    val previous = if (app.session.profile?.kids == false) DownloadCenter.previous() else emptyList()
+    val previous = if (!isKids) DownloadCenter.previous() else emptyList()
 
     Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 24.dp)) {
         Text("Downloads", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
@@ -101,10 +102,10 @@ fun DownloadsTab() {
                         if (d.done) {
                             val h = store.entry(pid, d.key)
                             Playback.downloaded(ctx, d, if (h?.inProgress == true) h.position else 0L)
-                        } else {
+                        } else if (!isKids) {
                             acting = d
                         }
-                    }, onLong = { acting = d })
+                    }, onLong = { if (!isKids) acting = d })
                 }
                 if (previous.isNotEmpty()) {
                     item { Text("Previous downloads", color = Palette.text, fontWeight = FontWeight.Bold) }
@@ -115,7 +116,7 @@ fun DownloadsTab() {
             }
         }
     }
-    acting?.let { d -> DownloadActions(d) { acting = null } }
+    acting?.let { d -> if (!isKids) DownloadActions(d) { acting = null } else acting = null }
 }
 
 @Composable
@@ -158,10 +159,18 @@ private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit
 @Composable
 internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val isKids = RelayApp.instance.session.profile?.kids != false
     val first = remember { FocusRequester() }
     InitialFocus(first)
     TvDialog(onDismiss, width = 520.dp) {
         Text(downloadName(d).clip(80), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        if (isKids) {
+            if (d.done) {
+                PillButton("Play", { onDismiss(); Playback.downloaded(ctx, d) }, icon = Icons.Filled.PlayArrow, key = "dla:play", focusRequester = first, fill = true)
+            }
+            PillButton("Back", onDismiss, key = "dla:back", focusRequester = if (!d.done) first else null, fill = true)
+            return@TvDialog
+        }
         if (d.accountId.isEmpty()) {
             Text("This entry predates download ownership tracking. Forgetting it leaves the media file in place.", fontSize = Type.small, color = Palette.dim)
             PillButton("Forget entry", { DownloadCenter.removeId(d.localId); onDismiss() }, key = "dla:forget", focusRequester = first)

@@ -30,6 +30,8 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     // ---------- Results ----------
@@ -173,7 +175,7 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
     /** Starts the device sign-in: a 6-digit code to enter at TorBox, valid for about 10 minutes. */
     suspend fun deviceStart(app: String = "Relay"): Result<DeviceStart> {
         val u = url("user/auth/device/start").newBuilder().addQueryParameter("app", app.filter { it.isLetterOrDigit() }).build()
-        return call(null, Request.Builder().url(u).get().build()) { d ->
+        return when (val r = call(null, Request.Builder().url(u).get().build()) { d ->
             DeviceStart(
                 deviceCode = d.at("device_code").str().orEmpty(), code = d.at("code").str().orEmpty(),
                 verificationUrl = d.at("verification_url_complete").str() ?: d.at("verification_url").str().orEmpty(),
@@ -181,6 +183,13 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
                 intervalSec = (d.at("interval").int() ?: 5).coerceIn(2, 30),
                 expiresInSec = (d.at("expires_in").int() ?: 600).coerceIn(60, 900),
             )
+        }) {
+            is Result.Ok -> if (r.value.deviceCode.isBlank() || r.value.verificationUrl.isBlank()) {
+                Result.Err(Failure.Refused("BAD_RESPONSE", "TorBox did not return a sign-in code"))
+            } else {
+                r
+            }
+            is Result.Err -> r
         }
     }
 
@@ -234,6 +243,7 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
                     error == "DOWNLOAD_NOT_CACHED" -> Result.Err(Failure.NotCached)
                     resp.code == 403 -> Result.Err(Failure.NotAllowed(detail))
                     !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200)))
+                    json !is JsonObject -> Result.Err(Failure.Refused("BAD_RESPONSE", "Unexpected non-JSON response"))
                     else -> Result.Ok(read(json.at("data") ?: JsonObject(emptyMap())))
                 }
             }

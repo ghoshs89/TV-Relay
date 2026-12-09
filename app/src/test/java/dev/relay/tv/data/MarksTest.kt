@@ -262,6 +262,22 @@ class MarksTest {
         assertEquals(MdbSync.Result.Nothing, runBlocking { MdbSync(OkHttpClient(), used).send("", listOf(MdbOp("watch", false, 1))) })
     }
 
+    @Test
+    fun seasonAndEpisodeUnwatchAreSplitIntoSeparateBatches() {
+        val ops = listOf(
+            MdbOp("unwatch", true, 2316, season = 1, episode = 2, at = at),
+            MdbOp("unwatch", true, 2316, season = 1, at = at + 1),
+        )
+        val batches = MdbSyncBody.batches(MdbSyncBody.pick(ops, watched = true, adding = false), watched = true, adding = false)
+        assertEquals(2, batches.size)
+        val epSeason = batches[0].body["shows"]!!.jsonArray.single().jsonObject["seasons"]!!.jsonArray.single().jsonObject
+        assertEquals(1, epSeason["number"]!!.jsonPrimitive.int)
+        assertTrue("episodes" in epSeason)
+        val wholeSeason = batches[1].body["shows"]!!.jsonArray.single().jsonObject["seasons"]!!.jsonArray.single().jsonObject
+        assertEquals(1, wholeSeason["number"]!!.jsonPrimitive.int)
+        assertFalse("episodes" in wholeSeason)
+    }
+
     @Suppress("unused")
     private val keepImports = listOf(JsonArray::class, JsonObject::class, JsonPrimitive::class)
 }

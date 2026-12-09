@@ -230,7 +230,11 @@ class NuvioImport(
     private fun execute(req: Request): Resp {
         return try {
             http.newCall(req).execute().use { r ->
-                val text = r.body?.string().orEmpty()
+                val body = r.body ?: return Resp(r.code, null, null)
+                val source = body.source()
+                source.request(2_000_000L + 1)
+                if (source.buffer.size > 2_000_000L) return Resp(-1, null, null)
+                val text = source.readUtf8()
                 val parsed: JsonElement? = if (text.isBlank()) null else runCatching { Jsons.json.parseToJsonElement(text) }.getOrNull()
                 Resp(r.code, parsed as? JsonObject, parsed as? JsonArray)
             }
@@ -273,6 +277,15 @@ class NuvioImport(
             "com.stremio.youtube",
             "org.stremio.publicdomainmovies",
         )
+        private val SKIP_NAMES = setOf(
+            "cinemeta",
+            "watchhub",
+            "local files",
+            "opensubtitles",
+            "opensubtitles v3",
+            "youtube",
+            "public domain movies",
+        )
 
         /** Parses rows returned by `GET /rest/v1/addons` into normalized stream add-on entries. */
         fun parseAddons(entries: List<JsonElement>): ImportResult.Ok {
@@ -296,20 +309,23 @@ class NuvioImport(
                     continue
                 }
                 val rawName = obj["name"].str()?.trim().orEmpty()
-                if (rawName.lowercase() in SKIP_IDS) {
+                val rawId = (obj["addon_id"].str() ?: obj["id"].str())?.trim().orEmpty()
+                val host = baseUrl.toHttpUrlOrNull()?.host.orEmpty()
+                if (rawId.lowercase() in SKIP_IDS || rawName.lowercase() in SKIP_IDS ||
+                    rawName.lowercase() in SKIP_NAMES || host.equals("v3-cinemeta.strem.io", ignoreCase = true)
+                ) {
                     skipped++
                     continue
                 }
                 if (seen.add(baseUrl)) {
-                    val host = baseUrl.toHttpUrlOrNull()?.host ?: "add-on"
                     out += StremioImport.ImportedAddon(
-                        name = rawName.ifEmpty { host },
+                        name = rawName.ifEmpty { host.ifEmpty { "add-on" } },
                         baseUrl = baseUrl,
-                        host = host,
+                        host = host.ifEmpty { "add-on" },
                     )
                 }
             }
-            return ImportResult.Ok(out.take(AddonClient.MAX_ADDONS), skipped)
+            return ImportResult.Ok(out.take(50), skipped)
         }
     }
 }

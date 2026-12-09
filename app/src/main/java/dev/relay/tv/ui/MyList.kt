@@ -56,8 +56,16 @@ fun MyListTab() {
     }
     val channels = remember(items) { items.filter { it.kind == "live" }.mapNotNull { catalog.channelById[it.id] } }
 
-    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 24.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+    val portrait = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
+    val sideStart = if (portrait) 16.dp else 40.dp
+    val sideEnd = if (portrait) 16.dp else 24.dp
+    Column(Modifier.fillMaxSize().padding(start = sideStart, end = sideEnd)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 12.dp),
+        ) {
             Text("My list", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text, modifier = Modifier.padding(end = 16.dp))
             listOf("all" to "All", "movie" to "Movies", "series" to "Series", "live" to "Live TV").forEach { (k, label) ->
                 Chip(label, filter == k, "my:$k", compact = true) { filter = k }

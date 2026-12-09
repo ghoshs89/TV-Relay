@@ -248,7 +248,7 @@ fun AddScreenDialog(onDismiss: () -> Unit) {
                     val b = app.sync.pairBundle()
                     if (b != null) {
                         clipboard.setText(AnnotatedString(Pairing.encode(b)))
-                        status = "Copied. On the new screen, open Settings, Sync between screens, Join sync from another screen, scan its code with your phone and paste the link there. " +
+                        status = "Copied. On the new screen, open Settings, Sync between screens, Join sync from another screen, and paste the link there. " +
                             "Anyone who has the link can join your sync, so don't share it."
                     }
                 },

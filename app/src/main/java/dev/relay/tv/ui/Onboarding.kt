@@ -375,7 +375,8 @@ fun AddProfileDialog(nextColor: Int, onDismiss: () -> Unit, onSave: (Profile) ->
                 pickingYear = false
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(if (kids && birthYear == 0) "Save (choose the year of birth first)" else "Save", {
                 if (name.isNotBlank() && (!kids || birthYear > 0)) {
                     onSave(

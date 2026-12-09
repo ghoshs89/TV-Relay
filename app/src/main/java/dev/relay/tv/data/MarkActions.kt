@@ -66,12 +66,41 @@ object MarkActions {
      */
     fun setEpisodesWatched(pid: String, s: Series, eps: List<Episode>, watched: Boolean, tmdb: Int?, season: Int?) {
         if (eps.isEmpty()) return
-        for (e in eps) setWatched(pid, Marks.episodeKey(e.id), watched, true, tmdb, e.season, e.number, episodeEntry(s, e), queue = false)
-        // The show's own mark follows when the whole show is marked (it is what the page's button reads).
-        if (season == null) setWatched(pid, Marks.seriesKey(s.id), watched, true, tmdb, queue = false)
         val store = RelayApp.instance.store
-        if (tmdb != null && syncs(pid)) {
-            store.mdbQueue(pid, MdbOp(if (watched) "watch" else "unwatch", true, tmdb, season, null, at = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        val validTmdb = tmdb?.takeIf { it > 0 }
+        store.setMarks(pid) { current ->
+            var next = current
+            for (e in eps) {
+                val key = Marks.episodeKey(e.id)
+                val cur = next[key] ?: Mark()
+                next = Marks.put(next, key, cur.copy(watched = watched, tmdb = validTmdb ?: cur.tmdb, season = e.season, episode = e.number, at = now))
+            }
+            if (season == null) {
+                val sKey = Marks.seriesKey(s.id)
+                val cur = next[sKey] ?: Mark()
+                next = Marks.put(next, sKey, cur.copy(watched = watched, tmdb = validTmdb ?: cur.tmdb, season = null, episode = null, at = now))
+            }
+            next
+        }
+        val epHistoryKeys = eps.mapTo(HashSet(eps.size)) { "ep:${it.id}" }
+        store.updateHistory(pid) { current ->
+            val withoutEps = current.filterNot { it.key in epHistoryKeys }
+            if (!watched) {
+                withoutEps
+            } else {
+                // Keep Continue Watching clear and preserve existing watch history; record at most one
+                // finished anchor on the last episode so Details' next-episode pointer advances naturally.
+                val anchor = eps.last()
+                val anchorKey = "ep:${anchor.id}"
+                val existing = current.firstOrNull { it.key == anchorKey }
+                val duration = existing?.duration?.takeIf { it > 0 } ?: 1_000L
+                val entry = (existing ?: episodeEntry(s, anchor)).copy(position = duration, duration = duration, updated = now)
+                listOf(entry) + withoutEps
+            }
+        }
+        if (validTmdb != null && syncs(pid)) {
+            store.mdbQueue(pid, MdbOp(if (watched) "watch" else "unwatch", true, validTmdb, season, null, at = now))
             kick()
         }
     }
@@ -134,10 +163,11 @@ object MarkActions {
     /** Sets or clears (0) the thumb on a title, a show, a season or an episode. */
     fun setThumb(pid: String, key: String, thumb: Int, tv: Boolean, tmdb: Int?, season: Int? = null, episode: Int? = null) {
         val store = RelayApp.instance.store
-        store.setMark(pid, key) { it.copy(thumb = thumb, tmdb = tmdb ?: it.tmdb, season = season, episode = episode) }
-        if (tmdb != null && syncs(pid)) {
+        val validTmdb = tmdb?.takeIf { it > 0 }
+        store.setMark(pid, key) { it.copy(thumb = thumb, tmdb = validTmdb ?: it.tmdb, season = season, episode = episode) }
+        if (validTmdb != null && syncs(pid)) {
             val now = System.currentTimeMillis()
-            store.mdbQueue(pid, if (thumb == 0) MdbOp("unrate", tv, tmdb, season, episode, at = now) else MdbOp("rate", tv, tmdb, season, episode, thumb, now))
+            store.mdbQueue(pid, if (thumb == 0) MdbOp("unrate", tv, validTmdb, season, episode, at = now) else MdbOp("rate", tv, validTmdb, season, episode, thumb, now))
             kick()
         }
     }
@@ -164,6 +194,7 @@ object MarkActions {
         val (consent, ops) = app.store.mdbBatch() ?: return@withLock
         when (val r = app.mdbSync.send(consent.key, ops) { call, callback -> app.store.mdbStart(consent, call, callback) }) {
             MdbSync.Result.Sent -> {
+                synchronized(this) { failures = 0 }
                 app.store.mdbDone(ops)
                 AppLog.i("MdbSync", "Sent ${ops.size} change(s) to MDBList")
             }

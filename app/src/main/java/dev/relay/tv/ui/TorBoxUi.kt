@@ -437,7 +437,7 @@ private fun NuvioImportDialog(onDismiss: () -> Unit) {
     var feedback by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingSession by remember { mutableStateOf<NuvioImport.PendingSession?>(null) }
     val first = remember { FocusRequester() }
-    InitialFocus(first)
+    InitialFocus(first, pendingSession != null)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -658,7 +658,7 @@ private fun openBrowser(ctx: Context, url: String) {
     runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
-        Toast.makeText(ctx, "No web browser found on this device. Use \"From my phone\" instead.", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, "No web browser found on this device.", Toast.LENGTH_LONG).show()
     }
 }
 

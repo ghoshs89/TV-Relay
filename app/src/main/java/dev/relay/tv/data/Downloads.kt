@@ -189,14 +189,11 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
         val urlId = urlIdentity(url)
         try {
             have = part.length()
-            if (have > 0 && (representation != urlId || validator == null)) {
-                part.delete()
-                have = 0
-            }
+            val canResume = have > 0 && representation == urlId && (validator != null || expectedTotal > 0)
             val req = Request.Builder().url(url).apply {
                 headers.forEach { (k, v) -> header(k, v) }
                 header("Accept-Encoding", "identity")
-                if (have > 0) {
+                if (canResume) {
                     header("Range", "bytes=$have-")
                     if (validator != null) header("If-Range", validator)
                 }
@@ -205,6 +202,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
             onCall(call)
             call.execute().use { resp ->
                 val tag = resp.header("ETag")?.takeIf { it.startsWith('"') && it.endsWith('"') && it.length <= 256 }
+                    ?: resp.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
                 val total = when (resp.code) {
                     206 -> {
                         val range = CONTENT_RANGE.matchEntire(resp.header("Content-Range").orEmpty())
@@ -212,8 +210,8 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                         val end = range?.groupValues?.get(2)?.toLongOrNull()
                         val size = range?.groupValues?.get(3)?.toLongOrNull()
                         val responseLength = resp.body?.contentLength() ?: -1
-                        if (have == 0L || start != have || size == null || size <= have || end != size - 1 ||
-                            (expectedTotal > 0 && size != expectedTotal) || (tag != null && tag != validator) ||
+                        if (!canResume || start != have || size == null || size <= have || end != size - 1 ||
+                            (expectedTotal > 0 && size != expectedTotal) || (tag != null && validator != null && tag != validator) ||
                             (responseLength >= 0 && responseLength != size - have)
                         ) {
                             if (have > 0) part.delete()
@@ -234,7 +232,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                     }
                     else -> return Outcome.Refused(resp.code)
                 }
-                onResponse(if (resp.code == 206) validator else tag, total)
+                onResponse(if (resp.code == 206) (validator ?: tag) else tag, total)
                 val body = resp.body ?: return Outcome.Interrupted(have, total, "empty answer")
                 if (total > 0) {
                     val needed = total - have

@@ -601,7 +601,7 @@ fun HomeTab() {
                         LaunchedEffect(lang, inputs) {
                             val kept = cache[lang]?.takeIf { it.first == inputs }?.second
                             val built = kept ?: withContext(Dispatchers.Default) {
-                                newIn(catalog, lang, restrict, hidden).filter { t ->
+                                newIn(catalog, lang, restrict, hidden) { t ->
                                     !isKids || when (t) {
                                         is HomeTitle.M -> allowsRef(suggestions.ref(false, t.movie.id))
                                         is HomeTitle.S -> allowsRef(suggestions.ref(true, t.series.id))
@@ -709,13 +709,25 @@ sealed interface HomeTitle {
 }
 
 /** Newest movies and series in one language group, mixed by date. */
-fun newIn(catalog: dev.relay.tv.data.Catalog, lang: String, restrict: Boolean, hidden: Set<String>): List<HomeTitle> {
+fun newIn(
+    catalog: dev.relay.tv.data.Catalog,
+    lang: String,
+    restrict: Boolean,
+    hidden: Set<String>,
+    allows: ((HomeTitle) -> Boolean)? = null,
+): List<HomeTitle> {
     val m = catalog.moviesByAdded.asSequence()
         .filter { catalog.movieLang(it.id) == lang && catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden }
-        .take(30).map { HomeTitle.M(it) }
+        .distinctBy { it.id }
+        .map { HomeTitle.M(it) }
+        .filter { allows == null || allows(it) }
+        .take(30)
     val s = catalog.seriesByAdded.asSequence()
         .filter { catalog.seriesLang(it.id) == lang && catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden }
-        .take(30).map { HomeTitle.S(it) }
+        .distinctBy { it.id }
+        .map { HomeTitle.S(it) }
+        .filter { allows == null || allows(it) }
+        .take(30)
     return (m + s).sortedByDescending { it.added }.take(30).toList()
 }
 

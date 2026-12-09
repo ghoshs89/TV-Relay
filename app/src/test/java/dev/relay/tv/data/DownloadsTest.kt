@@ -269,4 +269,51 @@ class DownloadsTest {
         assertEquals("Relay/Movies/Heat (1995) [99].mkv", second)
         assertEquals("Relay/Movies/Heat (1995) [99] 2.mkv", DownloadNames.unique(first, "99", setOf(first, second)))
     }
+
+    @Test
+    fun lastModifiedOrExpectedTotalResumesWithoutStrongEtag() {
+        val srv = MockWebServer()
+        srv.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val from = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore('-')?.toLongOrNull()
+                return if (from != null) {
+                    MockResponse().setResponseCode(206)
+                        .setHeader("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
+                        .setBody(Buffer().write(body, from.toInt(), body.size - from.toInt()))
+                } else {
+                    MockResponse().setResponseCode(200).setBody(Buffer().write(body))
+                }
+            }
+        }
+        srv.start()
+        try {
+            val url = srv.url("/film.mp4").toString()
+            val part = File(tmp.root, "no-etag.part").apply { writeBytes(body.copyOf(100_000)) }
+            val r = Downloader(OkHttpClient()).fetch(
+                url, emptyMap(), LocalPart(part), roomy, { null },
+                representation = Downloader.urlIdentity(url), validator = null, expectedTotal = body.size.toLong(),
+            ) { _, _ -> }
+            assertEquals(Downloader.Outcome.Done(body.size.toLong()), r)
+            assertTrue(part.readBytes().contentEquals(body))
+            assertEquals("bytes=100000-", srv.takeRequest().getHeader("Range"))
+        } finally {
+            srv.shutdown()
+        }
+    }
+
+    @Test
+    fun backupFailoverKeepsPartialBytesUntilNewUrlResponds200() {
+        val srv = serve(status = 503)
+        try {
+            val part = File(tmp.root, "backup-fail.part").apply { writeBytes(body.copyOf(100_000)) }
+            val r = Downloader(OkHttpClient()).fetch(
+                srv.url("/backup.mp4").toString(), emptyMap(), LocalPart(part), roomy, { null },
+                representation = Downloader.urlIdentity("https://primary.example/film.mp4"), validator = "\"demo\"",
+            ) { _, _ -> }
+            assertEquals(Downloader.Outcome.Refused(503), r)
+            assertEquals(100_000L, part.length())
+        } finally {
+            srv.shutdown()
+        }
+    }
 }

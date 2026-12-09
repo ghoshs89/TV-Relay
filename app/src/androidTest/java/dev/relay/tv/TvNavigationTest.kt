@@ -178,6 +178,14 @@ class TvNavigationTest {
         if (FocusProbe.lastKey?.startsWith(listPrefix) != true) {
             throw AssertionError("$name: Down from See all top chips must enter the grid (focus: ${FocusProbe.lastKey})")
         }
+        // Opening a title from See all and pressing Back must pop Details without closing See all underneath.
+        device.pressDPadCenter()
+        Thread.sleep(600)
+        step(name, "Opened detail from See all")
+        device.pressBack()
+        if (device.wait(Until.findObject(By.text("‹  Back")), 5_000) == null) {
+            throw AssertionError("$name: Back from detail must return directly to See all grid (focus: ${FocusProbe.lastKey}); showing: ${onScreen()}")
+        }
         device.pressBack()
         if (device.wait(Until.gone(By.text("‹  Back")), 10_000) != true || device.wait(Until.findObject(By.text("Filter ▾")), 5_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")

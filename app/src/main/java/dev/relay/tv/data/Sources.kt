@@ -483,7 +483,9 @@ object SourceFacts {
             is Source.Kind.TorBoxHash -> out += "Torrent" to k.infoHash.take(12) + "…"
             is Source.Kind.DirectUrl -> {
                 k.infoHash?.let { out += "Torrent" to it.take(12) + "…" }
-                k.url.substringAfter("://").substringBefore('/').substringBefore(':').takeIf { it.isNotBlank() }?.let { out += "Host" to it }
+                (runCatching { java.net.URI(k.url).host }.getOrNull()
+                    ?: k.url.substringAfter("://").substringBefore('/').substringAfterLast('@').substringBefore(':'))
+                    .takeIf { it.isNotBlank() }?.let { out += "Host" to it }
             }
             else -> Unit
         }

@@ -133,7 +133,8 @@ fun MovieDetailScreen(m: Movie) {
         detailsDone = true
         val rk = store.settings.ratingsKey
         if (rk.isNotBlank()) {
-            score = app.ratings.lookup(rk, "m:${m.id}", false, info?.tmdbId ?: m.tmdbId ?: tmdb?.id, m.name, info?.year ?: m.year)
+            val validTmdb = Tmdb.validTmdbId(info?.tmdbId) ?: Tmdb.validTmdbId(m.tmdbId) ?: Tmdb.validTmdbId(tmdb?.id)
+            score = app.ratings.lookup(rk, "m:${m.id}", false, validTmdb, m.name, info?.year ?: m.year)
         }
     }
 
@@ -162,9 +163,12 @@ fun MovieDetailScreen(m: Movie) {
     val mKey = dev.relay.tv.data.Marks.movieKey(m.id)
     val mWatched = dev.relay.tv.data.MarkActions.isWatched(pid, mKey)
     val mThumb = store.mark(pid, mKey)?.thumb ?: 0
-    val mTmdb = (info?.tmdbId ?: m.tmdbId ?: tmdb?.id)?.toIntOrNull()
-    val canDownload = app.session.profile?.kids != true
+    val mTmdb = (Tmdb.validTmdbId(info?.tmdbId) ?: Tmdb.validTmdbId(m.tmdbId) ?: Tmdb.validTmdbId(tmdb?.id))?.toIntOrNull()
+    val canDownload = app.session.profile?.kids == false
     val startDownload = rememberDownloadStarter()
+    val owner = remember(m.id, pid) { DownloadCenter.accountId() }
+    fun canQueue() = owner != null && owner == DownloadCenter.accountId() &&
+        pid == app.session.profileId && app.session.profile?.kids == false
     var downloadActions by remember { mutableStateOf<Download?>(null) }
     downloadActions?.let { DownloadActions(it) { downloadActions = null } }
     var thumbOpen by remember { mutableStateOf(false) }
@@ -244,6 +248,7 @@ fun MovieDetailScreen(m: Movie) {
                     }
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
+                        val showSources = sourcesEnabled()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             PillButton(
                                 if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
@@ -251,8 +256,8 @@ fun MovieDetailScreen(m: Movie) {
                                 modifier = Modifier.weight(1f),
                                 icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
                             )
-                            if (sourcesEnabled()) SourcesButton(sources, "md:sources")
-                            if (resumable) {
+                            if (showSources) SourcesButton(sources, "md:sources")
+                            if (resumable && !showSources) {
                                 PillButton("Restart", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
                             }
                         }
@@ -261,6 +266,9 @@ fun MovieDetailScreen(m: Movie) {
                             if (!TrailerLauncher.open(ctx, url, displayTitle(m.name))) trailerFallback = url
                         }
                         val compactActions = buildList {
+                            if (resumable && showSources) {
+                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "md:restart") { Playback.movie(ctx, m, ext, 0) })
+                            }
                             if (trailerAllowed) {
                                 if (trailerId != null) {
                                     add(CompactAction("Trailer", Icons.Filled.PlayArrow, key = "md:trailer") { trailerGo(Trailers.watchUrl(trailerId)) })
@@ -287,7 +295,11 @@ fun MovieDetailScreen(m: Movie) {
                                 if (currentDl?.state == Download.RUNNING) DownloadCenter.progress.intValue
                                 val dl = DownloadCenter.get(mKey)
                                 add(CompactAction(compactDownloadLabel(dl), RelayIcons.Download, active = dl?.done == true, key = "md:download") {
-                                    if (dl == null) startDownload(listOf(movieDownload(m, ext))) else downloadActions = dl
+                                    if (dl == null) {
+                                        if (canQueue()) startDownload(listOf(movieDownload(m, ext)))
+                                    } else {
+                                        downloadActions = dl
+                                    }
                                 })
                             }
                         }
@@ -332,7 +344,7 @@ fun MovieDetailScreen(m: Movie) {
                             )
                             if (canDownload) {
                                 DownloadPill(
-                                    mKey, "md:download", { startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
+                                    mKey, "md:download", { if (canQueue()) startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
                                 )
                             }
                         }
@@ -422,7 +434,8 @@ fun SeriesDetailScreen(s: Series) {
         detailsDone = true
         val rk = store.settings.ratingsKey
         if (rk.isNotBlank()) {
-            score = app.ratings.lookup(rk, "s:${s.id}", true, info?.tmdbId ?: s.tmdbId ?: tmdb?.id, s.name, info?.year ?: s.year)
+            val validTmdb = Tmdb.validTmdbId(info?.tmdbId) ?: Tmdb.validTmdbId(s.tmdbId) ?: Tmdb.validTmdbId(tmdb?.id)
+            score = app.ratings.lookup(rk, "s:${s.id}", true, validTmdb, s.name, info?.year ?: s.year)
         }
     }
 
@@ -468,7 +481,7 @@ fun SeriesDetailScreen(s: Series) {
     val playOnTv = playOnTvAvailable()
     var sendEpisode by remember { mutableStateOf<Pair<Episode, Long>?>(null) }
     store.version.intValue
-    val sTmdb = (info?.tmdbId ?: s.tmdbId ?: tmdb?.id)?.toIntOrNull()
+    val sTmdb = (Tmdb.validTmdbId(info?.tmdbId) ?: Tmdb.validTmdbId(s.tmdbId) ?: Tmdb.validTmdbId(tmdb?.id))?.toIntOrNull()
     val sKey = dev.relay.tv.data.Marks.seriesKey(s.id)
     val seasonNow = season ?: seasonKeys.firstOrNull()
     val seasonEps = seasonNow?.let { seasons[it] }.orEmpty()
@@ -597,6 +610,7 @@ fun SeriesDetailScreen(s: Series) {
                     }
                     Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
                     if (portrait) {
+                        val showSources = sourcesEnabled()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (nextEp != null) {
                                 val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
@@ -606,8 +620,8 @@ fun SeriesDetailScreen(s: Series) {
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
                                 )
-                                if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
-                                if (nextResume > 0) {
+                                if (showSources) SourcesButton(sources, "sd:sources")
+                                if (nextResume > 0 && !showSources) {
                                     PillButton("Restart", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
                                 }
                             } else if (info == null && !failed) {
@@ -619,6 +633,9 @@ fun SeriesDetailScreen(s: Series) {
                             if (!TrailerLauncher.open(ctx, url, displayTitle(s.name))) trailerFallback = url
                         }
                         val compactActions = buildList {
+                            if (nextEp != null && nextResume > 0 && showSources) {
+                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "sd:restart") { Playback.episodes(ctx, s, all, nextIdx, 0) })
+                            }
                             if (trailerAllowed) {
                                 if (trailerId != null) {
                                     add(CompactAction("Trailer", Icons.Filled.PlayArrow, key = "sd:trailer") { trailerGo(Trailers.watchUrl(trailerId)) })

@@ -23,7 +23,12 @@ class DownloadSink(private val ctx: Context, private val place: String) {
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
         return resolver.query(listUri, columns, null, null, null)?.use { rows ->
             buildMap {
-                while (rows.moveToNext()) put(rows.getString(1), rows.getString(0) to rows.getString(2))
+                while (rows.moveToNext()) {
+                    val docId = rows.getString(0) ?: continue
+                    val name = rows.getString(1) ?: continue
+                    val mime = rows.getString(2).orEmpty()
+                    put(name, docId to mime)
+                }
             }
         } ?: throw IOException("Could not list the download folder")
     }
@@ -83,16 +88,62 @@ class DownloadSink(private val ctx: Context, private val place: String) {
         throw IOException("Could not find a free download filename")
     }
 
+    /** Moves/renames [from] into [relative] when supported on the same volume/directory; returns null when a copy is needed. */
+    fun move(from: String, relative: String): String? {
+        val names = relative.split('/')
+        val leaf = names.last()
+        if (!tree) {
+            val src = runCatching { file(from) }.getOrNull() ?: return null
+            if (!src.exists()) return null
+            val dir = File(place, names.dropLast(1).joinToString("/"))
+            if (!dir.isDirectory && !dir.mkdirs()) return null
+            for (index in 0..999) {
+                val target = File(dir, numbered(leaf, index))
+                if (target.exists()) continue
+                val moved = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    runCatching {
+                        java.nio.file.Files.move(src.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                        true
+                    }.getOrElse { src.renameTo(target) }
+                } else {
+                    src.renameTo(target)
+                }
+                if (moved) return Uri.fromFile(target).toString()
+            }
+            return null
+        }
+        return runCatching {
+            var dir = root()
+            for (name in names.dropLast(1)) {
+                val existing = children(dir)[name] ?: return null
+                if (existing.second != Document.MIME_TYPE_DIR) return null
+                dir = DocumentsContract.buildDocumentUriUsingTree(dir, existing.first)
+            }
+            val existing = children(dir)
+            val fromId = DocumentsContract.getDocumentId(Uri.parse(from))
+            if (existing.values.none { it.first == fromId }) return null
+            for (index in 0..999) {
+                val name = numbered(leaf, index)
+                if (name in existing) continue
+                val renamed = DocumentsContract.renameDocument(resolver, Uri.parse(from), name) ?: return null
+                return renamed.toString()
+            }
+            null
+        }.getOrNull()
+    }
+
     private fun numbered(name: String, index: Int): String {
         if (index == 0) return name
         val dot = name.lastIndexOf('.')
         return if (dot <= 0) "$name ($index)" else name.substring(0, dot) + " ($index)" + name.substring(dot)
     }
 
-    fun length(handle: String): Long =
+    fun lengthOrNull(handle: String): Long? =
         if (tree) resolver.query(Uri.parse(handle), arrayOf(Document.COLUMN_SIZE), null, null, null)
-            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L } ?: 0L
-        else file(handle).length()
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+        else file(handle).let { if (it.exists()) it.length() else 0L }
+
+    fun length(handle: String): Long = lengthOrNull(handle) ?: 0L
 
     private fun output(handle: String, append: Boolean) =
         if (tree) ctx.contentResolver.openOutputStream(Uri.parse(handle), if (append) "wa" else "wt")
@@ -106,6 +157,14 @@ class DownloadSink(private val ctx: Context, private val place: String) {
             output(handle, length() > 0)
         } catch (e: IOException) {
             if (length() == 0L) throw e
+            delete()
+            throw IOException("The storage provider refused to append", e)
+        } catch (e: UnsupportedOperationException) {
+            if (length() == 0L) throw IOException("The storage provider refused to write", e)
+            delete()
+            throw IOException("The storage provider refused to append", e)
+        } catch (e: IllegalArgumentException) {
+            if (length() == 0L) throw IOException("The storage provider refused to write", e)
             delete()
             throw IOException("The storage provider refused to append", e)
         }

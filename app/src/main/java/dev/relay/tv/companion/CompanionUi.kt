@@ -43,9 +43,12 @@ import dev.relay.tv.ui.Type
 
 @Composable
 fun QrCode(text: String, size: Dp) {
+    if (text.isBlank()) return
     val matrix = remember(text) {
-        QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 1))
-    }
+        runCatching {
+            QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 1))
+        }.getOrNull()
+    } ?: return
     Box(Modifier.background(Color.White, RoundedCornerShape(10.dp)).padding(8.dp)) {
         Canvas(Modifier.size(size)) {
             val n = matrix.width
@@ -64,12 +67,9 @@ fun QrCode(text: String, size: Dp) {
 /** Panel with the QR code and the address, for screens that host the phone page. */
 @Composable
 fun CompanionPanel(url: String?, title: String, subtitle: String) {
-    Row {
-        if (url != null) {
-            QrCode(url, 132.dp)
-            Spacer(Modifier.width(18.dp))
-        }
-        Column(Modifier.width(300.dp)) {
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
+    val info: @Composable (androidx.compose.ui.Modifier) -> Unit = { mod ->
+        Column(mod) {
             Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = Palette.dim, fontSize = Type.caption, lineHeight = 19.sp)
             Spacer(Modifier.size(6.dp))
@@ -77,6 +77,20 @@ fun CompanionPanel(url: String?, title: String, subtitle: String) {
                 url ?: "Not available: connect this device to Wi-Fi or Ethernet first.",
                 color = if (url != null) Palette.accent2 else Palette.danger, fontSize = Type.caption,
             )
+        }
+    }
+    if (narrow) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (url != null) QrCode(url, 132.dp)
+            info(androidx.compose.foundation.layout.fillMaxWidth())
+        }
+    } else {
+        Row {
+            if (url != null) {
+                QrCode(url, 132.dp)
+                Spacer(Modifier.width(18.dp))
+            }
+            info(Modifier.width(300.dp))
         }
     }
 }

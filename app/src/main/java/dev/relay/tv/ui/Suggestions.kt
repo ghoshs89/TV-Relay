@@ -501,8 +501,10 @@ class Suggestions(private val app: RelayApp) {
             val hist = histList.firstOrNull()?.let { "${it.key}@${it.updated}/${it.position}" }.orEmpty()
             val disMap = app.store.dismissed(pid)
             val dis = "${disMap.size}:${disMap.values.maxOrNull() ?: 0L}"
+            val marksMap = app.store.marks(pid)
+            val marks = "${marksMap.size}:${marksMap.values.maxOfOrNull { it.at } ?: 0L}"
             return listOf(
-                pid, hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis,
+                pid, hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis, marks,
                 app.catalog.libraryVersion, app.catalog.langVersion,
                 s.tmdbKey.hashCode(), app.session.restrict(s),
                 profile?.kids ?: false, app.catalog.kidsGate() ?: -2,

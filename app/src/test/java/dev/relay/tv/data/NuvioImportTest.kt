@@ -180,4 +180,22 @@ class NuvioImportTest {
         assertEquals("Nuvio didn't accept that email or password.", msg)
         assertTrue(NuvioImport.inFlight.isEmpty())
     }
+
+    @Test
+    fun parseAddonsSkipsNonStreamByIdOrNameAndKeepsStreamAddonsPastTen() {
+        val entries = (1..12).map { i ->
+            JsonObject(
+                mapOf(
+                    "addon_id" to JsonPrimitive(if (i == 1) "com.linvo.cinemeta" else "custom.$i"),
+                    "name" to JsonPrimitive(if (i == 2) "OpenSubtitles v3" else "Addon $i"),
+                    "url" to JsonPrimitive("https://addon$i.example/stremio/manifest.json"),
+                    "enabled" to JsonPrimitive(true),
+                ),
+            )
+        }
+        val ok = NuvioImport.parseAddons(entries)
+        assertEquals(2, ok.skippedCount)
+        assertEquals(10, ok.addons.size)
+        assertEquals("https://addon12.example/stremio", ok.addons.last().baseUrl)
+    }
 }

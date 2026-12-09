@@ -26,6 +26,8 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     data class ImportedAddon(val name: String, val baseUrl: String, val host: String)
@@ -58,7 +60,7 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
                 "password" to JsonPrimitive(password),
             ),
         )
-        val loginResp = post("api/login", payload)
+        val loginResp = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { post("api/login", payload) }
             ?: return ImportResult.Failed("Couldn't reach Stremio. Check your connection and try again.")
         val err = loginResp.at("error").at("message").str()
         if (err != null) {
@@ -70,7 +72,7 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
             return ImportResult.Failed("Stremio didn't accept that email or password. If you sign in with Google or Apple, paste your authKey instead.")
         }
         return try {
-            importWithAuthKey(authKey)
+            readCollection(authKey)
         } finally {
             logoutQuietly(authKey)
             inFlight -= authKey
@@ -108,10 +110,12 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
 
     private suspend fun logoutQuietly(authKey: String) {
         runCatching {
-            post(
-                "api/logout",
-                JsonObject(mapOf("type" to JsonPrimitive("Logout"), "authKey" to JsonPrimitive(authKey))),
-            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                post(
+                    "api/logout",
+                    JsonObject(mapOf("type" to JsonPrimitive("Logout"), "authKey" to JsonPrimitive(authKey))),
+                )
+            }
         }
     }
 

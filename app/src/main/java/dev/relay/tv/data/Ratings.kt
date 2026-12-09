@@ -122,15 +122,19 @@ class RatingsCache(private val file: File?, private val clock: () -> Long, priva
 
     val usedToday: Int get() = synchronized(lock) { if (data.day == clock() / DAY) data.used else 0 }
 
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "relay-ratings-io").apply { isDaemon = true } }
+
     private fun save() {
         val f = file ?: return
         val text = synchronized(lock) { Jsons.json.encodeToString(Data.serializer(), data) }
-        try {
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(text)
-            tmp.renameTo(f)
-        } catch (_: Exception) {
+        io.execute {
+            try {
+                f.parentFile?.mkdirs()
+                val tmp = File.createTempFile(f.name + ".", ".tmp", f.parentFile)
+                tmp.writeText(text)
+                if (!tmp.renameTo(f)) tmp.delete()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -181,7 +185,7 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
             val type = if (tv) "show" else "movie"
             val y = year?.take(4)?.toIntOrNull()
             try {
-                val id = tmdbId?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: run {
+                val id = Tmdb.validTmdbId(tmdbId) ?: run {
                     if (!cache.spend()) return@withContext saved
                     val url = "$base/search/$type".toHttpUrl().newBuilder()
                         .addQueryParameter("query", Tmdb.cleanTitle(title))

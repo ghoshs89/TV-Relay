@@ -49,9 +49,10 @@ fun KidsSetupPrompt() {
         )
         kids.forEachIndexed { i, p ->
             Text(p.name, fontSize = Type.body, fontWeight = FontWeight.Bold, color = Palette.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
-                    if (p.birthYear == 0) "Set year of birth" else "Born ${KidsAge.birthYearLabel(p.birthYear)}",
+                    if (p.birthYear == 0) "Set year of birth" else KidsAge.birthYearLabel(p.birthYear),
                     { gate.run("Parent PIN to set the year of birth") { yearFor = p } },
                     key = "ksp:year:${p.id}",
                     focusRequester = if (i == 0) first else null,
