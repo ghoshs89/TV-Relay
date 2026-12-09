@@ -22,6 +22,16 @@ done
 curl -fsS http://localhost:8099/player_api.php > /dev/null
 
 if ! ./gradlew :app:connectedDebugAndroidTest --no-daemon; then
+  python3 -c '
+import glob, xml.etree.ElementTree as ET
+for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+    root = ET.parse(p).getroot()
+    for tc in root.findall("testcase"):
+        f = tc.find("failure")
+        if f is not None:
+            msg = (f.text or f.get("message") or "").strip().splitlines()[:6]
+            print(f"::error::{tc.get(\"classname\")}.{tc.get(\"name\")}: " + " | ".join(msg))
+' || true
   adb logcat -d -v brief | grep -E 'Relay/(Player|Timeshift|Focus|Epg)' | tail -120 || true
   exit 1
 fi
