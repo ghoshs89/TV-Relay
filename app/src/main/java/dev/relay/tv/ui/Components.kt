@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +84,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -103,6 +107,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import coil.compose.AsyncImage
 import dev.relay.tv.data.AppLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -172,9 +178,11 @@ internal class RowCoordsHost(
 
 internal class RowPivotAnchor {
     var childTopInRowPx: Float = 0f
+    var focusedRowKey: Any? = null
 }
 
 internal val LocalRowPivotAnchor = compositionLocalOf<RowPivotAnchor?> { null }
+internal val LocalRowPivotKey = compositionLocalOf<Any?> { null }
 internal val LocalRowCoords = compositionLocalOf<RowCoordsHost?> { null }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -246,6 +254,146 @@ internal fun RowPivotItem(content: @Composable () -> Unit) {
     }
 }
 
+internal data class RowNavSnapshot(val index: Int, val key: Any, val offset: Int, val size: Int)
+internal enum class RowNavAction { MOVE_DIRECT, REVEAL_THEN_MOVE, PASS_THROUGH }
+internal data class RowNavDecision(val action: RowNavAction, val scrollDeltaPx: Float = 0f)
+
+internal fun decideRowNavStep(
+    down: Boolean,
+    visibleItems: List<RowNavSnapshot>,
+    focusedRowKey: Any?,
+    childTopInRowPx: Float,
+    viewportStartOffset: Int,
+    viewportEndOffset: Int,
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+): RowNavDecision {
+    val viewportHeight = (viewportEndOffset - viewportStartOffset).coerceAtLeast(1)
+    val nonEmpty = visibleItems.filter { it.size > 0 }
+    val curItem = focusedRowKey?.let { key -> visibleItems.firstOrNull { it.key == key } }
+        ?: nonEmpty.firstOrNull { it.offset >= viewportStartOffset - 24 }
+        ?: nonEmpty.firstOrNull()
+    val focusedIdx = curItem?.index
+    return if (down) {
+        val nextNonEmpty = focusedIdx?.let { fi -> nonEmpty.firstOrNull { it.index > fi } }
+        if (nextNonEmpty != null && nextNonEmpty.offset + 180 < viewportEndOffset) {
+            RowNavDecision(RowNavAction.MOVE_DIRECT)
+        } else if (!canScrollForward) {
+            RowNavDecision(RowNavAction.PASS_THROUGH)
+        } else {
+            val curBottom = curItem?.let { it.offset + it.size } ?: viewportEndOffset
+            val needed = (curBottom - viewportEndOffset) + 220f
+            val curPosterBottom = (curBottom - 90f).coerceAtLeast((curItem?.offset ?: 0) + childTopInRowPx + 120f)
+            val maxSafeDown = (curPosterBottom - viewportStartOffset - 80f).coerceAtLeast(180f)
+            RowNavDecision(RowNavAction.REVEAL_THEN_MOVE, needed.coerceIn(180f, maxSafeDown))
+        }
+    } else {
+        val hasPreviousRow = canScrollBackward &&
+            (focusedIdx == null || focusedIdx > 0) &&
+            (focusedIdx == null || (0 until focusedIdx).any { idx ->
+                val item = visibleItems.firstOrNull { it.index == idx }
+                item == null || item.size > 0
+            })
+        if (!hasPreviousRow) {
+            RowNavDecision(RowNavAction.PASS_THROUGH)
+        } else {
+            val prevNonEmpty = focusedIdx?.let { fi -> nonEmpty.lastOrNull { it.index < fi } }
+            if (prevNonEmpty != null && prevNonEmpty.offset + prevNonEmpty.size >= 200) {
+                RowNavDecision(RowNavAction.MOVE_DIRECT)
+            } else {
+                val maxReveal = (viewportHeight * 0.52f).coerceIn(180f, 320f)
+                val focusedChildTop = (curItem?.offset ?: 0) + childTopInRowPx
+                val maxSafeUp = (viewportEndOffset - focusedChildTop - 120f).coerceAtLeast(180f)
+                val cap = minOf(maxReveal, maxSafeUp)
+                val minScroll = if (prevNonEmpty != null) {
+                    minOf(200f, prevNonEmpty.size.toFloat()).coerceIn(120f, cap)
+                } else {
+                    minOf(200f, cap)
+                }
+                val desired = if (prevNonEmpty != null) (-prevNonEmpty.offset).toFloat() else cap
+                RowNavDecision(RowNavAction.REVEAL_THEN_MOVE, -desired.coerceIn(minScroll, cap))
+            }
+        }
+    }
+}
+
+private class JobRef {
+    var job: Job? = null
+}
+
+/**
+ * Reliable D-pad Up/Down navigation across nested horizontal carousels inside a vertical TV [LazyColumn].
+ * When the next/previous non-empty row is off-screen (so Compose's nested beyond-bounds layout misses it),
+ * scrolls just enough to expose the target row's cards, waits a frame, moves focus, and [TvTopRowPivot]
+ * then snaps that row cleanly below the hero.
+ */
+@Composable
+internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState): Modifier {
+    if (!enabled) return this
+    val anchor = LocalRowPivotAnchor.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val navJob = remember { JobRef() }
+
+    fun revealAndMove(dir: FocusDirection, deltaPx: Float) {
+        navJob.job = scope.launch {
+            var consumed = 0f
+            try {
+                consumed = listState.scrollBy(deltaPx)
+                withFrameNanos { }
+                var moved = focusManager.moveFocus(dir)
+                if (!moved) {
+                    withFrameNanos { }
+                    moved = focusManager.moveFocus(dir)
+                }
+                if (!moved && consumed != 0f) {
+                    listState.scrollBy(-consumed)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
+    }
+
+    return this.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown || (e.key != Key.DirectionDown && e.key != Key.DirectionUp)) {
+            return@onKeyEvent false
+        }
+        if (navJob.job?.isActive == true) return@onKeyEvent true
+        val down = e.key == Key.DirectionDown
+        val dir = if (down) FocusDirection.Down else FocusDirection.Up
+        val info = listState.layoutInfo
+        val snapshots = info.visibleItemsInfo.map { RowNavSnapshot(it.index, it.key, it.offset, it.size) }
+        val decision = decideRowNavStep(
+            down = down,
+            visibleItems = snapshots,
+            focusedRowKey = anchor?.focusedRowKey,
+            childTopInRowPx = anchor?.childTopInRowPx ?: 0f,
+            viewportStartOffset = info.viewportStartOffset,
+            viewportEndOffset = info.viewportEndOffset,
+            canScrollForward = listState.canScrollForward,
+            canScrollBackward = listState.canScrollBackward,
+        )
+        when (decision.action) {
+            RowNavAction.PASS_THROUGH -> false
+            RowNavAction.MOVE_DIRECT -> {
+                if (focusManager.moveFocus(dir)) {
+                    true
+                } else if ((down && listState.canScrollForward) || (!down && listState.canScrollBackward)) {
+                    revealAndMove(dir, if (down) 220f else -220f)
+                    true
+                } else {
+                    false
+                }
+            }
+            RowNavAction.REVEAL_THEN_MOVE -> {
+                revealAndMove(dir, decision.scrollDeltaPx)
+                true
+            }
+        }
+    }
+}
+
 /** The key of the last item that took focus (for the TV navigation test; [NO_KEY] for items without one, such as the sidebar). */
 object FocusProbe {
     const val NO_KEY = "(no key)"
@@ -280,6 +428,7 @@ fun Focusable(
     val memory = LocalFocusMemory.current
     val rowAnchor = LocalRowPivotAnchor.current
     val rowHost = LocalRowCoords.current
+    val rowKey = LocalRowPivotKey.current
     val ownCoords = remember { CoordsRef() }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -320,6 +469,7 @@ fun Focusable(
                     .onGloballyPositioned { ownCoords.coords = it }
                     .onFocusChanged { fs ->
                         if (fs.isFocused) {
+                            rowAnchor.focusedRowKey = rowKey
                             val rc = rowHost?.coords
                             val oc = ownCoords.coords
                             rowAnchor.childTopInRowPx = if (rc != null && oc != null && rc.isAttached && oc.isAttached) {

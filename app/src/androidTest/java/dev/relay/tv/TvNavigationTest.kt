@@ -398,6 +398,87 @@ class TvNavigationTest {
                     throw AssertionError("Home: Up #${stepIndex + 1} must move up to previous row without jumping to sidebar (before=$beforeUp, after=$afterUp)")
                 }
             }
+
+            // Movies: verify pinned Filter bar stays visible, Down x2 aligns rows cleanly without peeking,
+            // and Up x2 steps row-by-row back to row 0 before Up #3 reaches the pinned chip bar.
+            var moviesOpened = false
+            repeat(3) {
+                if (!moviesOpened) {
+                    scenario.onActivity { app.ui.tab = 2 }
+                    Thread.sleep(400)
+                    moviesOpened = device.wait(Until.findObject(By.text("Filter ▾")), 8_000) != null
+                }
+            }
+            if (!moviesOpened || device.wait(Until.findObject(By.text("Recently added")), 15_000) == null) {
+                throw AssertionError("Movies must open before row alignment check; showing: ${onScreen()}")
+            }
+            Thread.sleep(1_200)
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            Thread.sleep(300)
+            assertTrue("Movies: Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            device.pressDPadRight()
+            Thread.sleep(800)
+            if (FocusProbe.lastKey?.startsWith("sp:") == true) {
+                device.pressDPadDown()
+                Thread.sleep(700)
+            }
+            var prevMv = FocusProbe.lastKey
+            if (prevMv == null || !prevMv.startsWith("mv:")) {
+                throw AssertionError("Movies: must enter first poster row before Down checks (focus: $prevMv; showing: ${onScreen()})")
+            }
+            fun mvRowId(key: String?): String? = key?.removePrefix("mv:")?.substringBefore(':')
+            repeat(2) { stepIndex ->
+                device.pressDPadDown()
+                Thread.sleep(900)
+                val nextMv = FocusProbe.lastKey
+                step("Movies", "Down #${stepIndex + 1} ($prevMv -> $nextMv)")
+                if (nextMv == null || !nextMv.startsWith("mv:") || mvRowId(nextMv) == mvRowId(prevMv)) {
+                    throw AssertionError("Movies: Down #${stepIndex + 1} must advance to next row (prev=$prevMv, next=$nextMv)")
+                }
+                prevMv = nextMv
+            }
+            var mvSummary = ""
+            var mvActiveVisualTop = Int.MAX_VALUE
+            var mvActiveIndex = -1
+            var mvPrevVisualBottom = Int.MIN_VALUE
+            scenario.onActivity {
+                val info = app.ui.movieRows.layoutInfo
+                val nonEmpty = info.visibleItemsInfo.filter { it.size > 0 }
+                mvSummary = "start=${info.beforeContentPadding} vpStart=${info.viewportStartOffset} " +
+                    nonEmpty.joinToString { "[i=${it.index}, top=${it.offset - info.viewportStartOffset}, size=${it.size}]" }
+                val active = nonEmpty.filter { (it.offset - info.viewportStartOffset) >= -24 }
+                    .minByOrNull { it.offset - info.viewportStartOffset }
+                if (active != null) {
+                    mvActiveVisualTop = active.offset - info.viewportStartOffset
+                    mvActiveIndex = active.index
+                    val prevItem = nonEmpty.lastOrNull { it.index < mvActiveIndex }
+                    if (prevItem != null) {
+                        mvPrevVisualBottom = (prevItem.offset - info.viewportStartOffset) + prevItem.size
+                    }
+                }
+            }
+            android.util.Log.i("RelayTest", "Movies scrolled layout: $mvSummary")
+            assertTrue("Movies: active scrolled row must exist and align near top inset ($mvSummary)", mvActiveIndex >= 0 && mvActiveVisualTop in 0..24)
+            if (mvPrevVisualBottom != Int.MIN_VALUE) {
+                assertTrue("Movies: previous row must stay clipped inside top inset so no titles peek ($mvSummary)", mvPrevVisualBottom <= 24)
+            }
+            assertTrue("Movies: pinned Filter ▾ chip must remain visible when scrolled down", device.findObject(By.text("Filter ▾")) != null)
+            repeat(2) { stepIndex ->
+                val beforeUpMv = FocusProbe.lastKey
+                device.pressDPadUp()
+                Thread.sleep(900)
+                val afterUpMv = FocusProbe.lastKey
+                step("Movies", "Up #${stepIndex + 1} ($beforeUpMv -> $afterUpMv)")
+                if (afterUpMv == null || !afterUpMv.startsWith("mv:") || mvRowId(afterUpMv) == mvRowId(beforeUpMv)) {
+                    throw AssertionError("Movies: Up #${stepIndex + 1} must step back row-by-row (before=$beforeUpMv, after=$afterUpMv)")
+                }
+            }
+            device.pressDPadUp()
+            Thread.sleep(700)
+            step("Movies", "Up #3 to pinned chips")
+            if (FocusProbe.lastKey?.startsWith("sp:") != true) {
+                throw AssertionError("Movies: Up #3 from row 0 must reach pinned chips (focus: ${FocusProbe.lastKey})")
+            }
         }
     }
 

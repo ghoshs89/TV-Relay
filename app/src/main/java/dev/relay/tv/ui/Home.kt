@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
@@ -475,12 +476,13 @@ fun HomeTab() {
 
     val tv = rememberIsTv()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val heroHeight = if (tv) maxHeight * 0.42f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+    val heroHeight = if (tv) maxHeight * 0.40f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+    val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
     HomeHero(hero ?: firstHero, heroHeight, compact = !tv)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {
     LazyColumn(
-        Modifier.weight(1f).fillMaxWidth().fadeEdges(
+        Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, app.ui.homeList).fadeEdges(
             top = if (tv) 6.dp else 20.dp,
             bottom = if (tv) 12.dp else 28.dp,
         ),
@@ -494,6 +496,7 @@ fun HomeTab() {
                 else -> "poster-rail"
             }
             item(key = row, contentType = rowType) {
+                CompositionLocalProvider(LocalRowPivotKey provides row) {
                 when {
                     row.startsWith(HomeLayout.KIDS_AGE_PREFIX) -> {
                         val band = row.removePrefix(HomeLayout.KIDS_AGE_PREFIX)
@@ -507,7 +510,7 @@ fun HomeTab() {
                                     if (t.tv) catalog.seriesById[t.id]?.let { nav.push(Route.SeriesDetail(it)) }
                                     else catalog.movieById[t.id]?.let { nav.push(Route.MovieDetail(it)) }
                                 },
-                                key = "kids:$band:${t.key}", subtitle = t.year,
+                                key = "kids:$band:${t.key}", width = posterWidth, subtitle = t.year,
                                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                                 onFocused = { hero = HeroFocus.Title(t.name, img, t) },
                             )
@@ -532,13 +535,13 @@ fun HomeTab() {
                         )
                     }
                     row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = "Hold OK: not interested") { pick ->
-                        RecCard(pick, "rec", onFocused = { hero = it }) { removal = it }
+                        RecCard(pick, "rec", width = posterWidth, onFocused = { hero = it }) { removal = it }
                     }
                     row == HomeLayout.BECAUSE_1 || row == HomeLayout.BECAUSE_2 -> {
                         val group = recs.because.getOrNull(if (row == HomeLayout.BECAUSE_1) 0 else 1)
                         if (group != null) {
                             Rail(group.first.becauseLabel, group.second, key = { it.title.key }) { pick ->
-                                RecCard(pick, row, onFocused = { hero = it }) { removal = it }
+                                RecCard(pick, row, width = posterWidth, onFocused = { hero = it }) { removal = it }
                             }
                         }
                     }
@@ -597,7 +600,7 @@ fun HomeTab() {
                         PosterCard(f.name, f.image, {
                             if (f.kind == "movie") catalog.movieById[f.id]?.takeIf { restrictions.allowsTitle(false, it.id) }?.let { nav.push(Route.MovieDetail(it)) }
                             else catalog.seriesById[f.id]?.takeIf { restrictions.allowsTitle(true, it.id) }?.let { nav.push(Route.SeriesDetail(it)) }
-                        }, key = "ml:${f.kind}:${f.id}", onFocused = {
+                        }, key = "ml:${f.kind}:${f.id}", width = posterWidth, onFocused = {
                             hero = HeroFocus.Title(f.name, f.image, suggestions.ref(f.kind == "series", f.id))
                         })
                     }
@@ -619,19 +622,19 @@ fun HomeTab() {
                             if (kept == null) cache[lang] = inputs to built
                             list = built
                         }
-                        Rail(HomeLayout.label(row), list, key = { it.railKey }) { t -> TitleCard(t, "nl:$lang") { hero = it } }
+                        Rail(HomeLayout.label(row), list, key = { it.railKey }) { t -> TitleCard(t, "nl:$lang", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.NEW_MOVIES -> {
                         val list = rememberLibraryRow("moviesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
                             libraryRow(catalog.moviesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                         }
-                        Rail(HomeLayout.label(row), list, key = { it.id }) { m -> TitleCard(HomeTitle.M(m), "ram") { hero = it } }
+                        Rail(HomeLayout.label(row), list, key = { it.id }) { m -> TitleCard(HomeTitle.M(m), "ram", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.NEW_SERIES -> {
                         val list = rememberLibraryRow("seriesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
                             libraryRow(catalog.seriesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                         }
-                        Rail(HomeLayout.label(row), list, key = { it.id }) { x -> TitleCard(HomeTitle.S(x), "ras") { hero = it } }
+                        Rail(HomeLayout.label(row), list, key = { it.id }) { x -> TitleCard(HomeTitle.S(x), "ras", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.TOP_MOVIES -> {
                         val list = rememberLibraryRow("moviesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
@@ -639,7 +642,7 @@ fun HomeTab() {
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m ->
                             PosterCard(
-                                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "trm:${m.id}", badge = "%.1f".format(m.rating), badgeStar = true,
+                                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "trm:${m.id}", width = posterWidth, badge = "%.1f".format(m.rating), badgeStar = true,
                                 onFocused = { hero = HeroFocus.Title(m.name, m.poster, suggestions.ref(false, m.id)) },
                             )
                         }
@@ -650,11 +653,12 @@ fun HomeTab() {
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x ->
                             PosterCard(
-                                x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "trs:${x.id}", badge = "%.1f".format(x.rating), badgeStar = true,
+                                x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "trs:${x.id}", width = posterWidth, badge = "%.1f".format(x.rating), badgeStar = true,
                                 onFocused = { hero = HeroFocus.Title(x.name, x.cover, suggestions.ref(true, x.id)) },
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -741,7 +745,7 @@ fun newIn(
 }
 
 @Composable
-private fun TitleCard(t: HomeTitle, keyPrefix: String, onHero: (HeroFocus) -> Unit = {}) {
+private fun TitleCard(t: HomeTitle, keyPrefix: String, width: Dp = 150.dp, onHero: (HeroFocus) -> Unit = {}) {
     val nav = LocalNav.current
     val sug = RelayApp.instance.suggestions
     when (t) {
@@ -749,7 +753,7 @@ private fun TitleCard(t: HomeTitle, keyPrefix: String, onHero: (HeroFocus) -> Un
             val m = t.movie
             val rt = posterScore("m", m.id)
             PosterCard(
-                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "$keyPrefix:m:${m.id}", subtitle = m.year,
+                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "$keyPrefix:m:${m.id}", width = width, subtitle = m.year,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { onHero(HeroFocus.Title(m.name, m.poster, sug.ref(false, m.id))) },
             )
@@ -758,7 +762,7 @@ private fun TitleCard(t: HomeTitle, keyPrefix: String, onHero: (HeroFocus) -> Un
             val x = t.series
             val rt = posterScore("s", x.id)
             PosterCard(
-                x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "$keyPrefix:s:${x.id}", subtitle = x.year,
+                x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "$keyPrefix:s:${x.id}", width = width, subtitle = x.year,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { onHero(HeroFocus.Title(x.name, x.cover, sug.ref(true, x.id))) },
             )
@@ -768,7 +772,13 @@ private fun TitleCard(t: HomeTitle, keyPrefix: String, onHero: (HeroFocus) -> Un
 
 /** A recommended title: opens its page; holding OK offers "Not interested". */
 @Composable
-private fun RecCard(pick: dev.relay.tv.data.Recommendations.Pick, keyPrefix: String, onFocused: (HeroFocus) -> Unit, onRemove: (Removal) -> Unit) {
+private fun RecCard(
+    pick: dev.relay.tv.data.Recommendations.Pick,
+    keyPrefix: String,
+    width: Dp = 150.dp,
+    onFocused: (HeroFocus) -> Unit,
+    onRemove: (Removal) -> Unit,
+) {
     val app = RelayApp.instance
     val nav = LocalNav.current
     val t = pick.title
@@ -779,7 +789,7 @@ private fun RecCard(pick: dev.relay.tv.data.Recommendations.Pick, keyPrefix: Str
             if (t.tv) app.catalog.seriesById[t.id]?.let { nav.push(Route.SeriesDetail(it)) }
             else app.catalog.movieById[t.id]?.let { nav.push(Route.MovieDetail(it)) }
         },
-        key = "$keyPrefix:${t.key}", subtitle = t.year,
+        key = "$keyPrefix:${t.key}", width = width, subtitle = t.year,
         onFocused = { onFocused(HeroFocus.Title(t.name, image, t, reason = pick.reason)) },
         onLongClick = {
             onRemove(Removal("Not interested", "${dev.relay.tv.data.TitleParts.parse(t.name).title} won't be recommended to this profile again.", "Not interested") {

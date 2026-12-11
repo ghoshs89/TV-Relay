@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import androidx.compose.foundation.background
@@ -174,12 +175,12 @@ fun MoviesTab() {
                     CharacterRow(picks, { it.name }, { it.poster }, { "chm:${it.id}" }) { m -> nav.push(Route.MovieDetail(m)) }
                 }
             },
-        ) { m, row ->
+        ) { m, row, cardWidth ->
             val rt = posterScore("m", m.id)
             val tp = remember(m.name, m.year) { TitleParts.parse(m.name, m.year) }
             val sub = remember(tp, m.rating) { listOfNotNull(tp.year, tp.region, m.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
             PosterCard(
-                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "mv:${row.id}:${m.id}", titleParts = tp,
+                m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "mv:${row.id}:${m.id}", width = cardWidth, titleParts = tp,
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { rowHero = HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) },
@@ -438,12 +439,12 @@ fun SeriesTab() {
                     CharacterRow(picks, { it.name }, { it.cover }, { "chs:${it.id}" }) { sr -> nav.push(Route.SeriesDetail(sr)) }
                 }
             },
-        ) { sr, row ->
+        ) { sr, row, cardWidth ->
             val rt = posterScore("s", sr.id)
             val tp = remember(sr.name, sr.year) { TitleParts.parse(sr.name, sr.year) }
             val sub = remember(tp, sr.rating) { listOfNotNull(tp.year, tp.region, sr.rating.takeIf { it > 0 }?.let { "%.1f/10".format(it) }).joinToString(" · ") }
             PosterCard(
-                sr.name, sr.cover, { nav.push(Route.SeriesDetail(sr)) }, key = "sr:${row.id}:${sr.id}", titleParts = tp,
+                sr.name, sr.cover, { nav.push(Route.SeriesDetail(sr)) }, key = "sr:${row.id}:${sr.id}", width = cardWidth, titleParts = tp,
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { rowHero = HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) },
@@ -1185,55 +1186,69 @@ private fun <T> BrowseRowsPage(
     itemId: (T) -> Int,
     /** Kids profiles: round character icons above the rows. */
     top: (@Composable () -> Unit)? = null,
-    card: @Composable (T, BrowseRow) -> Unit,
+    card: @Composable (T, BrowseRow, Dp) -> Unit,
 ) {
     val tv = rememberIsTv()
-    val memory = LocalFocusMemory.current
     val firstRowId = rows?.firstOrNull()?.first?.id
+    val cardWidth = if (tv) 120.dp else 150.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxWidth < 520.dp
         val side = if (portrait) 16.dp else 48.dp
-        val heroHeight = if (tv) maxHeight * 0.42f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+        val heroHeight = if (tv) maxHeight * 0.40f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
+            if (tv) {
+                BrowseChipBar(
+                    side = side,
+                    tv = true,
+                    hasTop = top != null,
+                    atTop = listState.firstVisibleItemIndex == 0,
+                    firstRowId = firstRowId,
+                    onBrowseAll = onBrowseAll,
+                    onBrowse = onBrowse,
+                    onFilter = onFilter,
+                )
+            }
             TvTopRowPivot(enabled = tv, topInset = 6.dp) {
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth().fadeEdges(
+                    Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, listState).fadeEdges(
                         top = if (tv) 6.dp else 20.dp,
                         bottom = if (tv) 12.dp else 28.dp,
                     ).testTag("browse-rows"),
                     state = listState,
                     contentPadding = PaddingValues(top = if (tv) 6.dp else 4.dp, bottom = if (tv) 180.dp else 48.dp),
                 ) {
-                    if (top != null) item(key = "characters") { top() }
-                    item(key = "browse") {
-                        RowPivotItem {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .padding(bottom = 12.dp)
-                                    .onPreviewKeyEvent { e ->
-                                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || firstRowId == null) false
-                                        else memory.focusFirstMatching { it.startsWith("mv:$firstRowId:") || it.startsWith("sr:$firstRowId:") } ||
-                                            memory.focusFirstMatching { !it.startsWith("sp:") && !it.startsWith("chm:") && !it.startsWith("chs:") }
-                                    },
-                            ) {
-                                item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
-                                item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }
-                                item(key = "sp:filter") { Chip("Filter ▾", false, "sp:filter") { onFilter() } }
-                            }
+                    if (top != null) {
+                        item(key = "characters") {
+                            CompositionLocalProvider(LocalRowPivotKey provides "characters") { top() }
+                        }
+                    }
+                    if (!tv) {
+                        item(key = "browse") {
+                            BrowseChipBar(
+                                side = side,
+                                tv = false,
+                                hasTop = top != null,
+                                atTop = listState.firstVisibleItemIndex == 0,
+                                firstRowId = firstRowId,
+                                onBrowseAll = onBrowseAll,
+                                onBrowse = onBrowse,
+                                onFilter = onFilter,
+                            )
                         }
                     }
                     if (rows == null) {
                         item(key = "loading") { Text(loading, Modifier.padding(start = side), color = Palette.dim, fontSize = Type.body) }
                     } else {
                         rows.forEach { (row, items) ->
-                            item(key = "row:${row.id}", contentType = "poster-rail") {
-                                Rail(
-                                    row.label, items, key = { itemId(it) },
-                                    footer = { SeeAllCard(row) { onSeeAll(row) } },
-                                ) { t -> card(t, row) }
+                            val itemKey = "row:${row.id}"
+                            item(key = itemKey, contentType = "poster-rail") {
+                                CompositionLocalProvider(LocalRowPivotKey provides itemKey) {
+                                    Rail(
+                                        row.label, items, key = { itemId(it) },
+                                        footer = { SeeAllCard(row, cardWidth) { onSeeAll(row) } },
+                                    ) { t -> card(t, row, cardWidth) }
+                                }
                             }
                         }
                     }
@@ -1244,8 +1259,41 @@ private fun <T> BrowseRowsPage(
 }
 
 @Composable
-private fun SeeAllCard(row: BrowseRow, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.width(150.dp).aspectRatio(2f / 3f), key = "seeall:${row.id}") { f ->
+private fun BrowseChipBar(
+    side: Dp,
+    tv: Boolean,
+    hasTop: Boolean,
+    atTop: Boolean,
+    firstRowId: String?,
+    onBrowseAll: () -> Unit,
+    onBrowse: () -> Unit,
+    onFilter: () -> Unit,
+) {
+    val memory = LocalFocusMemory.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .padding(top = if (tv) 2.dp else 0.dp, bottom = if (tv) 6.dp else 12.dp)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || firstRowId == null) false
+                else {
+                    (hasTop && atTop &&
+                        memory.focusFirstMatching { it.startsWith("chm:") || it.startsWith("chs:") }) ||
+                        memory.focusFirstMatching { it.startsWith("mv:$firstRowId:") || it.startsWith("sr:$firstRowId:") } ||
+                        memory.focusFirstMatching { !it.startsWith("sp:") && !it.startsWith("chm:") && !it.startsWith("chs:") }
+                }
+            },
+    ) {
+        item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
+        item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }
+        item(key = "sp:filter") { Chip("Filter ▾", false, "sp:filter") { onFilter() } }
+    }
+}
+
+@Composable
+private fun SeeAllCard(row: BrowseRow, width: Dp = 150.dp, onClick: () -> Unit) {
+    Focusable(onClick, Modifier.width(width).aspectRatio(2f / 3f), key = "seeall:${row.id}") { f ->
         Box(
             Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
             contentAlignment = Alignment.Center,
