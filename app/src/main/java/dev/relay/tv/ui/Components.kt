@@ -8,6 +8,8 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,8 +62,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -154,6 +161,91 @@ val minTouch: Dp get() = dev.relay.tv.data.DeviceTier.current.minTouchDp.dp
 val LocalFocusEnabled = compositionLocalOf { true }
 val LocalFocusMemory = staticCompositionLocalOf { FocusMemory() }
 
+internal class CoordsRef {
+    var coords: LayoutCoordinates? = null
+}
+
+internal class RowCoordsHost(
+    var coords: LayoutCoordinates? = null,
+    var fallbackTopPx: Float = 0f,
+)
+
+internal class RowPivotAnchor {
+    var childTopInRowPx: Float = 0f
+}
+
+internal val LocalRowPivotAnchor = compositionLocalOf<RowPivotAnchor?> { null }
+internal val LocalRowCoords = compositionLocalOf<RowCoordsHost?> { null }
+
+@OptIn(ExperimentalFoundationApi::class)
+internal val LocalHorizontalBringIntoViewSpec = compositionLocalOf<BringIntoViewSpec?> { null }
+
+/**
+ * Computes the vertical scroll delta for [TvTopRowPivot] so the focused row's top edge (heading included)
+ * lands at [topInsetPx], while keeping a child positioned at [childTopInRowPx] within the row visible.
+ */
+internal fun topAnchorScrollDistance(
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    topInsetPx: Float,
+    childTopInRowPx: Float,
+): Float {
+    val desiredChildTop = topInsetPx + childTopInRowPx
+    val maxChildTop = (containerSize - size).coerceAtLeast(0f)
+    val target = desiredChildTop.coerceAtMost(maxChildTop)
+    return offset - target
+}
+
+/**
+ * On Android TV, aligns each focused row's top (including its heading) cleanly to [topInset] below the hero
+ * instead of Compose's default 30% child pivot (which exposes the previous row's poster titles under the hero
+ * and clips the focused poster's own title at the bottom). Preserves the parent [LocalBringIntoViewSpec] in
+ * [LocalHorizontalBringIntoViewSpec] so nested horizontal carousels can restore normal horizontal scrolling.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TvTopRowPivot(enabled: Boolean, topInset: Dp = 6.dp, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val parentSpec = LocalBringIntoViewSpec.current
+    val topInsetPx = with(LocalDensity.current) { topInset.toPx() }
+    val anchor = remember { RowPivotAnchor() }
+    val verticalSpec = remember(topInsetPx, anchor) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                topAnchorScrollDistance(offset, size, containerSize, topInsetPx, anchor.childTopInRowPx)
+        }
+    }
+    CompositionLocalProvider(
+        LocalHorizontalBringIntoViewSpec provides parentSpec,
+        LocalRowPivotAnchor provides anchor,
+        LocalBringIntoViewSpec provides verticalSpec,
+        content = content,
+    )
+}
+
+/** Wraps headerless horizontal rows inside [TvTopRowPivot] so they anchor at topInset and keep horizontal scrolling intact. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun RowPivotItem(content: @Composable () -> Unit) {
+    if (LocalRowPivotAnchor.current == null) {
+        content()
+        return
+    }
+    val horizontalSpec = LocalHorizontalBringIntoViewSpec.current ?: LocalBringIntoViewSpec.current
+    val host = remember { RowCoordsHost() }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { host.coords = it }) {
+        CompositionLocalProvider(
+            LocalRowCoords provides host,
+            LocalBringIntoViewSpec provides horizontalSpec,
+            content = content,
+        )
+    }
+}
+
 /** The key of the last item that took focus (for the TV navigation test; [NO_KEY] for items without one, such as the sidebar). */
 object FocusProbe {
     const val NO_KEY = "(no key)"
@@ -186,6 +278,9 @@ fun Focusable(
 ) {
     val enabled = LocalFocusEnabled.current
     val memory = LocalFocusMemory.current
+    val rowAnchor = LocalRowPivotAnchor.current
+    val rowHost = LocalRowCoords.current
+    val ownCoords = remember { CoordsRef() }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val ownRequester = remember { FocusRequester() }
@@ -219,6 +314,22 @@ fun Focusable(
     Box(
         modifier
             .focusRequester(requester)
+            .then(
+                if (rowAnchor == null) Modifier
+                else Modifier
+                    .onGloballyPositioned { ownCoords.coords = it }
+                    .onFocusChanged { fs ->
+                        if (fs.isFocused) {
+                            val rc = rowHost?.coords
+                            val oc = ownCoords.coords
+                            rowAnchor.childTopInRowPx = if (rc != null && oc != null && rc.isAttached && oc.isAttached) {
+                                rc.localPositionOf(oc, Offset.Zero).y.coerceAtLeast(0f)
+                            } else {
+                                rowHost?.fallbackTopPx ?: 0f
+                            }
+                        }
+                    },
+            )
             .graphicsLayer {
                 val v = scale.value
                 if (v != 1f) {
@@ -519,6 +630,7 @@ fun PosterCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun <T> Rail(
     title: String,
@@ -532,19 +644,44 @@ fun <T> Rail(
 ) {
     if (items.isEmpty()) return
     val side = sidePadding ?: if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
-    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        Row(Modifier.padding(start = side, end = side, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+    val anchor = LocalRowPivotAnchor.current
+    val horizontalSpec = LocalHorizontalBringIntoViewSpec.current
+    val rowTopPadPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val host = remember { RowCoordsHost() }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 20.dp)
+            .then(if (anchor == null) Modifier else Modifier.onGloballyPositioned { host.coords = it }),
+    ) {
+        Row(
+            Modifier
+                .padding(start = side, end = side, bottom = 8.dp)
+                .then(if (anchor == null) Modifier else Modifier.onSizeChanged { host.fallbackTopPx = it.height.toFloat() + rowTopPadPx }),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
             if (hint != null) {
                 Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
             }
         }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            items(items, key = key, contentType = { "card" }) { content(it) }
-            if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
+        val rowContent: @Composable () -> Unit = {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(items, key = key, contentType = { "card" }) { content(it) }
+                if (footer != null) item(key = "__footer", contentType = "footer") { footer() }
+            }
+        }
+        if (anchor != null) {
+            CompositionLocalProvider(
+                LocalRowCoords provides host,
+                LocalBringIntoViewSpec provides (horizontalSpec ?: LocalBringIntoViewSpec.current),
+                content = rowContent,
+            )
+        } else {
+            rowContent()
         }
     }
 }

@@ -478,7 +478,15 @@ fun HomeTab() {
     val heroHeight = if (tv) maxHeight * 0.42f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
     Column(Modifier.fillMaxSize()) {
     HomeHero(hero ?: firstHero, heroHeight, compact = !tv)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().fadeEdges(), state = app.ui.homeList, contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp)) {
+    TvTopRowPivot(enabled = tv, topInset = 6.dp) {
+    LazyColumn(
+        Modifier.weight(1f).fillMaxWidth().fadeEdges(
+            top = if (tv) 6.dp else 20.dp,
+            bottom = if (tv) 12.dp else 28.dp,
+        ),
+        state = app.ui.homeList,
+        contentPadding = PaddingValues(top = if (tv) 6.dp else 4.dp, bottom = if (tv) 180.dp else 48.dp),
+    ) {
         rows.forEach { row ->
             val rowType = when (row) {
                 HomeLayout.UP_NEXT, HomeLayout.CONTINUE -> "wide-rail"
@@ -650,6 +658,7 @@ fun HomeTab() {
                 }
             }
         }
+    }
     }
     }
     }

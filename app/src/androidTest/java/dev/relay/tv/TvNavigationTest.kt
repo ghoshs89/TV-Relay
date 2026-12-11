@@ -338,6 +338,69 @@ class TvNavigationTest {
         }
     }
 
+    @Test fun homeRowsAlignToTopWithoutPreviousRowPeeking() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(2_000)
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            Thread.sleep(400)
+            assertTrue("Home: Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            device.pressDPadRight()
+            Thread.sleep(800)
+            val initial = FocusProbe.lastKey
+            if (initial == null || initial == FocusProbe.NO_KEY) {
+                throw AssertionError("Home: Right from sidebar must enter first row (focus: $initial; showing: ${onScreen()})")
+            }
+            var prev = initial
+            repeat(2) { stepIndex ->
+                device.pressDPadDown()
+                Thread.sleep(900)
+                val next = FocusProbe.lastKey
+                step("Home", "Down #${stepIndex + 1} ($prev -> $next)")
+                if (next == null || next == FocusProbe.NO_KEY || next == prev) {
+                    throw AssertionError("Home: Down #${stepIndex + 1} must advance to next row (prev=$prev, next=$next)")
+                }
+                prev = next
+            }
+            var summary = ""
+            var activeVisualTop = Int.MAX_VALUE
+            var activeIndex = -1
+            var prevVisualBottom = Int.MIN_VALUE
+            scenario.onActivity {
+                val info = app.ui.homeList.layoutInfo
+                val nonEmpty = info.visibleItemsInfo.filter { it.size > 0 }
+                summary = "start=${info.beforeContentPadding} vpStart=${info.viewportStartOffset} " +
+                    nonEmpty.joinToString { "[i=${it.index}, top=${it.offset - info.viewportStartOffset}, size=${it.size}]" }
+                val active = nonEmpty.filter { (it.offset - info.viewportStartOffset) >= -24 }
+                    .minByOrNull { it.offset - info.viewportStartOffset }
+                if (active != null) {
+                    activeVisualTop = active.offset - info.viewportStartOffset
+                    activeIndex = active.index
+                    val prevItem = nonEmpty.lastOrNull { it.index < activeIndex }
+                    if (prevItem != null) {
+                        prevVisualBottom = (prevItem.offset - info.viewportStartOffset) + prevItem.size
+                    }
+                }
+            }
+            android.util.Log.i("RelayTest", "Home scrolled layout: $summary")
+            assertTrue("Home: active scrolled row must exist and align near top inset ($summary)", activeIndex >= 0 && activeVisualTop in 0..24)
+            if (prevVisualBottom != Int.MIN_VALUE) {
+                assertTrue("Home: previous row must stay clipped inside top inset so no titles peek ($summary)", prevVisualBottom <= 24)
+            }
+            repeat(2) { stepIndex ->
+                val beforeUp = FocusProbe.lastKey
+                device.pressDPadUp()
+                Thread.sleep(900)
+                val afterUp = FocusProbe.lastKey
+                step("Home", "Up #${stepIndex + 1} ($beforeUp -> $afterUp)")
+                if (afterUp == null || afterUp == FocusProbe.NO_KEY || afterUp == beforeUp) {
+                    throw AssertionError("Home: Up #${stepIndex + 1} must move up to previous row without jumping to sidebar (before=$beforeUp, after=$afterUp)")
+                }
+            }
+        }
+    }
+
     private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${FocusProbe.lastKey}")
 
     /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */

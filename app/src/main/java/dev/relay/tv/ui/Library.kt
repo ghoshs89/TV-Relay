@@ -1196,38 +1196,45 @@ private fun <T> BrowseRowsPage(
         val heroHeight = if (tv) maxHeight * 0.42f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().fadeEdges().testTag("browse-rows"),
-                state = listState,
-                contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
-            ) {
-                if (top != null) item(key = "characters") { top() }
-                item(key = "browse") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .padding(bottom = 12.dp)
-                            .onPreviewKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || firstRowId == null) false
-                                else memory.focusFirstMatching { it.startsWith("mv:$firstRowId:") || it.startsWith("sr:$firstRowId:") } ||
-                                    memory.focusFirstMatching { !it.startsWith("sp:") && !it.startsWith("chm:") && !it.startsWith("chs:") }
-                            },
-                    ) {
-                        item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
-                        item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }
-                        item(key = "sp:filter") { Chip("Filter ▾", false, "sp:filter") { onFilter() } }
+            TvTopRowPivot(enabled = tv, topInset = 6.dp) {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth().fadeEdges(
+                        top = if (tv) 6.dp else 20.dp,
+                        bottom = if (tv) 12.dp else 28.dp,
+                    ).testTag("browse-rows"),
+                    state = listState,
+                    contentPadding = PaddingValues(top = if (tv) 6.dp else 4.dp, bottom = if (tv) 180.dp else 48.dp),
+                ) {
+                    if (top != null) item(key = "characters") { top() }
+                    item(key = "browse") {
+                        RowPivotItem {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = side, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .padding(bottom = 12.dp)
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || firstRowId == null) false
+                                        else memory.focusFirstMatching { it.startsWith("mv:$firstRowId:") || it.startsWith("sr:$firstRowId:") } ||
+                                            memory.focusFirstMatching { !it.startsWith("sp:") && !it.startsWith("chm:") && !it.startsWith("chs:") }
+                                    },
+                            ) {
+                                item(key = "sp:all") { Chip("Browse all", false, "sp:all") { onBrowseAll() } }
+                                item(key = "sp:browse") { Chip("Categories ▾", false, "sp:browse") { onBrowse() } }
+                                item(key = "sp:filter") { Chip("Filter ▾", false, "sp:filter") { onFilter() } }
+                            }
+                        }
                     }
-                }
-                if (rows == null) {
-                    item(key = "loading") { Text(loading, Modifier.padding(start = side), color = Palette.dim, fontSize = Type.body) }
-                } else {
-                    rows.forEach { (row, items) ->
-                        item(key = "row:${row.id}", contentType = "poster-rail") {
-                            Rail(
-                                row.label, items, key = { itemId(it) },
-                                footer = { SeeAllCard(row) { onSeeAll(row) } },
-                            ) { t -> card(t, row) }
+                    if (rows == null) {
+                        item(key = "loading") { Text(loading, Modifier.padding(start = side), color = Palette.dim, fontSize = Type.body) }
+                    } else {
+                        rows.forEach { (row, items) ->
+                            item(key = "row:${row.id}", contentType = "poster-rail") {
+                                Rail(
+                                    row.label, items, key = { itemId(it) },
+                                    footer = { SeeAllCard(row) { onSeeAll(row) } },
+                                ) { t -> card(t, row) }
+                            }
                         }
                     }
                 }
@@ -1258,31 +1265,33 @@ private fun <T> CharacterRow(
     onClick: (T) -> Unit,
 ) {
     if (items.isEmpty()) return
-    LazyRow(
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        items(items, key = key) { t ->
-            Column(Modifier.width(108.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Focusable(
-                    { onClick(t) }, Modifier.size(96.dp), key = key(t),
-                    shape = androidx.compose.foundation.shape.CircleShape, scaleOnFocus = 1.08f,
-                ) { _ ->
-                    Box(Modifier.fillMaxSize().background(Palette.surface2), contentAlignment = Alignment.Center) {
-                        Text(initials(name(t)), color = Palette.dim, fontSize = Type.title, fontWeight = FontWeight.Bold)
-                        image(t)?.takeIf { it.isNotBlank() }?.let {
-                            coil.compose.AsyncImage(
-                                it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+    RowPivotItem {
+        LazyRow(
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(items, key = key) { t ->
+                Column(Modifier.width(108.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Focusable(
+                        { onClick(t) }, Modifier.size(96.dp), key = key(t),
+                        shape = androidx.compose.foundation.shape.CircleShape, scaleOnFocus = 1.08f,
+                    ) { _ ->
+                        Box(Modifier.fillMaxSize().background(Palette.surface2), contentAlignment = Alignment.Center) {
+                            Text(initials(name(t)), color = Palette.dim, fontSize = Type.title, fontWeight = FontWeight.Bold)
+                            image(t)?.takeIf { it.isNotBlank() }?.let {
+                                coil.compose.AsyncImage(
+                                    it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
+                    Text(
+                        TitleParts.parse(name(t)).title.clip(28), Modifier.padding(top = 6.dp),
+                        color = Palette.text, fontSize = Type.label, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    TitleParts.parse(name(t)).title.clip(28), Modifier.padding(top = 6.dp),
-                    color = Palette.text, fontSize = Type.label, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
             }
         }
     }
