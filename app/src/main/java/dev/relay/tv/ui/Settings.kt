@@ -93,6 +93,7 @@ private enum class SettingsPage(val title: String, val subtitle: String, val ico
     LIBRARY("Library & guide", "Languages, TMDB, MDBList, TorBox & add-ons", Icons.Filled.List),
     PROFILES("Profiles & parental controls", "Profiles, kids age limits, parent PIN", Icons.Filled.Person),
     ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.Settings),
+    STORAGE("Storage & performance", "Cache and download usage", Icons.Filled.Build),
     APPEARANCE("Appearance", "Start screen and display preferences", Icons.Filled.Star),
     BACKUP("Backup & phone", "Export, restore, library management", Icons.Filled.Build),
     ABOUT("About & diagnostics", "Updates, logs, library report", Icons.Filled.Info),
@@ -309,6 +310,7 @@ fun SettingsTab() {
                         }
                     }
                 }
+                SettingsPage.STORAGE -> item { StorageSettings(kidsLocked) }
                 SettingsPage.PLAYBACK -> {
                     item {
                         val returning = restore == SettingsPage.ADVANCED

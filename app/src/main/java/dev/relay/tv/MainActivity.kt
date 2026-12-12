@@ -73,6 +73,8 @@ class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandl
         val accountId = app.store.downloadAccountId() ?: return
         if (state.getString("account") == accountId && state.getString("profile") == profileId) {
             app.ui.restoreBrowseState(state)
+            app.session.autoStartDone = true
+            app.ui.activeFocus().restoreTick++
         }
     }
 }
@@ -162,7 +164,10 @@ fun AppRoot(navigation: RelayNavigationModel) {
         var first = true
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
-                if (first) first = false else nav.memory(nav.stack.lastIndex, app.ui.focus).restoreTick++
+                if (first) first = false else if (nav.stack.lastOrNull() == Route.Home) {
+                    val memory = app.ui.activeFocus()
+                    if (!memory.hasFocus) memory.restoreTick++
+                } else nav.memory(nav.stack.lastIndex, app.ui.focus).restoreTick++
             }
         }
         owner?.lifecycle?.addObserver(obs)

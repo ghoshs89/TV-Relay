@@ -304,7 +304,7 @@ fun LiveTab() {
                         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || showLetters || channels.isEmpty()) false
                         else {
                             val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
-                            target != null && runCatching { target.requestFocus() }.isSuccess
+                            target != null && runCatching { target.requestFocus() }.getOrDefault(false)
                         }
                     },
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
@@ -657,11 +657,12 @@ private fun ChannelRow(
     val name = remember(ch.name) { ProviderNames.clean(ch.name) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Focusable(
-        onClick, Modifier.weight(1f).height(66.dp), key = "ch:${ch.id}",
+        onClick, Modifier.weight(1f).heightIn(min = 66.dp), key = "ch:${ch.id}",
         shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onToggleFav,
     ) { f ->
         Row(
-            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 66.dp).background(if (f) Palette.surface2 else Palette.surface)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showNumber && tv) Text(if (ch.num > 0) ch.num.toString() else "", Modifier.width(52.dp), color = Palette.dim, fontSize = Type.small)
@@ -691,7 +692,7 @@ private fun ChannelRow(
                             if (tv && next != null) {
                                 Text(
                                     "   Next: ${next.title}", color = Palette.dim, fontSize = Type.label,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

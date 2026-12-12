@@ -1,5 +1,10 @@
 # Relay: what the plans did, and what they found out
 
+## Navigation and storage prerelease
+
+Android recreation restores secondary destinations such as Settings and Downloads. TV grid focus waits for layout and yields to remote input. Live TV rows grow with their labels. The Storage & performance page measures specific categories and can clear artwork. The artwork disk cache defaults to 48 MiB, or 24 MiB on low-RAM devices.
+
+
 ## Home preview
 
 On phones, swipe between featured titles and tap **View details**. On TV, move focus to change the artwork, ratings and summary. Open a title for the full ratings list and select **More** to expand a long synopsis.

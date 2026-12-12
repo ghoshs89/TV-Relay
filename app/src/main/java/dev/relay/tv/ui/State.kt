@@ -150,13 +150,13 @@ class UiState {
         for ((name, list) in savedLists()) {
             putIntArray(name, intArrayOf(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
         }
-        for (destination in Tabs.HOME..Tabs.SEARCH) {
+        for (destination in Tabs.HOME..Tabs.DOWNLOADS) {
             tabFocusMap[destination]?.lastKey?.let { putString("focus:$destination", it) }
         }
     }
 
     internal fun restoreBrowseState(state: android.os.Bundle) {
-        tab = state.getInt("tab").takeIf { it in Tabs.HOME..Tabs.SEARCH } ?: Tabs.HOME
+        tab = state.getInt("tab").takeIf { it in Tabs.HOME..Tabs.DOWNLOADS } ?: Tabs.HOME
         liveCat = state.getString("liveCategory") ?: ALL
         liveGrid = state.getBoolean("guide")
         guideChannelId = state.getInt("guideChannel").takeIf { state.containsKey("guideChannel") }
@@ -170,7 +170,7 @@ class UiState {
                 list.requestScrollToItem(it[0], it[1])
             }
         }
-        for (destination in Tabs.HOME..Tabs.SEARCH) {
+        for (destination in Tabs.HOME..Tabs.DOWNLOADS) {
             tabFocus(destination).lastKey = state.getString("focus:$destination")
         }
     }
@@ -234,6 +234,8 @@ class FocusMemory {
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
     private val requesters = LinkedHashMap<String, FocusRequester>()
+    internal val hasFocus: Boolean get() = focusedKey != null
+
     internal var registrationVersion by mutableIntStateOf(0)
         private set
 

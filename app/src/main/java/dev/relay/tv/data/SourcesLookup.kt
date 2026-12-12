@@ -29,7 +29,7 @@ class SourcesLookup(
         val season: Int? = null,
         val episode: Int? = null,
         /** The library's own copy, always offered. */
-        val iptv: Source,
+        val iptv: Source? = null,
         /**
          * Other names for the title (TMDB's title and original title) for matching the user's own TorBox files when
          * the library's name doesn't: Bengali or Hindi library names, dubbed titles.
@@ -138,7 +138,7 @@ class SourcesLookup(
             }
             onUpdate(snapshot)
         }
-        emit(listOf(q.iptv))
+        q.iptv?.let { emit(listOf(it)) }
 
         var mineSearched = 0
         var mineWords = ""

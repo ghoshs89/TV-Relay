@@ -197,6 +197,8 @@ fun HomeScreen() {
     LaunchedEffect(app.pendingResume) {
         if (app.pendingResume != null) resumingDeepLink = true
     }
+    val startupInput = remember { NavigationInput.version }
+    val startupTab = ui.tab
     LaunchedEffect(Unit) {
         if (app.session.autoStartDone) return@LaunchedEffect
         app.session.autoStartDone = true
@@ -205,7 +207,8 @@ fun HomeScreen() {
         val last = app.store.history(app.session.profileId).firstOrNull { it.kind == "live" } ?: return@LaunchedEffect
         val id = last.streamId.toIntOrNull() ?: return@LaunchedEffect
         withTimeoutOrNull(30_000) { snapshotFlow { catalog.channels.isNotEmpty() }.first { it } }
-        if (resumingDeepLink || app.pendingResume != null) return@LaunchedEffect
+        if (resumingDeepLink || app.pendingResume != null || NavigationInput.version != startupInput ||
+            app.ui !== ui || ui.tab != startupTab || nav.stack.lastOrNull() != Route.Home) return@LaunchedEffect
         val ch = catalog.channelById[id] ?: return@LaunchedEffect
         // The same limits as browsing: a restricted profile can't reach a category this way that it can't open.
         val access = catalog.restrictions(app.session.restrict(app.store.settings))
@@ -246,7 +249,8 @@ fun HomeScreen() {
         }
     }
     // On a TV the sidebar's current item gets focus first; Right goes into the content.
-    if (tv && blockedKid == null) InitialFocus(requesters.getValue(activeDest))
+    if (tv && blockedKid == null) InitialFocus(requesters.getValue(activeDest),
+        allowed = onTop && ui.activeFocus().lastKey == null)
 
     if (blockedKid != null) {
         KidsBlocker(blockedKid, switchProfile)
@@ -266,7 +270,7 @@ fun HomeScreen() {
                 if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().restoreTick++
             }
             CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
-                key(ui.tab) { FocusRestorer() }
+                key(ui.tab) { if (!sidebarFocused) FocusRestorer() }
                 when (ui.tab) {
                     Tabs.HOME -> HomeTab()
                     Tabs.LIVE -> Padded { LiveTab() }

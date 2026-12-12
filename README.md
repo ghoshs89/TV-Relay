@@ -17,6 +17,12 @@ Relay plays the channels and titles your **Xtream Codes provider** supplies. You
 
 The screenshots and instructions below follow the **current stable release**. Since 1.0.188 it brings **TorBox and add-on sources** (with Stremio and Nuvio import), **Choose a source** quality badges and filters, the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, and the loading poster. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
+## Navigation and storage preview
+
+The navigation and storage prerelease restores the selected tab after Android recreates Relay. It also cancels pending grid focus when you use the remote, and gives Live TV labels more room at larger text sizes.
+
+Open **Settings → Storage & performance** to see the artwork, metadata, IPTV catalogue, Live TV pause buffer and downloads measured separately. **Clear artwork cache** clears saved images. Relay now limits cached artwork to 48 MiB, or 24 MiB on devices that Android classifies as low RAM.
+
 ## Home preview
 
 On phones, swipe between featured titles and tap **View details**. On TV, move focus to change the artwork, ratings and summary. Open a title for the full ratings list and select **More** to expand a long synopsis.

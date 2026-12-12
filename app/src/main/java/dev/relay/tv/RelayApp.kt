@@ -286,7 +286,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .okHttpClient(imageHttp)
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(memPct).build() }
-            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(250L * 1024 * 1024).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes((if (am?.isLowRamDevice == true) 24L else 48L) * 1024 * 1024).build() }
             .crossfade(tier.posterFade)
             .build()
     }

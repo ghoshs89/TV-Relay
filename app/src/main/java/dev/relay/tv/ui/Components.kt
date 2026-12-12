@@ -591,8 +591,8 @@ fun FocusRestorer() {
     val tick = memory.restoreTick
     val inputVersion = NavigationInput.version
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
-    LaunchedEffect(memory, tick, enabled, remote, inputVersion, window) {
-        if (!enabled || !memory.consumeRestore() || !remote) return@LaunchedEffect
+    LaunchedEffect(memory, tick, enabled, remote, window) {
+        if (!enabled || !remote || !memory.consumeRestore()) return@LaunchedEffect
         val target = memory.lastKey
         if (target == null && memory.fallbackPrefix == null) return@LaunchedEffect
         val ready = kotlinx.coroutines.withTimeoutOrNull(1500) {
@@ -602,14 +602,10 @@ fun FocusRestorer() {
             }.first { it }
         }
         if (ready == null && !window.isWindowFocused) return@LaunchedEffect
-        repeat(16) {
-            withFrameNanos { }
-            if (NavigationInput.version != inputVersion) return@LaunchedEffect
-            if (target != null && memory.lastKey != target) return@LaunchedEffect
-            if (memory.restore()) return@LaunchedEffect
-            delay(50)
-        }
-        if (NavigationInput.version == inputVersion) memory.restoreOrFirst()
+        withFrameNanos { }
+        if (NavigationInput.version != inputVersion || !window.isWindowFocused) return@LaunchedEffect
+        if (target != memory.lastKey) return@LaunchedEffect
+        if (!memory.restore() && !memory.hasFocus) memory.restoreFallbackPrefix()
     }
 }
 
@@ -628,13 +624,15 @@ fun <T> rememberDebounced(value: T, ms: Long, immediate: (T) -> Boolean = { fals
 
 /** Requests focus once the target is attached; retries briefly while lazy lists lay out. */
 @Composable
-fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Boolean = false) {
+fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Boolean = false, allowed: Boolean = true) {
     val memory = LocalFocusMemory.current
-    LaunchedEffect(key) {
-        if (onlyIfNoMemory && memory.lastKey != null) return@LaunchedEffect
-        repeat(30) {
-            if (runCatching { requester.requestFocus() }.isSuccess) return@LaunchedEffect
-            delay(50)
+    val input = NavigationInput.version
+    LaunchedEffect(key, allowed) {
+        if (!allowed || onlyIfNoMemory && memory.lastKey != null) return@LaunchedEffect
+        repeat(6) {
+            withFrameNanos { }
+            if (NavigationInput.version != input) return@LaunchedEffect
+            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
     }
 }

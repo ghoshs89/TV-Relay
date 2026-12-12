@@ -1,5 +1,7 @@
 package dev.relay.tv.ui
 
+import kotlinx.coroutines.flow.first
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -758,47 +760,33 @@ private fun <T> Browser(
         else {
             val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
             val target = first?.let { cardRequesters[it] }
-            target != null && runCatching { target.requestFocus() }.isSuccess
+            target != null && runCatching { target.requestFocus() }.getOrDefault(false)
         }
     }
     val upToChips: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionUp) false
         else {
             val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedCard[0] }
-            info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.isSuccess
+            info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.getOrDefault(false)
         }
     }
     val memory = LocalFocusMemory.current
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
     // not in the sidebar, where it would fall when the rows went away. Defer to FocusRestorer when returning.
     if (header != null && rememberIsTv() && LocalFocusEnabled.current) {
-        // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one, and
-        // asks again until a poster really has focus: when the rows go away Android may hand focus to the
-        // sidebar a moment later.
-        LaunchedEffect(header, gridState, items != null, stale) {
-            val saved = memory.lastKey
-            if (saved != null && !saved.startsWith("sp:")) return@LaunchedEffect
-            kotlinx.coroutines.delay(150)
-            repeat(80) {
-                if (focusedCard[0] >= 0) return@LaunchedEffect
-                val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
-                val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
-                if (card != null && !stale) {
-                    runCatching { card.requestFocus() }
-                    if (focusedCard[0] >= 0 || memory.focusFirstMatching { !it.startsWith("sp:") }) {
-                        dev.relay.tv.data.AppLog.d("Focus", "See all focused card $first (${FocusProbe.lastKey})")
-                        return@LaunchedEffect
-                    }
-                } else if (items != null && items.isEmpty()) {
-                    runCatching { chipsEntry.requestFocus() }
-                    return@LaunchedEffect
-                }
-                kotlinx.coroutines.delay(100)
+        val inputAtEntry = remember(header, gridState) { NavigationInput.version }
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        LaunchedEffect(header, gridState, items, stale) {
+            if (stale || items == null || memory.lastKey?.let { !it.startsWith("sp:") } == true) return@LaunchedEffect
+            if (items.isNotEmpty()) kotlinx.coroutines.withTimeoutOrNull(600) {
+                androidx.compose.runtime.snapshotFlow { gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index }
+                    .first { it != null }
             }
-            dev.relay.tv.data.AppLog.w(
-                "Focus",
-                "See all could not focus grid (items=${items?.size}, stale=$stale, requesters=${cardRequesters.size}, lastKey=${memory.lastKey}, probe=${FocusProbe.lastKey})",
-            )
+            androidx.compose.runtime.withFrameNanos { }
+            if (NavigationInput.version != inputAtEntry || !window.isWindowFocused || focusedCard[0] >= 0) return@LaunchedEffect
+            val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+            val target = if (items.isEmpty()) chipsEntry else first?.let(cardRequesters::get)
+            if (target != null) runCatching { target.requestFocus() }
         }
     }
     val activeFilterCount = (if (activeLang != null) 1 else 0) +
