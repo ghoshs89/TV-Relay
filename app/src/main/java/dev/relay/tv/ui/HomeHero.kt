@@ -132,8 +132,8 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
                 .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 12.dp, bottom = if (portrait) 10.dp else 0.dp)
                 .widthIn(max = if (compact) 420.dp else 520.dp),
         ) {
-            when (val f = settled) {
-                is HeroFocus.Title -> TitleText(f, info, compact)
+            when (val f = focus) {
+                is HeroFocus.Title -> TitleText(f, info.takeIf { focus == settled }, compact)
                 is HeroFocus.Live -> LiveText(f.channel)
                 null -> Text("Relay", color = Palette.accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
             }

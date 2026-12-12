@@ -1,5 +1,10 @@
 # Relay: what the plans did, and what they found out
 
+## UI prerelease
+
+Phone navigation has five persistent destinations with secondary screens under Profile. Live TV adds a portrait schedule and retains the guide when switching tabs. Browsing retains independent collection positions, and TV focus checks use actual focus events. Back exits unobstructed playback in one press. Series downloads use clearer episode and season actions, and bulk watched changes require confirmation.
+
+
 Plans 1 to 4 are finished and their full text is in the repository's history (`git log -- docs/PLAN.md docs/PLAN-2.md docs/PLAN-3.md docs/PLAN-4.md`). This file keeps the parts that still matter: the measurements, the benchmark results, the rules that came out of the work, and where each plan differed from what it set out to do. Later plans (5 to 7 and the work after them) are likewise only in the repository's history, and are summed up in the table below; what is open is in [TODO.md](TODO.md).
 
 ## Pre-stable stabilization and promotion to stable (`v1.0.242` → `main`)

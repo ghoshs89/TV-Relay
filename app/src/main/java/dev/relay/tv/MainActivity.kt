@@ -51,13 +51,40 @@ import dev.relay.tv.ui.SplashScreen
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.launch
 
+class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandle) : androidx.lifecycle.ViewModel() {
+    private val app = RelayApp.instance
+    val nav = Nav(if (app.store.account == null) Route.Login else Route.Profiles)
+    private var pending = saved.get<Bundle>("browse")
+
+    init {
+        saved.setSavedStateProvider("browse") {
+            val profile = app.session.profile
+            val accountId = app.store.downloadAccountId()
+            if (profile == null || accountId == null) Bundle() else app.ui.saveBrowseState().apply {
+                putString("account", accountId)
+                putString("profile", profile.id)
+            }
+        }
+    }
+
+    fun restoreBrowseState(profileId: String) {
+        val state = pending ?: return
+        pending = null
+        val accountId = app.store.downloadAccountId() ?: return
+        if (state.getString("account") == accountId && state.getString("profile") == profileId) {
+            app.ui.restoreBrowseState(state)
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) takeResumeLink(intent)
         dev.relay.tv.data.FrameWatch.attach(window)
+        val navigation = androidx.lifecycle.ViewModelProvider(this)[RelayNavigationModel::class.java]
         setContent {
-            RelayTheme { AppRoot() }
+            RelayTheme { AppRoot(navigation) }
         }
     }
 
@@ -92,6 +119,7 @@ class MainActivity : ComponentActivity() {
     /** Drops what is left of a long press that already acted (see [LongPressGuard]). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount)) return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) dev.relay.tv.ui.NavigationInput.onKeyDown()
         return super.dispatchKeyEvent(event)
     }
 
@@ -107,9 +135,9 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppRoot() {
+fun AppRoot(navigation: RelayNavigationModel) {
+    val nav = navigation.nav
     val app = RelayApp.instance
-    val nav = remember { Nav(if (app.store.account == null) Route.Login else Route.Profiles) }
     val ui = app.ui
     var splash by rememberSaveable { mutableStateOf(true) }
 
@@ -151,7 +179,7 @@ fun AppRoot() {
     // Nothing underneath (Home, the profile picker, sign-in): Back would close the app, so ask first.
     // Back or a tap outside the question means stay; closing takes a deliberate choice.
     var confirmExit by remember { mutableStateOf(false) }
-    BackHandler(enabled = nav.stack.size == 1) { confirmExit = true }
+    BackHandler(enabled = nav.stack.size == 1 && (isTv || nav.stack.last() != Route.Home)) { confirmExit = true }
 
     CompositionLocalProvider(LocalNav provides nav) {
         // Phones draw edge to edge on Android 15: keep content clear of the status and gesture bars.
@@ -182,6 +210,7 @@ fun AppRoot() {
                                             app.session.profile = p
                                             app.store.lastProfileId = p.id
                                             app.ui = UiState()
+                                            navigation.restoreBrowseState(p.id)
                                             nav.reset(Route.Home)
                                         },
                                     )

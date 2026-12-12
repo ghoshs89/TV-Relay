@@ -42,12 +42,13 @@ import dev.relay.tv.ui.Focusable
 import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.LogoImage
 import dev.relay.tv.ui.Palette
+import dev.relay.tv.ui.PillButton
 import dev.relay.tv.ui.initials
 import dev.relay.tv.ui.Type
 
 /** Channel list drawn over live video. OK picks a channel; Right reaches its ☆ (favourite); Back closes it. */
 @Composable
-fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPick: (Int) -> Unit) {
+fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPrevious: (() -> Unit)? = null, onPick: (Int) -> Unit) {
     val app = RelayApp.instance
     val ctx = androidx.compose.ui.platform.LocalContext.current
     app.store.version.intValue // favourites redraw when one is added or removed
@@ -84,6 +85,10 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPic
         Column(Modifier.width(440.dp).fillMaxHeight().padding(start = 32.dp, top = 28.dp, bottom = 20.dp)) {
             Text("Channels", color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold)
             Text("OK to watch  ·  Right then OK: favourite  ·  Back to close", color = Palette.dim, fontSize = Type.label)
+            if (onPrevious != null) {
+                Spacer(Modifier.height(8.dp))
+                PillButton("Previous channel", onPrevious, compact = true)
+            }
             Spacer(Modifier.height(10.dp))
             LazyColumn(
                 state = state,

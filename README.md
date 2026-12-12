@@ -135,6 +135,13 @@ If your provider gives separate addresses for use with and without a VPN, enter 
 
 **On a TV**, a sidebar on the left holds Search, Home, Live TV, Movies, Series, My list, Downloads, and Settings (the programme guide is **Guide** inside Live TV), with your profile at the top (choose it to switch profile). It shows icons only until you move into it, then widens to show the names. Press **Left** from the left edge of any screen to reach it and **Right** to go back to where you were. Choosing an item opens it; focus stays in the sidebar until you press Right. When an update is ready, **Update** appears at the bottom.
 
+### UI prerelease navigation
+
+The UI prerelease keeps the guide, search and browse collections in place when you switch tabs. On phones, the **Profile** menu contains My list, Downloads, Settings and profile switching. The Live TV guide shows a channel schedule in portrait, with the timeline on TV and in wider windows.
+
+During playback, **Back** dismisses an open overlay first. With overlays closed, one press returns to where playback started. Open **Channels** in the live player to use **Previous channel** when available. To save a series offline, open **Download…**, then choose **One episode** or **Whole season**.
+
+
 **On a phone**, you can browse in portrait or landscape (**PlayerActivity** switches to landscape during playback). A bar at the bottom holds Home, Live TV, Movies, Series and Search; **More** opens My list, Downloads, Settings and Switch profile.
 
 **Back** closes an open panel or window first. Then, on a TV, it moves to the sidebar; from the sidebar (or on a phone) it goes to Home, and from Home it asks **Close Relay?**.

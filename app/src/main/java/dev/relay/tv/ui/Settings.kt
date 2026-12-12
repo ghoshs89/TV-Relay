@@ -238,8 +238,8 @@ fun SettingsTab() {
         LaunchedEffect(restore) {
             val target = if (page == null) restore?.let { TOP_SETTINGS_PAGES.indexOf(it).takeIf { i -> i >= 0 }?.plus(1) } else if (restore == null) 0 else 1
             if (target == null) return@LaunchedEffect
-            if (isTv || restore != null) inputMode.requestInputMode(InputMode.Keyboard)
             if (list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
+            if (!isTv && inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
             repeat(30) {
                 runCatching { focus.requestFocus() }
                 if (targetFocused) return@LaunchedEffect

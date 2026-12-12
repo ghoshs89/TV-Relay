@@ -104,7 +104,6 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var infoView: TextView
 
     /** Centred prompt shown after the first Back: says what a second one will do. */
-    private lateinit var leaveHint: TextView
     private lateinit var channelsView: ComposeView
     private lateinit var channelsButton: TextView
     /** Live: adds the playing channel to, or takes it off, the profile's favourites. */
@@ -131,7 +130,6 @@ class PlayerActivity : ComponentActivity() {
     private var lastDuration = 0L
 
     // Back: second press within this window exits.
-    private var lastBackAt = 0L
 
     // Number keys typed on the remote, applied after a short pause.
     private val digits = ChannelDigits()
@@ -308,7 +306,6 @@ class PlayerActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val hideOverlay = Runnable { overlay.visibility = View.GONE }
     private val hideInfo = Runnable { infoView.visibility = View.GONE }
-    private val hideLeaveHint = Runnable { if (::leaveHint.isInitialized) leaveHint.visibility = View.GONE }
     private val applyDigits = Runnable { jumpToNumber() }
 
     private val isTv: Boolean by lazy {
@@ -587,20 +584,6 @@ class PlayerActivity : ComponentActivity() {
             setBackgroundColor(0xC0000000.toInt())
             visibility = View.GONE
         }
-        leaveHint = TextView(this).apply {
-            text = "Press Back again to leave the player"
-            setTextColor(Color.WHITE)
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(tvPx(44), tvPx(26), tvPx(44), tvPx(26))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF00B1220.toInt())
-                setStroke(tvPx(3), 0xFF3DDC97.toInt())
-                cornerRadius = tvPx(16).toFloat()
-            }
-            visibility = View.GONE
-        }
         channelsView = ComposeView(this).apply {
             visibility = View.GONE
             setContent {
@@ -610,6 +593,14 @@ class PlayerActivity : ComponentActivity() {
                             items = req.items,
                             current = liveIndex,
                             profileId = req.profileId,
+                            onPrevious = if (previousAllowedChannel() != null) {
+                                {
+                                    previousAllowedChannel()?.let { previous ->
+                                        closeChannelOverlay()
+                                        switchLive(previous)
+                                    }
+                                }
+                            } else null,
                             onPick = { i ->
                                 closeChannelOverlay()
                                 switchLive(i)
@@ -774,10 +765,6 @@ class PlayerActivity : ComponentActivity() {
             ).apply { setMargins(tvPx(48), tvPx(40), tvPx(48), 0) },
         )
         root.addView(playOnTvView, FrameLayout.LayoutParams(0, 0))
-        root.addView(
-            leaveHint,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
-        )
         tsBar = TimeshiftBar(this, touchControls = !isTv, onSeek = ::tsSeek, onLive = ::tsGoLive)
         tsBar.addTo(root)
         reminder = ReminderBanner(this, isTv, handler) { r ->
@@ -1032,7 +1019,15 @@ class PlayerActivity : ComponentActivity() {
         showOverlay(label(req.items[start]))
     }
 
-    /** Changes channel and remembers where we came from, for the Back flip. */
+    private fun previousAllowedChannel(): Int? {
+        if (app.session.profileId != req.profileId) return null
+        val index = previousLiveIndex ?: return null
+        val id = req.items.getOrNull(index)?.streamId?.toIntOrNull() ?: return null
+        val access = app.catalog.restrictions(app.session.restrict(app.store.settings))
+        return index.takeIf { it != liveIndex && access.allowsChannel(id) }
+    }
+
+    /** Changes channel and remembers the previous selection for the channel overlay. */
     private fun switchLive(index: Int) {
         val n = req.items.size
         val target = ((index % n) + n) % n
@@ -1634,27 +1629,8 @@ class PlayerActivity : ComponentActivity() {
             upNext.hide()
             return
         }
-        val now = SystemClock.uptimeMillis()
-        if (now - lastBackAt < BACK_WINDOW_MS) {
-            saveProgress(finished = false)
-            finish()
-            return
-        }
-        lastBackAt = now
-        val prev = previousLiveIndex
-        if (req.live && prev != null) {
-            // Live: Back flips to the previous channel; a quick second Back exits.
-            switchLive(prev)
-            showOverlay(label(req.items[liveIndex]), BACK_WINDOW_MS)
-        }
-        showLeaveHint()
-    }
-
-    /** Says, big and in the middle, what the next Back will do, for as long as the second press counts. */
-    private fun showLeaveHint() {
-        leaveHint.visibility = View.VISIBLE
-        handler.removeCallbacks(hideLeaveHint)
-        handler.postDelayed(hideLeaveHint, BACK_WINDOW_MS)
+        saveProgress(finished = false)
+        finish()
     }
 
     // ---------- Buttons above the controls (Play on TV, Favourite, Channels) ----------
@@ -1996,7 +1972,6 @@ class PlayerActivity : ComponentActivity() {
         if (isInPictureInPictureMode) {
             overlay.visibility = View.GONE
             infoView.visibility = View.GONE
-            leaveHint.visibility = View.GONE
             if (channelOverlayOpen) closeChannelOverlay()
         }
         updatePauseTitle()
@@ -2156,7 +2131,6 @@ class PlayerActivity : ComponentActivity() {
         var current: java.lang.ref.WeakReference<PlayerActivity>? = null
             private set
 
-        private const val BACK_WINDOW_MS = 2_500L
 
         /** A live channel counts as watched after this long. */
         private const val LIVE_WATCH_AFTER_MS = 5_000L

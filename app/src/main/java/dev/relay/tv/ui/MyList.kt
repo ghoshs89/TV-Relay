@@ -113,8 +113,8 @@ fun MyListTab() {
             Text("Remove from My list", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(f.name, fontSize = Type.bodyLarge, color = Palette.dim)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Remove", { store.toggleFav(pid, f); removing = null }, focusRequester = first, primary = true, key = "my:rm")
-                PillButton("Cancel", { removing = null }, key = "my:cancel")
+                PillButton("Remove", { store.toggleFav(pid, f); removing = null }, danger = true, key = "my:rm")
+                PillButton("Cancel", { removing = null }, focusRequester = first, key = "my:cancel")
             }
         }
     }

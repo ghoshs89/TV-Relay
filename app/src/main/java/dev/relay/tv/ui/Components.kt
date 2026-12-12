@@ -110,6 +110,7 @@ import dev.relay.tv.data.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 object Palette {
@@ -319,6 +320,8 @@ internal fun decideRowNavStep(
 
 private class JobRef {
     var job: Job? = null
+    var direction: FocusDirection? = null
+    val presses = ArrayDeque<FocusDirection>()
 }
 
 /**
@@ -336,6 +339,7 @@ internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState
     val navJob = remember { JobRef() }
 
     fun revealAndMove(dir: FocusDirection, deltaPx: Float) {
+        navJob.direction = dir
         navJob.job = scope.launch {
             var consumed = 0f
             try {
@@ -346,8 +350,16 @@ internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState
                     withFrameNanos { }
                     moved = focusManager.moveFocus(dir)
                 }
-                if (!moved && consumed != 0f) {
-                    listState.scrollBy(-consumed)
+                if (!moved && consumed != 0f) listState.scrollBy(-consumed)
+                while (navJob.presses.isNotEmpty()) {
+                    val next = navJob.presses.removeFirst()
+                    if (!focusManager.moveFocus(next)) {
+                        val amount = (listState.layoutInfo.viewportSize.height * 0.3f)
+                        listState.scrollBy(if (next == FocusDirection.Down) amount else -amount)
+                        withFrameNanos { }
+                        focusManager.moveFocus(next)
+                    }
+                    withFrameNanos { }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -359,9 +371,17 @@ internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState
         if (e.type != KeyEventType.KeyDown || (e.key != Key.DirectionDown && e.key != Key.DirectionUp)) {
             return@onKeyEvent false
         }
-        if (navJob.job?.isActive == true) return@onKeyEvent true
         val down = e.key == Key.DirectionDown
         val dir = if (down) FocusDirection.Down else FocusDirection.Up
+        if (navJob.job?.isActive == true) {
+            if (navJob.direction != dir) {
+                navJob.presses.clear()
+                navJob.job?.cancel()
+            } else {
+                if (e.nativeKeyEvent.repeatCount == 0 && navJob.presses.size < 16) navJob.presses.addLast(dir)
+                return@onKeyEvent true
+            }
+        }
         val info = listState.layoutInfo
         val snapshots = info.visibleItemsInfo.map { RowNavSnapshot(it.index, it.key, it.offset, it.size) }
         val decision = decideRowNavStep(
@@ -444,8 +464,6 @@ fun Focusable(
     LaunchedEffect(focused) {
         if (focused) {
             hadFocus = true
-            FocusProbe.lastKey = key ?: FocusProbe.NO_KEY
-            if (key != null) memory.lastKey = key
             latestOnFocused()
         }
         if (focused || hadFocus) scale.animateTo(if (focused) scaleOnFocus else 1f)
@@ -463,6 +481,12 @@ fun Focusable(
     Box(
         modifier
             .focusRequester(requester)
+            .onFocusChanged {
+                if (enabled) {
+                    if (key != null) memory.onFocusChanged(key, it.isFocused)
+                    else if (it.isFocused) FocusProbe.lastKey = FocusProbe.NO_KEY
+                }
+            }
             .then(
                 if (rowAnchor == null) Modifier
                 else Modifier
@@ -528,35 +552,31 @@ fun Focusable(
     }
 }
 
-/**
- * One per screen. When focus should return to where it was (back from the player or a detail page,
- * or a dialog closing) it asks the remembered item to take focus, trying for a few seconds in case
- * the list is still laying out.
- */
+/** Restores an active screen once its previously focused control is registered. */
 @Composable
 fun FocusRestorer() {
     val enabled = LocalFocusEnabled.current
+    val input = androidx.compose.ui.platform.LocalInputModeManager.current
+    val remote = rememberIsTv() || input.inputMode == androidx.compose.ui.input.InputMode.Keyboard
     val memory = LocalFocusMemory.current
     val tick = memory.restoreTick
-    LaunchedEffect(memory, tick, enabled) {
-        if (!enabled || !memory.consumeRestore()) return@LaunchedEffect
-        if (memory.lastKey == null && memory.fallbackPrefix == null) return@LaunchedEffect
-        delay(80)
-        repeat(15) {
-            if (memory.restore() || (memory.lastKey == null && memory.restoreFallbackPrefix())) {
-                AppLog.d("Focus", "Focus returned to ${memory.lastKey}")
-                return@LaunchedEffect
+    val inputVersion = NavigationInput.version
+    LaunchedEffect(memory, tick, enabled, remote, inputVersion) {
+        if (!enabled || !memory.consumeRestore() || !remote) return@LaunchedEffect
+        val target = memory.lastKey
+        if (target == null && memory.fallbackPrefix == null) return@LaunchedEffect
+        if (target != null && !memory.hasTarget(target)) {
+            kotlinx.coroutines.withTimeoutOrNull(1250) {
+                androidx.compose.runtime.snapshotFlow {
+                    memory.registrationVersion
+                    memory.hasTarget(target)
+                }.first { it }
             }
-            delay(80)
         }
-        repeat(15) {
-            if (memory.restoreOrFirst()) {
-                AppLog.d("Focus", "Focus fell back to ${memory.lastKey}")
-                return@LaunchedEffect
-            }
-            delay(80)
-        }
-        AppLog.d("Focus", "Focus could not return to ${memory.lastKey ?: memory.fallbackPrefix}")
+        withFrameNanos { }
+        if (NavigationInput.version != inputVersion) return@LaunchedEffect
+        if (target != null && memory.lastKey != target) return@LaunchedEffect
+        memory.restoreOrFirst()
     }
 }
 
@@ -790,6 +810,8 @@ fun <T> Rail(
     sidePadding: Dp? = null,
     /** Shown after the last item (a "Clear all" button, say). */
     footer: (@Composable () -> Unit)? = null,
+    state: LazyListState? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -810,13 +832,18 @@ fun <T> Rail(
                 .then(if (anchor == null) Modifier else Modifier.onSizeChanged { host.fallbackTopPx = it.height.toFloat() + rowTopPadPx }),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            Text(title, Modifier.weight(1f, fill = false), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            if (headerAction != null) {
+                Spacer(Modifier.width(12.dp))
+                headerAction()
+            }
             if (hint != null) {
                 Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
             }
         }
         val rowContent: @Composable () -> Unit = {
             LazyRow(
+                state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
                 contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {

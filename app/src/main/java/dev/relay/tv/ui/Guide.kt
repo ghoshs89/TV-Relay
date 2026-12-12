@@ -29,7 +29,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,10 +90,16 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
     val windowStart = window.start
     val windowEnd = window.end
     val totalMin = ((windowEnd - windowStart) / 60).toFloat()
-    val initialStart = remember { windowStart }
-    val shiftMin = ((windowStart - initialStart) / 60).toFloat()
-    // Keep the scroll anchor in the same time coordinates when the window advances.
-    var anchorMin by remember { mutableFloatStateOf((now - initialStart) / 60f - 30) }
+    val ui = RelayApp.instance.ui
+    val initialStart = ui.guideTimeOrigin ?: windowStart
+    val shiftMin = (windowStart - initialStart) / 60f
+    var anchorMin by ui.guideAnchorMinutes
+    androidx.compose.runtime.LaunchedEffect(ui) {
+        if (ui.guideTimeOrigin == null) {
+            ui.guideTimeOrigin = windowStart
+            anchorMin = (now - initialStart) / 60f - 30
+        }
+    }
     val animatedAnchor = animateFloatAsState(anchorMin, label = "guideScroll")
     val store = RelayApp.instance.store
     // Programmes with a reminder, as (channel, start). Equal sets keep the same instance, so rows aren't redrawn needlessly.
@@ -108,7 +113,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
     }
 
     BoxWithConstraints(modifier) {
-        val viewportMin = ((maxWidth - CHANNEL_COL).value / DP_PER_MIN).coerceAtLeast(60f)
+        val viewportMin = ((maxWidth - CHANNEL_COL).value / DP_PER_MIN).coerceAtLeast(1f)
         val maxOffset = (totalMin - viewportMin).coerceAtLeast(0f)
         val pxPerMin = with(density) { DP_PER_MIN.dp.toPx() }
         val shown = remember(animatedAnchor, shiftMin, maxOffset) {
@@ -132,6 +137,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                 }
             },
         ) {
+            PillButton("Jump to now", { anchorMin = (now - initialStart) / 60f - viewportMin / 4 }, compact = true)
             // Time ruler
             Row(Modifier.fillMaxWidth().height(30.dp)) {
                 Box(Modifier.width(CHANNEL_COL).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
@@ -161,6 +167,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().fadeEdges(top = 8.dp),
+                state = ui.guideList,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
@@ -193,6 +200,62 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 color = Palette.text, fontSize = Type.small,
             )
+        }
+    }
+}
+
+@Composable
+internal fun GuideAgenda(channels: List<Channel>, modifier: Modifier = Modifier) {
+    val app = RelayApp.instance
+    val ui = app.ui
+    val context = LocalContext.current
+    var chooseChannel by remember { mutableStateOf(false) }
+    val index = channels.indexOfFirst { it.id == ui.guideChannelId }.coerceAtLeast(0)
+    val channel = channels.getOrNull(index) ?: return
+    val now = System.currentTimeMillis() / 1000
+    val window = GuideWindow.at(now)
+    var programmes by remember(channel.id) { mutableStateOf<List<EpgEntry>?>(null) }
+    var failed by remember(channel.id) { mutableStateOf(false) }
+    var retry by remember(channel.id) { mutableIntStateOf(0) }
+    LaunchedEffect(channel.id, app.catalog.epgVersion, retry) {
+        val result = app.catalog.gridEpgOrNull(channel, window.start, window.end, fresh = retry > 0)
+        failed = result == null
+        programmes = result?.filter { it.end > now }?.sortedBy { it.start }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PillButton(splitChannelName(channel.name).second, { chooseChannel = true }, fill = true)
+        PillButton("Watch live", { Playback.live(context, channels, index) }, primary = true)
+        when {
+            failed -> PillButton("Retry guide", { retry++ })
+            programmes == null -> Text("Loading schedule…", color = Palette.dim)
+            programmes.orEmpty().isEmpty() -> Text("No upcoming programmes", color = Palette.dim)
+            else -> LazyColumn(state = ui.guideAgendaList, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(programmes.orEmpty(), key = { _, programme -> programme.start }) { _, programme ->
+                    val current = programme.start <= now && now < programme.end
+                    Column(Modifier.fillMaxWidth().background(Palette.surface).padding(12.dp)) {
+                        Text(if (current) "Now · ${hhmm(programme.start)}" else hhmm(programme.start), color = Palette.dim)
+                        Text(programme.title, color = Palette.text, fontWeight = FontWeight.SemiBold)
+                        if (!current) PillButton("Toggle reminder", {
+                            android.widget.Toast.makeText(context, ReminderCenter.toggle(channel, programme), android.widget.Toast.LENGTH_SHORT).show()
+                        }, compact = true)
+                    }
+                }
+            }
+        }
+    }
+    if (chooseChannel) {
+        TvDialog({ chooseChannel = false }, scrollContent = false) {
+            Text("Choose a channel", color = Palette.text, fontSize = Type.title)
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                itemsIndexed(channels, key = { _, entry -> entry.id }) { _, entry ->
+                    PillButton(splitChannelName(entry.name).second, {
+                        if (ui.guideChannelId != entry.id) ui.guideAgendaList = androidx.compose.foundation.lazy.LazyListState()
+                        ui.guideChannelId = entry.id
+                        chooseChannel = false
+                    }, fill = true)
+                }
+            }
+            PillButton("Cancel", { chooseChannel = false })
         }
     }
 }

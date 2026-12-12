@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +50,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,9 +96,9 @@ enum class Dest(val label: String, val icon: ImageVector) {
     fun open(ui: UiState) {
         when (this) {
             HOME -> ui.tab = Tabs.HOME
-            LIVE -> { ui.tab = Tabs.LIVE; ui.liveGrid = false }
-            MOVIES -> { if (ui.tab == Tabs.MOVIES) ui.movieSeeAll = false; ui.tab = Tabs.MOVIES }
-            SERIES -> { if (ui.tab == Tabs.SERIES) ui.seriesSeeAll = false; ui.tab = Tabs.SERIES }
+            LIVE -> ui.tab = Tabs.LIVE
+            MOVIES -> ui.tab = Tabs.MOVIES
+            SERIES -> ui.tab = Tabs.SERIES
             SEARCH -> ui.tab = Tabs.SEARCH
             SETTINGS -> ui.tab = Tabs.SETTINGS
             MY_LIST -> ui.tab = Tabs.MY_LIST
@@ -233,53 +236,61 @@ private fun SidebarItem(
     }
 }
 
-/** The phone's bottom bar: five destinations and More (Guide, My list, Settings, switch profile). */
 @Composable
-fun PhoneBar(onProfile: () -> Unit) {
+private fun PhoneProfileMenu(onProfile: () -> Unit) {
     val app = RelayApp.instance
     val ui = app.ui
-    var more by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    val pending = Updater.pending != null
     Row(
-        Modifier.fillMaxWidth().height(56.dp).background(Palette.surface).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Dest.PHONE_BAR.forEach { d -> PhoneBarItem(d.label, d.icon, d.isActive(ui)) { d.open(ui) } }
-        PhoneBarItem("More", Icons.Filled.MoreVert, Dest.PHONE_MORE.any { it.isActive(ui) }) { more = true }
-        if (app.catalog.loading) CircularProgressIndicator(Modifier.size(16.dp), color = Palette.accent, strokeWidth = 2.dp)
-        if (Updater.pending != null) PillButton("Update", { Updater.dialogOpen = true }, key = "bar:update", primary = true, compact = true)
+        Text("Relay", color = Palette.accent, fontSize = Type.title, fontWeight = FontWeight.Bold)
+        PillButton(if (pending) "Profile · Update" else "Profile", { open = true }, compact = true)
     }
-    if (more) {
-        val first = remember { FocusRequester() }
-        InitialFocus(first)
-        TvDialog({ more = false }) {
-            Text("More", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
-            Dest.PHONE_MORE.forEachIndexed { i, d ->
-                PillButton(d.label, { d.open(ui); more = false }, icon = d.icon, key = "more:${d.name}", focusRequester = if (i == 0) first else null)
+    if (open) {
+        TvDialog({ open = false }) {
+            Text(app.session.profile?.name ?: "Profile", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
+            Dest.PHONE_MORE.forEach { d ->
+                PillButton(d.label, { open = false; d.open(ui) }, icon = d.icon, key = "profile:${d.name}")
             }
-            app.session.profile?.let { p ->
-                PillButton("Switch profile (${p.name})", { more = false; onProfile() }, key = "more:profile")
-            }
+            PillButton("Switch profile", { open = false; onProfile() }, key = "profile:switch")
+            if (pending) PillButton("Update available", { open = false; Updater.dialogOpen = true })
         }
     }
 }
 
 @Composable
-private fun PhoneBarItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.semantics { contentDescription = label }, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f) { f ->
+fun PhoneBar() {
+    val ui = RelayApp.instance.ui
+    Row(Modifier.fillMaxWidth().background(Palette.surface)) {
+        Dest.PHONE_BAR.forEach { d ->
+            val label = if (d == Dest.LIVE) "Live" else d.label
+            PhoneBarItem(label, d.label, d.icon, d.isActive(ui), Modifier.weight(1f)) { d.open(ui) }
+        }
+    }
+}
+
+@Composable
+private fun PhoneBarItem(label: String, accessibleLabel: String, icon: ImageVector, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Focusable(
+        onClick,
+        modifier.semantics { contentDescription = accessibleLabel; selected = active },
+        shape = RoundedCornerShape(10.dp),
+        scaleOnFocus = 1f,
+    ) { focused ->
         Column(
-            Modifier
-                .background(if (f) Palette.accent else Color.Transparent)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .background(if (focused) Palette.accent else if (active) Palette.surface2 else Color.Transparent)
+                .padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            val tint = if (f) Color.Black else if (active) Palette.accent else Palette.dim
+            val tint = if (focused) Color.Black else if (active) Palette.accent else Palette.dim
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Text(
-                label,
-                color = if (f) Color.Black else if (active) Palette.text else Palette.dim,
-                fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Text(label, color = if (focused) Color.Black else if (active) Palette.text else Palette.dim, fontSize = Type.label)
         }
     }
 }
@@ -289,16 +300,32 @@ fun Modifier.besideSidebar(tv: Boolean): Modifier = if (tv) this.padding(start =
 
 /** Fills the screen with [content] under the TV sidebar or above the phone bar. */
 @Composable
-fun NavFrame(tv: Boolean, sidebar: @Composable () -> Unit, bar: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun NavFrame(tv: Boolean, sidebar: @Composable () -> Unit, onProfile: () -> Unit, content: @Composable () -> Unit) {
     if (tv) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().besideSidebar(true)) { content() }
             sidebar()
         }
     } else {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-            bar()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 840.dp
+            Column(Modifier.fillMaxSize()) {
+                PhoneProfileMenu(onProfile)
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (wide) {
+                        val ui = RelayApp.instance.ui
+                        Column(Modifier.width(104.dp).fillMaxHeight().background(Palette.surface)) {
+                            Dest.PHONE_BAR.forEach { d ->
+                                PhoneBarItem(d.label, d.label, d.icon, d.isActive(ui), Modifier.fillMaxWidth()) {
+                                    d.open(ui)
+                                }
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                }
+                if (!wide) PhoneBar()
+            }
         }
     }
 }

@@ -283,7 +283,7 @@ fun MovieDetailScreen(m: Movie) {
                             if (playOnTv) {
                                 add(CompactAction("On TV", RelayIcons.Tv, key = "md:tv") { playOnTvOpen = true })
                             }
-                            add(CompactAction(if (mWatched) "Watched" else "Watch", Icons.Filled.Check, active = mWatched, key = "md:watched") {
+                            add(CompactAction(if (mWatched) "Mark unwatched" else "Mark watched", Icons.Filled.Check, active = mWatched, key = "md:watched") {
                                 dev.relay.tv.data.MarkActions.setWatched(pid, mKey, !mWatched, false, mTmdb, entry = dev.relay.tv.data.MarkActions.movieEntry(m, ext))
                             })
                             add(CompactAction(if (mThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(mThumb), RelayIcons.ThumbUp, active = mThumb != 0, key = "md:thumb") {
@@ -402,7 +402,7 @@ fun SeriesDetailScreen(s: Series) {
     var attempt by remember { mutableIntStateOf(0) }
     var tmdb by remember { mutableStateOf<Tmdb.Info?>(null) }
     var score by remember { mutableStateOf(app.ratings.saved("s:${s.id}")) }
-    var season by remember { mutableStateOf<Int?>(null) }
+    var season by androidx.compose.runtime.saveable.rememberSaveable(s.id, pid) { mutableStateOf<Int?>(null) }
     var detailsDone by remember { mutableStateOf(false) }
     var thumbFor by remember { mutableStateOf<Pair<String, String>?>(null) } // item key to the title shown in the dialog
     var episodeMenu by remember { mutableStateOf<Episode?>(null) }
@@ -494,6 +494,25 @@ fun SeriesDetailScreen(s: Series) {
     val canDownload = app.session.profile?.kids == false
     val startDownload = rememberDownloadStarter(retryExisting = false)
     var choosing by remember(s.id, pid) { mutableStateOf(false) }
+    var bulkMark by remember(s.id, pid) { mutableStateOf<Pair<Int?, Boolean>?>(null) }
+    bulkMark?.let { (markSeason, watched) ->
+        val cancelFocus = remember { FocusRequester() }
+        val scopeLabel = markSeason?.let { "season $it" } ?: "the entire series"
+        val status = if (watched) "watched" else "unwatched"
+        TvDialog({ bulkMark = null }) {
+            InitialFocus(cancelFocus)
+            Text("Mark $scopeLabel as $status?", color = Palette.text, fontSize = Type.title)
+            PillButton("Cancel", { bulkMark = null }, focusRequester = cancelFocus)
+            PillButton("Mark $status", {
+                if (app.session.profileId == pid) {
+                    val episodes = if (markSeason == null) all else seasons[markSeason].orEmpty()
+                    dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, episodes, watched, sTmdb, markSeason)
+                }
+                bulkMark = null
+            })
+        }
+    }
+
     val owner = remember(s.id, pid) { DownloadCenter.accountId() }
     fun canQueue() = owner != null && owner == DownloadCenter.accountId() &&
         pid == app.session.profileId && app.session.profile?.kids == false
@@ -650,12 +669,12 @@ fun SeriesDetailScreen(s: Series) {
                             if (nextEp != null && playOnTv) {
                                 add(CompactAction("On TV", RelayIcons.Tv, key = "sd:tv") { sendEpisode = nextEp to nextResume })
                             }
-                            add(CompactAction(if (allWatched) "Watched" else "Watch", Icons.Filled.Check, active = allWatched, key = "sd:watched") {
-                                dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null)
+                            add(CompactAction(if (allWatched) "Mark series unwatched" else "Mark series watched", Icons.Filled.Check, active = allWatched, key = "sd:watched") {
+                                bulkMark = null to !allWatched
                             })
                             if (seasonKeys.size > 1 && seasonNow != null) {
-                                add(CompactAction(if (seasonWatched) "S$seasonNow ✓" else "S$seasonNow", Icons.Filled.Check, active = seasonWatched, key = "sd:watched:season") {
-                                    dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow)
+                                add(CompactAction(if (seasonWatched) "Mark season $seasonNow unwatched" else "Mark season $seasonNow watched", Icons.Filled.Check, active = seasonWatched, key = "sd:watched:season") {
+                                    bulkMark = seasonNow to !seasonWatched
                                 })
                             }
                             add(CompactAction(if (sThumb == 0) "Rate" else dev.relay.tv.data.Marks.label(sThumb), RelayIcons.ThumbUp, active = sThumb != 0, key = "sd:thumb") {
@@ -702,13 +721,13 @@ fun SeriesDetailScreen(s: Series) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton(
                                 if (allWatched) "Mark series unwatched" else "Mark series watched",
-                                { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, all, !allWatched, sTmdb, null) },
+                                { bulkMark = null to !allWatched },
                                 icon = Icons.Filled.Check, key = "sd:watched",
                             )
                             if (seasonKeys.size > 1 && seasonNow != null) {
                                 PillButton(
                                     if (seasonWatched) "Mark season $seasonNow unwatched" else "Mark season $seasonNow watched",
-                                    { dev.relay.tv.data.MarkActions.setEpisodesWatched(pid, s, seasonEps, !seasonWatched, sTmdb, seasonNow) },
+                                    { bulkMark = seasonNow to !seasonWatched },
                                     icon = Icons.Filled.Check, key = "sd:watched:season",
                                 )
                             }

@@ -239,6 +239,33 @@ class ReliabilityTest {
         }
     }
 
+    @Test @OptIn(UnstableApi::class)
+    fun oneBackExitsLivePlaybackAfterTuningAwayFromTheLaunchChannel() {
+        val first = PlayItem("live:1", "live", "Playlist channel", streamId = "1", ext = "ts")
+        val second = PlayItem("live:2", "live", "Transport stream channel", streamId = "2", ext = "ts")
+        instrumentation.runOnMainSync {
+            app.store.profiles = listOf(adult)
+            app.store.parentPin = null
+            app.session.profile = adult
+            configureProvider()
+            app.store.settings = app.store.settings.copy(timeshift = false, liveExt = "ts")
+            app.pendingPlay = PlayRequest(adult.id, listOf(first, second), 0, live = true)
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            awaitPlayer(scenario, "The launch channel should play") { it.isPlaying }
+            scenario.onActivity { findPlayerView(it.window.decorView)?.hideController() }
+            sendPlayerKey(scenario, KeyEvent.KEYCODE_DPAD_DOWN)
+            awaitPlayer(scenario, "The second channel should play") {
+                it.isPlaying && it.currentMediaItem?.mediaId == second.key
+            }
+            scenario.onActivity {
+                findPlayerView(it.window.decorView)?.hideController()
+                it.onBackPressedDispatcher.onBackPressed()
+                assertTrue("One Back should finish unobstructed playback", it.isFinishing)
+            }
+        }
+    }
+
     /** Deliver remote input to the active player, independent of the emulator's system media buttons. */
     private fun sendPlayerKey(scenario: ActivityScenario<PlayerActivity>, key: Int) {
         scenario.onActivity { activity ->

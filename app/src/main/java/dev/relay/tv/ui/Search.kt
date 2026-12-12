@@ -68,19 +68,25 @@ fun SearchTab() {
     val ctx = LocalContext.current
     val restrict = app.session.restrict(app.store.settings)
     val focusManager = LocalFocusManager.current
-    var results by remember { mutableStateOf(Results()) }
-    var searching by remember { mutableStateOf(false) }
+    val profile = app.session.profile
+    val approvals = catalog.kidsApprovals()
+    val query = ui.query
+    val searchPadding = if (rememberIsTv()) 48.dp else 16.dp
+    var results by remember(query, profile, approvals, restrict) { mutableStateOf(Results()) }
+    var searching by remember(query, profile, approvals, restrict) { mutableStateOf(query.isNotBlank()) }
+    val searchList = ui.searchList
 
     val kidsAge = catalog.kidsGate()
-    LaunchedEffect(ui.query, catalog.channels, catalog.movies, catalog.series, restrict, kidsAge) {
-        delay(dev.relay.tv.data.DeviceTier.current.searchPauseMs)
-        val match = SearchText.matcher(ui.query)
-        val ready = SearchText.matcherNormalized(ui.query)
+    LaunchedEffect(query, profile, approvals, catalog.channels, catalog.movies, catalog.series, restrict, kidsAge) {
+        val match = SearchText.matcher(query)
+        val ready = SearchText.matcherNormalized(query)
         if (match == null || ready == null) {
             results = Results()
+            searching = false
             return@LaunchedEffect
         }
         searching = true
+        delay(dev.relay.tv.data.DeviceTier.current.searchPauseMs)
         val t0 = System.currentTimeMillis()
         val rank = app.session.langRank(app.store.settings)
         results = withContext(Dispatchers.Default) {
@@ -101,7 +107,7 @@ fun SearchTab() {
             )
         }
         searching = false
-        AppLog.d("Search", "\"${ui.query}\" searched in ${System.currentTimeMillis() - t0} ms")
+        AppLog.d("Search", "\"$query\" searched in ${System.currentTimeMillis() - t0} ms")
     }
 
     val relay = useRelayKeyboard()
@@ -112,17 +118,18 @@ fun SearchTab() {
         onDispose { focusMemory.unregister("search:input", entry) }
     }
     // Opening Search goes straight to typing unless returning with saved focus.
-    InitialFocus(entry, onlyIfNoMemory = true)
+    if (rememberIsTv()) InitialFocus(entry, onlyIfNoMemory = true)
 
     val r = results
     val resultRows: LazyListScope.() -> Unit = {
+        if (searching) item { Text("Searching…", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
         if (ui.query.isNotBlank() && !searching && r.onTv.isEmpty() && r.channels.isEmpty() && r.movies.isEmpty() && r.series.isEmpty()) {
-            item { Text("No matches for \"${ui.query}\"", Modifier.padding(horizontal = 48.dp), color = Palette.dim) }
+            item { Text("No matches for \"${ui.query}\"", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
         }
         if (ui.query.isBlank()) {
             item {
                 Text(
-                    "Start typing: results appear as you go.", Modifier.padding(horizontal = 48.dp, vertical = 8.dp),
+                    "Start typing: results appear as you go.", Modifier.padding(horizontal = searchPadding, vertical = 8.dp),
                     color = Palette.dim,
                 )
             }
@@ -194,17 +201,18 @@ fun SearchTab() {
             LazyColumn(
                 Modifier.weight(1f).fillMaxHeight().fadeEdges(),
                 contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+                state = searchList,
                 content = resultRows,
             )
         }
     } else {
-        LazyColumn(Modifier.fillMaxSize().fadeEdges(), contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp)) {
+        LazyColumn(Modifier.fillMaxSize().fadeEdges(), state = searchList, contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp)) {
             item {
-                Row(Modifier.padding(horizontal = 48.dp, vertical = 12.dp)) {
+                Row(Modifier.padding(horizontal = searchPadding, vertical = 12.dp)) {
                     TvTextField(
                         ui.query, { ui.query = it }, "Search channels, movies and series",
                         Modifier.width(680.dp), imeAction = ImeAction.Search,
-                        focusRequester = entry, autoOpen = true,
+                        focusRequester = entry, autoOpen = false,
                         // Keyboard closes on the search key; focus jumps to the first result.
                         onDone = { focusManager.moveFocus(FocusDirection.Down) },
                     )

@@ -255,7 +255,7 @@ fun HomeScreen() {
     NavFrame(
         tv = tv,
         sidebar = { TvSidebar(requesters, profileRequester, { sidebarFocused = it }, switchProfile) },
-        bar = { PhoneBar(switchProfile) },
+        onProfile = switchProfile,
     ) {
         Column(Modifier.fillMaxSize()) {
           Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -434,8 +434,8 @@ fun HomeTab() {
             Text(r.action, fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(r.title, fontSize = Type.bodyLarge, color = Palette.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(r.confirm, { r.run(); removal = null }, focusRequester = first, primary = true, key = "rm:ok")
-                PillButton("Cancel", { removal = null }, key = "rm:cancel")
+                PillButton(r.confirm, { r.run(); removal = null }, danger = true, key = "rm:ok")
+                PillButton("Cancel", { removal = null }, focusRequester = first, key = "rm:cancel")
             }
         }
     }
@@ -476,10 +476,10 @@ fun HomeTab() {
 
     val tv = rememberIsTv()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val heroHeight = if (tv) maxHeight * 0.40f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+    val heroHeight = if (tv) maxHeight * 0.34f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
     val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
-    HomeHero(hero ?: firstHero, heroHeight, compact = !tv)
+    if (tv) HomeHero(hero ?: firstHero, heroHeight, compact = false)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, app.ui.homeList).fadeEdges(
@@ -489,6 +489,19 @@ fun HomeTab() {
         state = app.ui.homeList,
         contentPadding = PaddingValues(top = if (tv) 6.dp else 4.dp, bottom = if (tv) 180.dp else 48.dp),
     ) {
+        if (!tv && firstHero != null) {
+            item(key = "home-featured") {
+                HomeHero(firstHero, heroHeight, compact = true)
+                if (HomeLayout.CONTINUE in rows) {
+                    continueWatching.firstOrNull()?.let { entry ->
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            PillButton("Resume", { resume(entry) }, primary = true)
+                        }
+                    }
+                }
+            }
+        }
+
         rows.forEach { row ->
             val rowType = when (row) {
                 HomeLayout.UP_NEXT, HomeLayout.CONTINUE -> "wide-rail"

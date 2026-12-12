@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,6 +156,7 @@ fun MoviesTab() {
             loading = if (catalog.loading && catalog.movies.isEmpty()) "Loading movies…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.movieRows,
+            railState = { row -> ui.railState("movie:${row.id}") },
             onBrowseAll = { openList(UiState.ALL, "All movies", null, null, false) },
             onBrowse = { browseOpen = true },
             onFilter = { filterOpen = true },
@@ -200,29 +200,15 @@ fun MoviesTab() {
             TitleFilterDialog(
                 title = "Filter movies",
                 langOptions = Langs.viewOrder(langOrder),
-                activeLang = null,
-                onLang = { lang ->
-                    filterOpen = false
-                    openList(UiState.RECENT, "Filtered movies", lang, null, false)
-                },
                 kindOptions = availableKinds,
-                activeKind = null,
-                onKind = { kind ->
+                initial = BrowseFilters(),
+                onApply = { filters ->
+                    if (filters != BrowseFilters()) {
+                        openList(UiState.RECENT, "Filtered movies", filters.language, filters.kind, filters.dubbed)
+                        ui.movieSort = filters.sort
+                    }
                     filterOpen = false
-                    openList(UiState.RECENT, ContentKinds.label(kind), null, kind, false)
                 },
-                dubbedOnly = false,
-                onDubbed = {
-                    filterOpen = false
-                    openList(UiState.RECENT, "Dubbed movies", null, null, true)
-                },
-                sort = TitleSort.DEFAULT,
-                onSort = { sort ->
-                    filterOpen = false
-                    openList(UiState.RECENT, sort.label, null, null, false)
-                    ui.movieSort = sort
-                },
-                onClear = { filterOpen = false },
                 onDismiss = { filterOpen = false },
             )
         }
@@ -230,11 +216,14 @@ fun MoviesTab() {
     }
     val rowsMemory = LocalFocusMemory.current
     val closeSeeAll: () -> Unit = {
-        val seeAllRow = rowsMemory.lastKey?.takeIf { it.startsWith("seeall:") }?.removePrefix("seeall:")
-        if (seeAllRow != null) {
-            rowsMemory.lastKey = null
-            rowsMemory.fallbackPrefix = "mv:$seeAllRow:"
+        val seeAllRow = rowsMemory.lastKey?.let { key ->
+            when {
+                key.startsWith("seeall:") -> key.removePrefix("seeall:")
+                key.startsWith("seeall-header:") -> key.removePrefix("seeall-header:")
+                else -> null
+            }
         }
+        if (seeAllRow != null) rowsMemory.fallbackPrefix = "mv:$seeAllRow:"
         ui.movieSeeAll = false
         rowsMemory.restoreTick++
     }
@@ -291,7 +280,10 @@ fun MoviesTab() {
                 openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Movies", null, null, false)
             },
             counts = { id -> lists.ids(id)?.size ?: catalog.moviesByCat[id]?.size },
-            gridState = ui.movieGrid,
+            gridState = ui.gridState(BrowseGridKey(
+                Tabs.MOVIES, ui.movieCat, activeLang, activeKind, ui.movieDubbedFilter,
+                ui.movieAgeBand, ui.movieSort,
+            )),
             items = list.items,
             itemKey = { it.id },
             stale = list.stale,
@@ -421,6 +413,7 @@ fun SeriesTab() {
             loading = if (catalog.loading && catalog.series.isEmpty()) "Loading series…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.seriesRows,
+            railState = { row -> ui.railState("series:${row.id}") },
             onBrowseAll = { openList(UiState.ALL, "All series", null, null, false) },
             onBrowse = { browseOpen = true },
             onFilter = { filterOpen = true },
@@ -464,29 +457,15 @@ fun SeriesTab() {
             TitleFilterDialog(
                 title = "Filter series",
                 langOptions = Langs.viewOrder(langOrder),
-                activeLang = null,
-                onLang = { lang ->
-                    filterOpen = false
-                    openList(UiState.RECENT, "Filtered series", lang, null, false)
-                },
                 kindOptions = availableKinds,
-                activeKind = null,
-                onKind = { kind ->
+                initial = BrowseFilters(),
+                onApply = { filters ->
+                    if (filters != BrowseFilters()) {
+                        openList(UiState.RECENT, "Filtered series", filters.language, filters.kind, filters.dubbed)
+                        ui.seriesSort = filters.sort
+                    }
                     filterOpen = false
-                    openList(UiState.RECENT, ContentKinds.label(kind), null, kind, false)
                 },
-                dubbedOnly = false,
-                onDubbed = {
-                    filterOpen = false
-                    openList(UiState.RECENT, "Dubbed series", null, null, true)
-                },
-                sort = TitleSort.DEFAULT,
-                onSort = { sort ->
-                    filterOpen = false
-                    openList(UiState.RECENT, sort.label, null, null, false)
-                    ui.seriesSort = sort
-                },
-                onClear = { filterOpen = false },
                 onDismiss = { filterOpen = false },
             )
         }
@@ -494,11 +473,14 @@ fun SeriesTab() {
     }
     val rowsMemory = LocalFocusMemory.current
     val closeSeeAll: () -> Unit = {
-        val seeAllRow = rowsMemory.lastKey?.takeIf { it.startsWith("seeall:") }?.removePrefix("seeall:")
-        if (seeAllRow != null) {
-            rowsMemory.lastKey = null
-            rowsMemory.fallbackPrefix = "sr:$seeAllRow:"
+        val seeAllRow = rowsMemory.lastKey?.let { key ->
+            when {
+                key.startsWith("seeall:") -> key.removePrefix("seeall:")
+                key.startsWith("seeall-header:") -> key.removePrefix("seeall-header:")
+                else -> null
+            }
         }
+        if (seeAllRow != null) rowsMemory.fallbackPrefix = "sr:$seeAllRow:"
         ui.seriesSeeAll = false
         rowsMemory.restoreTick++
     }
@@ -554,7 +536,10 @@ fun SeriesTab() {
                 openList(id, c?.let { if (it.id.startsWith("__")) it.name else ProviderNames.clean(it.name) } ?: "Series", null, null, false)
             },
             counts = { id -> lists.ids(id)?.size ?: catalog.seriesByCat[id]?.size },
-            gridState = ui.seriesGrid,
+            gridState = ui.gridState(BrowseGridKey(
+                Tabs.SERIES, ui.seriesCat, activeLang, activeKind, ui.seriesDubbedFilter,
+                ui.seriesAgeBand, ui.seriesSort,
+            )),
             items = list.items,
             itemKey = { it.id },
             stale = list.stale,
@@ -760,7 +745,6 @@ private fun <T> Browser(
     onBack: () -> Unit = {},
     card: @Composable (T, FocusRequester) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     // On a TV the compact hero leaves a tall gap between the chip rows and the grid, and Android's focus
@@ -787,11 +771,11 @@ private fun <T> Browser(
     val memory = LocalFocusMemory.current
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
     // not in the sidebar, where it would fall when the rows went away. Defer to FocusRestorer when returning.
-    if (header != null) {
+    if (header != null && rememberIsTv() && LocalFocusEnabled.current) {
         // Waits for the list itself (a large one can take a few seconds), not a dimmed earlier one, and
         // asks again until a poster really has focus: when the rows go away Android may hand focus to the
         // sidebar a moment later.
-        LaunchedEffect(header, items != null, stale) {
+        LaunchedEffect(header, gridState, items != null, stale) {
             val saved = memory.lastKey
             if (saved != null && !saved.startsWith("sp:")) return@LaunchedEffect
             kotlinx.coroutines.delay(150)
@@ -800,8 +784,8 @@ private fun <T> Browser(
                 val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
                 val card = cardRequesters[first] ?: cardRequesters[0] ?: cardRequesters.values.firstOrNull()
                 if (card != null && !stale) {
-                    val ok = runCatching { card.requestFocus() }.isSuccess
-                    if (ok || memory.focusFirstMatching { !it.startsWith("sp:") }) {
+                    runCatching { card.requestFocus() }
+                    if (focusedCard[0] >= 0 || memory.focusFirstMatching { !it.startsWith("sp:") }) {
                         dev.relay.tv.data.AppLog.d("Focus", "See all focused card $first (${FocusProbe.lastKey})")
                         return@LaunchedEffect
                     }
@@ -930,79 +914,65 @@ private fun <T> Browser(
         CategoryPicker(cats, selected, counts, pinnedIds, pickerTitle, onDismiss = { pickerOpen = false }) { id ->
             onSelect(id)
             pickerOpen = false
-            scope.launch { gridState.scrollToItem(0) }
         }
     }
     if (filterOpen) {
+        val initial = BrowseFilters(activeLang, activeKind, dubbedOnly, sort)
         TitleFilterDialog(
             title = "Filter & sort",
             langOptions = langChips,
-            activeLang = activeLang,
-            onLang = { lang ->
-                onLangSelect(lang)
-                scope.launch { gridState.scrollToItem(0) }
-            },
             kindOptions = kindChips,
-            activeKind = activeKind,
-            onKind = { kind ->
-                onKindSelect(kind)
-                scope.launch { gridState.scrollToItem(0) }
-            },
-            dubbedOnly = dubbedOnly,
-            onDubbed = {
-                onDubbedToggle()
-                scope.launch { gridState.scrollToItem(0) }
-            },
-            sort = sort,
-            onSort = { s ->
-                onSortSelect(s)
-                scope.launch { gridState.scrollToItem(0) }
-            },
-            onClear = {
-                onClearFilters()
-                scope.launch { gridState.scrollToItem(0) }
+            initial = initial,
+            onApply = { filters ->
+                if (filters == BrowseFilters()) {
+                    onClearFilters()
+                } else {
+                    if (activeLang != filters.language) (filters.language ?: activeLang)?.let(onLangSelect)
+                    if (activeKind != filters.kind) (filters.kind ?: activeKind)?.let(onKindSelect)
+                    if (dubbedOnly != filters.dubbed) onDubbedToggle()
+                    if (sort != filters.sort) onSortSelect(filters.sort)
+                }
+                filterOpen = false
             },
             onDismiss = { filterOpen = false },
         )
     }
 }
 
+private data class BrowseFilters(
+    val language: String? = null,
+    val kind: String? = null,
+    val dubbed: Boolean = false,
+    val sort: TitleSort = TitleSort.DEFAULT,
+)
+
 @Composable
 private fun TitleFilterDialog(
     title: String,
     langOptions: List<String>,
-    activeLang: String?,
-    onLang: (String) -> Unit,
     kindOptions: List<String>,
-    activeKind: String?,
-    onKind: (String) -> Unit,
-    dubbedOnly: Boolean,
-    onDubbed: () -> Unit,
-    sort: TitleSort,
-    onSort: (TitleSort) -> Unit,
-    onClear: () -> Unit,
+    initial: BrowseFilters,
+    onApply: (BrowseFilters) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var draft by remember(initial) { mutableStateOf(initial) }
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    val hasActive = activeLang != null || activeKind != null || dubbedOnly || sort != TitleSort.DEFAULT
+    val hasActive = draft != BrowseFilters()
     TvDialog(onDismiss, width = 560.dp, scrollContent = false) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-            PillButton("Done", onDismiss, focusRequester = first, key = "tf:done", compact = true)
-        }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(key = "tf:sort") {
-                val nextSort = TitleSort.entries[(sort.ordinal + 1) % TitleSort.entries.size]
-                ListRow("Sort", { onSort(nextSort) }, key = "tf:sort", trailing = sort.label)
+                val nextSort = TitleSort.entries[(draft.sort.ordinal + 1) % TitleSort.entries.size]
+                ListRow("Sort", { draft = draft.copy(sort = nextSort) }, key = "tf:sort", trailing = draft.sort.label)
             }
             if (langOptions.isNotEmpty()) {
                 item(key = "tf:hdr:lang") {
                     Text("Language", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                 }
                 items(langOptions, key = { "tf:lang:$it" }) { lang ->
-                    val on = activeLang == lang
-                    ListRow(Langs.label(lang), { onLang(lang) }, key = "tf:lang:$lang", selected = on, trailing = if (on) "✓" else null)
+                    val on = draft.language == lang
+                    ListRow(Langs.label(lang), { draft = draft.copy(language = lang.takeUnless { on }) }, key = "tf:lang:$lang", selected = on, trailing = if (on) "✓" else null)
                 }
             }
             if (kindOptions.isNotEmpty()) {
@@ -1010,21 +980,25 @@ private fun TitleFilterDialog(
                     Text("Genre", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                 }
                 items(kindOptions, key = { "tf:kind:$it" }) { kind ->
-                    val on = activeKind == kind
-                    ListRow(ContentKinds.label(kind), { onKind(kind) }, key = "tf:kind:$kind", selected = on, trailing = if (on) "✓" else null)
+                    val on = draft.kind == kind
+                    ListRow(ContentKinds.label(kind), { draft = draft.copy(kind = kind.takeUnless { on }) }, key = "tf:kind:$kind", selected = on, trailing = if (on) "✓" else null)
                 }
             }
             item(key = "tf:hdr:other") {
                 Text("Version", color = Palette.dim, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
             }
             item(key = "tf:dubbed") {
-                ListRow("Dubbed only", onDubbed, key = "tf:dubbed", selected = dubbedOnly, trailing = if (dubbedOnly) "✓" else null)
+                ListRow("Dubbed only", { draft = draft.copy(dubbed = !draft.dubbed) }, key = "tf:dubbed", selected = draft.dubbed, trailing = if (draft.dubbed) "✓" else null)
             }
             if (hasActive) {
                 item(key = "tf:clear") {
-                    ListRow("Clear filters", onClear, key = "tf:clear")
+                    ListRow("Clear all", { draft = BrowseFilters() }, key = "tf:clear")
                 }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Apply", { onApply(draft) }, focusRequester = first, key = "tf:apply", primary = true)
+            PillButton("Cancel", onDismiss, key = "tf:cancel")
         }
     }
 }
@@ -1179,6 +1153,7 @@ private fun <T> BrowseRowsPage(
     loading: String,
     hero: HeroFocus?,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    railState: (BrowseRow) -> androidx.compose.foundation.lazy.LazyListState,
     onBrowseAll: () -> Unit,
     onBrowse: () -> Unit,
     onFilter: () -> Unit,
@@ -1245,8 +1220,11 @@ private fun <T> BrowseRowsPage(
                             item(key = itemKey, contentType = "poster-rail") {
                                 CompositionLocalProvider(LocalRowPivotKey provides itemKey) {
                                     Rail(
-                                        row.label, items, key = { itemId(it) },
-                                        footer = { SeeAllCard(row, cardWidth) { onSeeAll(row) } },
+                                        row.label, items, key = { itemId(it) }, state = railState(row),
+                                        headerAction = {
+                                            PillButton("See all", { onSeeAll(row) }, key = "seeall-header:${row.id}", compact = true)
+                                        },
+                                        footer = if (tv) ({ SeeAllCard(row, cardWidth) { onSeeAll(row) } }) else null,
                                     ) { t -> card(t, row, cardWidth) }
                                 }
                             }

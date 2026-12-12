@@ -97,15 +97,28 @@ fun DownloadsTab() {
             EmptyState("Nothing downloaded yet. Open a film or an episode and choose Download.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                items(all, key = { it.localId }) { d ->
-                    DownloadRow(d, onClick = {
-                        if (d.done) {
-                            val h = store.entry(pid, d.key)
-                            Playback.downloaded(ctx, d, if (h?.inProgress == true) h.position else 0L)
-                        } else if (!isKids) {
-                            acting = d
+                val groups = all.groupBy { d ->
+                    if (d.kind == "episode") Pair(d.seriesId ?: d.title, d.season) else null
+                }
+                for ((group, downloads) in groups) {
+                    item(key = "downloads-section:$group") {
+                        val heading = if (group == null) "Movies" else {
+                            val title = downloads.first().title
+                            val season = group.second
+                            if (season == null) title else "$title · Season $season"
                         }
-                    }, onLong = { if (!isKids) acting = d })
+                        Text(heading, color = Palette.text, fontSize = Type.bodyLarge, fontWeight = FontWeight.Bold)
+                    }
+                    items(downloads, key = { it.localId }) { d ->
+                        DownloadRow(d, onClick = {
+                            if (d.done) {
+                                val h = store.entry(pid, d.key)
+                                Playback.downloaded(ctx, d, if (h?.inProgress == true) h.position else 0L)
+                            } else if (!isKids) {
+                                acting = d
+                            }
+                        }, onLong = { if (!isKids) acting = d })
+                    }
                 }
                 if (previous.isNotEmpty()) {
                     item { Text("Previous downloads", color = Palette.text, fontWeight = FontWeight.Bold) }
@@ -267,8 +280,8 @@ internal fun SeriesDownloadDialog(
         when (step) {
             DownloadStep.CHOOSE -> {
                 if (episodes.isNotEmpty()) {
-                    PillButton("Download an episode", { step = DownloadStep.EPISODES }, focusRequester = first, fill = true)
-                    PillButton("Download a season", { step = DownloadStep.CONFIRM }, fill = true)
+                    PillButton("One episode", { step = DownloadStep.EPISODES }, focusRequester = first, fill = true)
+                    PillButton("Whole season", { step = DownloadStep.CONFIRM }, fill = true)
                 }
                 if (seasons.size > 1) PillButton("Change season", { step = DownloadStep.SEASONS },
                     focusRequester = first.takeIf { episodes.isEmpty() }, fill = true)
@@ -282,8 +295,20 @@ internal fun SeriesDownloadDialog(
             DownloadStep.EPISODES -> LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(episodes, key = { it.id }) { e ->
                     val status = existing["ep:${e.id}"]?.let(::downloadStatus) ?: "Available to download"
-                    PillButton("E${e.number} · ${e.title} · $status", { onEpisode(e) }, fill = true,
-                        focusRequester = first.takeIf { e.id == episodes.first().id })
+                    Focusable(
+                        { onEpisode(e) },
+                        Modifier.fillMaxWidth(),
+                        focusRequester = first.takeIf { e.id == episodes.first().id },
+                    ) { focused ->
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(if (focused) Palette.accent else Palette.surface2)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text("E${e.number} · ${e.title}", color = if (focused) Color.Black else Palette.text)
+                            Text(status, color = if (focused) Color.Black else Palette.dim, fontSize = Type.small)
+                        }
+                    }
                 }
             }
             DownloadStep.CONFIRM -> {

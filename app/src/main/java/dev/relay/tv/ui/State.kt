@@ -15,6 +15,7 @@ import dev.relay.tv.data.ProfileSwitchLock
 import dev.relay.tv.data.Store
 import dev.relay.tv.data.Series
 import dev.relay.tv.data.Settings
+import dev.relay.tv.data.TitleSort
 
 class Session {
     var profile by mutableStateOf<Profile?>(null)
@@ -41,7 +42,17 @@ class Session {
     fun langRank(settings: Settings): dev.relay.tv.data.LangRank = dev.relay.tv.data.LangRank(langOrder(settings))
 }
 
-/** Browsing state that survives opening a detail page and coming back. */
+internal data class BrowseGridKey(
+    val destination: Int,
+    val category: String,
+    val language: String?,
+    val genre: String?,
+    val dubbed: Boolean,
+    val ageBand: Pair<Int, Int>?,
+    val sort: TitleSort,
+)
+
+/** Browsing state for the active profile. */
 class UiState {
     var tab by mutableIntStateOf(0)
     var liveCat by mutableStateOf(ALL)
@@ -69,6 +80,11 @@ class UiState {
 
     val liveCatList = LazyListState()
     val liveChList = LazyListState()
+    val guideList = LazyListState()
+    var guideAgendaList by mutableStateOf(LazyListState())
+    var guideChannelId by mutableStateOf<Int?>(null)
+    var guideTimeOrigin: Long? = null
+    val guideAnchorMinutes = androidx.compose.runtime.mutableFloatStateOf(0f)
 
     /** The last Live TV list that was built; shown again at once when the tab is reopened. */
     var liveResult by mutableStateOf<dev.relay.tv.data.LiveResult?>(null)
@@ -90,10 +106,18 @@ class UiState {
     val seriesRows = LazyListState()
     /** The rows last worked out for each page, with what they were worked out from. Main thread only. */
     val browseHeads = HashMap<String, Pair<Any, List<Pair<dev.relay.tv.data.BrowseRow, List<Any?>>>>>()
-    val movieGrid = LazyGridState()
     val seriesCatList = LazyListState()
-    val seriesGrid = LazyGridState()
+    private val browseGrids = androidx.collection.LruCache<BrowseGridKey, LazyGridState>(32)
+    private val browseRails = androidx.collection.LruCache<String, LazyListState>(96)
+
+    internal fun gridState(key: BrowseGridKey): LazyGridState =
+        browseGrids[key] ?: LazyGridState().also { browseGrids.put(key, it) }
+
+    fun railState(key: String): LazyListState =
+        browseRails[key] ?: LazyListState().also { browseRails.put(key, it) }
+
     val homeList = LazyListState()
+    val searchList = LazyListState()
 
     /** "New in <language>" rows on Home: what each was built from, and the row. Main thread only. */
     val homeLangRows = HashMap<String, Pair<List<Any>, List<HomeTitle>>>()
@@ -113,6 +137,28 @@ class UiState {
         else -> tabFocus(tab)
     }
 
+    internal fun saveBrowseState(): android.os.Bundle = android.os.Bundle().apply {
+        putInt("tab", tab)
+        putString("liveCategory", liveCat)
+        putBoolean("guide", liveGrid)
+        guideChannelId?.let { putInt("guideChannel", it) }
+        guideTimeOrigin?.let { putLong("guideOrigin", it) }
+        putFloat("guideOffset", guideAnchorMinutes.floatValue)
+        putString("movieCategory", movieCat)
+        putString("seriesCategory", seriesCat)
+    }
+
+    internal fun restoreBrowseState(state: android.os.Bundle) {
+        tab = state.getInt("tab").takeIf { it in Tabs.HOME..Tabs.SEARCH } ?: Tabs.HOME
+        liveCat = state.getString("liveCategory") ?: ALL
+        liveGrid = state.getBoolean("guide")
+        guideChannelId = state.getInt("guideChannel").takeIf { state.containsKey("guideChannel") }
+        guideTimeOrigin = state.getLong("guideOrigin").takeIf { state.containsKey("guideOrigin") }
+        guideAnchorMinutes.floatValue = state.getFloat("guideOffset")
+        movieCat = state.getString("movieCategory") ?: RECENT
+        seriesCat = state.getString("seriesCategory") ?: RECENT
+    }
+
     companion object {
         const val ALL = "__all"
         const val FAV = "__fav"
@@ -128,21 +174,52 @@ class UiState {
  * Where focus was on one screen. Each screen in the navigation stack has its own, so a detail
  * page's buttons can't overwrite the position Home returns to.
  */
+internal object NavigationInput {
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun onKeyDown() { version++ }
+}
+
 class FocusMemory {
     var lastKey: String? = null
     var fallbackPrefix: String? = null
     var restoreTick by mutableIntStateOf(0)
     private var handledTick = 0
+    private var focusedKey: String? = null
+
+    internal fun onFocusChanged(key: String, focused: Boolean) {
+        if (focused) {
+            focusedKey = key
+            lastKey = key
+            FocusProbe.lastKey = key
+        } else if (focusedKey == key) {
+            focusedKey = null
+        }
+    }
+
+    private fun request(key: String, requester: FocusRequester): Boolean {
+        runCatching { requester.requestFocus() }
+        return focusedKey == key
+    }
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
     private val requesters = LinkedHashMap<String, FocusRequester>()
+    internal var registrationVersion by mutableIntStateOf(0)
+        private set
+
+    internal fun hasTarget(key: String): Boolean = requesters.containsKey(key)
 
     fun register(key: String, requester: FocusRequester) {
         requesters[key] = requester
+        registrationVersion++
     }
 
     fun unregister(key: String, requester: FocusRequester) {
-        if (requesters[key] === requester) requesters.remove(key)
+        if (requesters[key] === requester) {
+            requesters.remove(key)
+            registrationVersion++
+        }
     }
 
     /** Claims a pending restore once so remounting [FocusRestorer] (e.g. on tab switch) won't re-run it. */
@@ -157,9 +234,8 @@ class FocusMemory {
     fun restore(): Boolean {
         val key = lastKey ?: return false
         val requester = requesters[key] ?: return false
-        if (runCatching { requester.requestFocus() }.isSuccess) {
+        if (request(key, requester)) {
             fallbackPrefix = null
-            FocusProbe.lastKey = key
             return true
         }
         return false
@@ -168,10 +244,8 @@ class FocusMemory {
     /** Focuses the first registered item whose key matches [predicate]. */
     fun focusFirstMatching(predicate: (String) -> Boolean): Boolean {
         for ((key, requester) in requesters) {
-            if (predicate(key) && runCatching { requester.requestFocus() }.isSuccess) {
+            if (predicate(key) && request(key, requester)) {
                 fallbackPrefix = null
-                lastKey = key
-                FocusProbe.lastKey = key
                 return true
             }
         }

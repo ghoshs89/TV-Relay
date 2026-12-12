@@ -256,7 +256,7 @@ fun LiveTab() {
         // Slow list building is what makes a TV feel frozen; log it when it happens.
         if (ms > 150) AppLog.w("Live", "Channel list for $cat took $ms ms off the screen thread (${built.baseSize} channels, ${built.channels.size} shown)")
     }
-    val shown = ui.liveResult?.takeIf { it.query.cat == cat }
+    val shown = ui.liveResult?.takeIf { it.query == query }
     val channels: List<Channel> = shown?.channels ?: emptyList()
     // Providers that don't number channels would leave an empty column; leave it out then.
     val showNumbers = remember(channels) { channels.any { it.num > 0 } }
@@ -290,6 +290,7 @@ fun LiveTab() {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 600.dp
+        val portraitGuide = !isTv && narrow && maxHeight > maxWidth
         val showPanel = (isTv || !narrow) && (isTv || focused.value != null)
         val side = if (narrow) 16.dp else 32.dp
         val panelWidth = (maxWidth * 0.34f).coerceIn(240.dp, 360.dp)
@@ -331,13 +332,23 @@ fun LiveTab() {
                     val active = ui.liveFilters.size + (if (sort != 0) 1 else 0)
                     Chip(if (active > 0) "Sort & filter ($active) ▾" else "Sort & filter ▾", active > 0, "tb:filters") { filtersOpen = true }
                 }
-                item(key = "tb:grid") {
-                    Chip(if (ui.liveGrid) "List view" else "Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = !ui.liveGrid }
-                }
-                item(key = "tb:find") {
-                    Chip(if (ui.liveFind.isBlank()) "Find" else "Find: ${ui.liveFind}", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
+                if (isTv) {
+                    item(key = "tb:grid") {
+                        Chip(if (ui.liveGrid) "List view" else "Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = !ui.liveGrid }
+                    }
+                    item(key = "tb:find") {
+                        Chip(if (ui.liveFind.isBlank()) "Find" else "Find: ${ui.liveFind}", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
+                    }
                 }
                 if (ui.liveFind.isNotBlank()) item(key = "tb:clear") { Chip("Clear", false, "tb:clear") { ui.liveFind = "" } }
+            }
+
+            if (!isTv) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Channels", !ui.liveGrid, "tb:channels") { ui.liveGrid = false }
+                    Chip("Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = true }
+                    Chip("Find", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
+                }
             }
 
             // A–Z quick jump strip when sorted by name in list mode.
@@ -371,7 +382,11 @@ fun LiveTab() {
                     Modifier.weight(1f),
                 )
             } else if (ui.liveGrid) {
-                GuideGrid(channels, Modifier.weight(1f).fillMaxWidth())
+                if (portraitGuide) {
+                    GuideAgenda(channels, Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    GuideGrid(channels, Modifier.weight(1f).fillMaxWidth())
+                }
             } else {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
@@ -638,6 +653,7 @@ private fun ChannelRow(
         loaded++
     }
     val nn = remember(ch.id, loaded, guideRound, catalog.minute) { catalog.nowNext(ch.id) }
+    val tv = rememberIsTv()
     val name = remember(ch.name) { ProviderNames.clean(ch.name) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Focusable(
@@ -648,18 +664,19 @@ private fun ChannelRow(
             Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showNumber) Text(if (ch.num > 0) ch.num.toString() else "", Modifier.width(52.dp), color = Palette.dim, fontSize = Type.small)
+            if (showNumber && tv) Text(if (ch.num > 0) ch.num.toString() else "", Modifier.width(52.dp), color = Palette.dim, fontSize = Type.small)
             Box(
-                Modifier.size(width = 76.dp, height = 46.dp).background(Palette.bg, RoundedCornerShape(6.dp)),
+                Modifier.size(width = if (tv) 76.dp else 44.dp, height = 46.dp).background(Palette.bg, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 LogoImage(ch.logo, Modifier.fillMaxSize().padding(4.dp)) {
                     Text(initials(ch.name), color = Palette.dim, fontSize = Type.small, fontWeight = FontWeight.Bold)
                 }
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(if (tv) 14.dp else 8.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val title = if (!tv && showNumber && ch.num > 0) "${ch.num} · $name" else name
+                Text(title, color = Palette.text, fontSize = Type.bodyLarge, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
                 val cur = nn?.first
                 val next = nn?.second
                 when {
@@ -671,7 +688,7 @@ private fun ChannelRow(
                                 cur?.title ?: "Nothing on now", Modifier.weight(1f, fill = false),
                                 color = Palette.text.copy(alpha = 0.8f), fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
-                            if (next != null) {
+                            if (tv && next != null) {
                                 Text(
                                     "   Next: ${next.title}", color = Palette.dim, fontSize = Type.label,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -688,7 +705,7 @@ private fun ChannelRow(
                     }
                 }
             }
-            if (ch.hasArchive) {
+            if (tv && ch.hasArchive) {
                 Text("CATCH-UP", color = Palette.accent2, fontSize = Type.label, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
             }
@@ -697,7 +714,7 @@ private fun ChannelRow(
     if (onInfo != null) {
         Spacer(Modifier.width(6.dp))
         Focusable(
-            onInfo, Modifier.size(width = 44.dp, height = 66.dp), key = "chinfo:${ch.id}",
+            onInfo, Modifier.size(width = 48.dp, height = 66.dp), key = "chinfo:${ch.id}",
             shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.04f,
         ) { f ->
             Box(
@@ -711,7 +728,7 @@ private fun ChannelRow(
     Spacer(Modifier.width(6.dp))
     // One press to add or take off Favourites: Right from the row, then OK.
     Focusable(
-        onToggleFav, Modifier.size(66.dp), key = "chfav:${ch.id}",
+        onToggleFav, Modifier.size(if (tv) 66.dp else 48.dp), key = "chfav:${ch.id}",
         shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.04f, onFocused = onFocused,
     ) { f ->
         Box(

@@ -150,6 +150,7 @@ class TvNavigationTest {
         }
         step(name, "Right along the row")
         if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
+        val seeAllOrigin = FocusProbe.lastKey
         device.pressDPadCenter()
         // Wait for poster focus (which collapses the sidebar), then check ‹  Back is unobstructed.
         var inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
@@ -191,10 +192,10 @@ class TvNavigationTest {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
         }
         repeat(20) {
-            if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) Thread.sleep(100)
+            if (FocusProbe.lastKey != seeAllOrigin) Thread.sleep(100)
         }
-        if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
-            throw AssertionError("$name: Back from See all must restore focus in rows page (focus: ${FocusProbe.lastKey})")
+        if (FocusProbe.lastKey != seeAllOrigin) {
+            throw AssertionError("$name: Back from See all must restore focus to $seeAllOrigin (focus: ${FocusProbe.lastKey})")
         }
     }
 
