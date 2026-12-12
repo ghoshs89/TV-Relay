@@ -632,7 +632,7 @@ fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Bo
         repeat(6) {
             withFrameNanos { }
             if (NavigationInput.version != input) return@LaunchedEffect
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (runCatching { requester.requestFocus() }.isSuccess) return@LaunchedEffect
         }
     }
 }

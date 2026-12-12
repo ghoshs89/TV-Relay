@@ -304,7 +304,7 @@ fun LiveTab() {
                         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || showLetters || channels.isEmpty()) false
                         else {
                             val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
-                            target != null && runCatching { target.requestFocus() }.getOrDefault(false)
+                            target != null && runCatching { target.requestFocus() }.isSuccess
                         }
                     },
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),

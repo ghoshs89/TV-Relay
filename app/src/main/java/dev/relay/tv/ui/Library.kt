@@ -760,14 +760,14 @@ private fun <T> Browser(
         else {
             val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
             val target = first?.let { cardRequesters[it] }
-            target != null && runCatching { target.requestFocus() }.getOrDefault(false)
+            target != null && runCatching { target.requestFocus() }.isSuccess && focusedCard[0] == first
         }
     }
     val upToChips: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionUp) false
         else {
             val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedCard[0] }
-            info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.getOrDefault(false)
+            info != null && info.row == 0 && runCatching { chipsEntry.requestFocus() }.isSuccess
         }
     }
     val memory = LocalFocusMemory.current
