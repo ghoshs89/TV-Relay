@@ -244,7 +244,7 @@ fun MovieDetailScreen(m: Movie) {
                     MetaLine(meta, cert)
                     if (hasRatings) {
                         Spacer(Modifier.height(10.dp))
-                        RatingsRow(shownScore, tmdb?.rating, scrollable = portrait)
+                        DetailRatings(shownScore, tmdb?.rating, scrollable = portrait)
                     }
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
@@ -406,6 +406,7 @@ fun SeriesDetailScreen(s: Series) {
     var detailsDone by remember { mutableStateOf(false) }
     var thumbFor by remember { mutableStateOf<Pair<String, String>?>(null) } // item key to the title shown in the dialog
     var episodeMenu by remember { mutableStateOf<Episode?>(null) }
+    var seasonPicker by remember { mutableStateOf(false) }
     var downloadActions by remember { mutableStateOf<Download?>(null) }
     var trailerFallback by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(s.id, attempt) {
@@ -625,7 +626,7 @@ fun SeriesDetailScreen(s: Series) {
                     MetaLine(meta, cert)
                     if (hasRatings) {
                         Spacer(Modifier.height(10.dp))
-                        RatingsRow(shownScore, tmdb?.rating, scrollable = portrait)
+                        DetailRatings(shownScore, tmdb?.rating, scrollable = portrait)
                     }
                     Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
                     if (portrait) {
@@ -757,16 +758,8 @@ fun SeriesDetailScreen(s: Series) {
             item(key = "sd:episodes", contentType = "episodes") {
                 Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
                 if (seasonKeys.size > 1) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = side),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(seasonKeys) { k ->
-                            ListRow(
-                                "Season $k", { season = k }, Modifier.width(130.dp),
-                                selected = season == k, key = "season:${s.id}:$k",
-                            )
-                        }
+                    Box(Modifier.padding(horizontal = side)) {
+                        PillButton("Season ${seasonNow ?: seasonKeys.first()} ▾", { seasonPicker = true }, key = "sd:choose-season")
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -775,26 +768,29 @@ fun SeriesDetailScreen(s: Series) {
                     contentPadding = PaddingValues(horizontal = side, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    items(eps) { e ->
+                    items(eps, key = { it.id }) { e ->
                         val h = history.firstOrNull { it.key == "ep:${e.id}" }
                         val idx = all.indexOf(e)
-                        PosterCard(
-                            title = "E${e.number}  ${e.title}",
-                            image = e.image ?: s.cover,
-                            onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
-                            onLongClick = { episodeMenu = e },
-                            key = "ep:${e.id}",
-                            parseTitle = false,
-                            width = if (compact) 210.dp else 250.dp,
-                            aspect = 16f / 9f,
-                            subtitle = when {
-                                dev.relay.tv.data.Marks.episodeKey(e.id) in watchedSet -> "Watched"
-                                h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
-                                e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
-                                else -> null
-                            },
-                            progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
-                        )
+                        Column(Modifier.width(if (compact) 210.dp else 250.dp)) {
+                            PosterCard(
+                                title = "E${e.number}  ${e.title}",
+                                image = e.image ?: s.cover,
+                                onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
+                                onLongClick = { episodeMenu = e },
+                                key = "ep:${e.id}",
+                                parseTitle = false,
+                                width = if (compact) 210.dp else 250.dp,
+                                aspect = 16f / 9f,
+                                subtitle = when {
+                                    dev.relay.tv.data.Marks.episodeKey(e.id) in watchedSet -> "Watched"
+                                    h?.inProgress == true -> "${fmtDuration((h?.duration ?: 0L) - (h?.position ?: 0L))} left"
+                                    e.durationSecs != null && e.durationSecs > 0 -> fmtDuration(e.durationSecs * 1000L)
+                                    else -> null
+                                },
+                                progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
+                            )
+                            PillButton("Episode options", { episodeMenu = e }, key = "ep:options:${e.id}", compact = true)
+                        }
                     }
                 }
             }
@@ -805,6 +801,17 @@ fun SeriesDetailScreen(s: Series) {
             item(key = "sd:more", contentType = "rail") {
                 MoreLikeThis(app.suggestions.ref(true, s.id), "sd", sidePadding = side)
             }
+        }
+    }
+    if (seasonPicker) {
+        TvDialog({ seasonPicker = false }, scrollContent = false) {
+            Text("Choose season", color = Palette.text, fontSize = Type.title)
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(seasonKeys, key = { it }) { key ->
+                    ListRow("Season $key", { season = key; seasonPicker = false }, selected = seasonNow == key)
+                }
+            }
+            PillButton("Cancel", { seasonPicker = false })
         }
     }
     trailerFallback?.let { TrailerQrDialog(it) { trailerFallback = null } }

@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,9 +84,10 @@ fun RatingsRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     scrollable: Boolean = false,
+    limit: Int = Int.MAX_VALUE,
 ) {
     val all = ratingsToShow(score, tmdbRating)
-    val shown = if (compact) all.filter { it.first in compactSources } else all
+    val shown = (if (compact) all.filter { it.first in compactSources } else all).take(limit)
     if (shown.isEmpty()) return
     if (scrollable) {
         Row(
@@ -217,4 +221,16 @@ fun posterScore(kind: String, id: Int): Pair<String, Color>? {
     if (!s.posterScores || s.ratingsKey.isBlank()) return null
     val c = app.ratings.saved("$kind:$id")?.critics ?: return null
     return "$c%" to if (c >= 60) RtRed else RtGreen
+}
+
+/** The details page leads with two ratings and reveals the remaining sources on request. */
+@Composable
+internal fun DetailRatings(score: Score?, tmdbRating: Double?, scrollable: Boolean) {
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        RatingsRow(score, tmdbRating, scrollable = scrollable, limit = if (expanded) Int.MAX_VALUE else 2)
+        if (ratingsToShow(score, tmdbRating).size > 2) {
+            PillButton(if (expanded) "Fewer ratings" else "More ratings", { expanded = !expanded }, key = "details:ratings", compact = true)
+        }
+    }
 }
