@@ -146,6 +146,12 @@ class UiState {
         putFloat("guideOffset", guideAnchorMinutes.floatValue)
         putString("movieCategory", movieCat)
         putString("seriesCategory", seriesCat)
+        for ((name, list) in savedLists()) {
+            putIntArray(name, intArrayOf(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+        }
+        for (destination in Tabs.HOME..Tabs.SEARCH) {
+            tabFocusMap[destination]?.lastKey?.let { putString("focus:$destination", it) }
+        }
     }
 
     internal fun restoreBrowseState(state: android.os.Bundle) {
@@ -157,7 +163,25 @@ class UiState {
         guideAnchorMinutes.floatValue = state.getFloat("guideOffset")
         movieCat = state.getString("movieCategory") ?: RECENT
         seriesCat = state.getString("seriesCategory") ?: RECENT
+        // The fresh UI state has no measured items yet. Apply a saved offset on its first layout.
+        for ((name, list) in savedLists()) {
+            state.getIntArray(name)?.takeIf { it.size == 2 && it[0] >= 0 && it[1] >= 0 }?.let {
+                list.requestScrollToItem(it[0], it[1])
+            }
+        }
+        for (destination in Tabs.HOME..Tabs.SEARCH) {
+            tabFocus(destination).lastKey = state.getString("focus:$destination")
+        }
     }
+
+    private fun savedLists(): Map<String, LazyListState> = mapOf(
+        "homeList" to homeList,
+        "liveList" to liveChList,
+        "guideList" to guideList,
+        "agendaList" to guideAgendaList,
+        "moviesList" to movieRows,
+        "seriesList" to seriesRows,
+    )
 
     companion object {
         const val ALL = "__all"

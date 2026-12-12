@@ -212,25 +212,33 @@ internal fun GuideAgenda(channels: List<Channel>, modifier: Modifier = Modifier)
     var chooseChannel by remember { mutableStateOf(false) }
     val index = channels.indexOfFirst { it.id == ui.guideChannelId }.coerceAtLeast(0)
     val channel = channels.getOrNull(index) ?: return
-    val now = System.currentTimeMillis() / 1000
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val time = System.currentTimeMillis()
+            now = time / 1000
+            delay(60_000 - time % 60_000)
+        }
+    }
     val window = GuideWindow.at(now)
     var programmes by remember(channel.id) { mutableStateOf<List<EpgEntry>?>(null) }
     var failed by remember(channel.id) { mutableStateOf(false) }
     var retry by remember(channel.id) { mutableIntStateOf(0) }
-    LaunchedEffect(channel.id, app.catalog.epgVersion, retry) {
+    LaunchedEffect(channel.id, window, app.catalog.epgVersion, retry) {
         val result = app.catalog.gridEpgOrNull(channel, window.start, window.end, fresh = retry > 0)
         failed = result == null
-        programmes = result?.filter { it.end > now }?.sortedBy { it.start }
+        programmes = result?.sortedBy { it.start }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton(splitChannelName(channel.name).second, { chooseChannel = true }, fill = true)
         PillButton("Watch live", { Playback.live(context, channels, index) }, primary = true)
+        val upcoming = programmes?.filter { it.end > now }
         when {
             failed -> PillButton("Retry guide", { retry++ })
-            programmes == null -> Text("Loading schedule…", color = Palette.dim)
-            programmes.orEmpty().isEmpty() -> Text("No upcoming programmes", color = Palette.dim)
+            upcoming == null -> Text("Loading schedule…", color = Palette.dim)
+            upcoming.isEmpty() -> Text("No upcoming programmes", color = Palette.dim)
             else -> LazyColumn(state = ui.guideAgendaList, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(programmes.orEmpty(), key = { _, programme -> programme.start }) { _, programme ->
+                itemsIndexed(upcoming, key = { _, programme -> programme.start }) { _, programme ->
                     val current = programme.start <= now && now < programme.end
                     Column(Modifier.fillMaxWidth().background(Palette.surface).padding(12.dp)) {
                         Text(if (current) "Now · ${hhmm(programme.start)}" else hhmm(programme.start), color = Palette.dim)
