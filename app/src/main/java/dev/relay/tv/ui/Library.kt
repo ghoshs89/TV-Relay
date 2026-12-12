@@ -1221,9 +1221,9 @@ private fun <T> BrowseRowsPage(
                                 CompositionLocalProvider(LocalRowPivotKey provides itemKey) {
                                     Rail(
                                         row.label, items, key = { itemId(it) }, state = railState(row),
-                                        headerAction = {
+                                        headerAction = if (!tv) ({
                                             PillButton("See all", { onSeeAll(row) }, key = "seeall-header:${row.id}", compact = true)
-                                        },
+                                        }) else null,
                                         footer = if (tv) ({ SeeAllCard(row, cardWidth) { onSeeAll(row) } }) else null,
                                     ) { t -> card(t, row, cardWidth) }
                                 }

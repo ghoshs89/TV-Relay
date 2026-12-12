@@ -573,10 +573,14 @@ fun FocusRestorer() {
                 }.first { it }
             }
         }
-        withFrameNanos { }
-        if (NavigationInput.version != inputVersion) return@LaunchedEffect
-        if (target != null && memory.lastKey != target) return@LaunchedEffect
-        memory.restoreOrFirst()
+        repeat(16) {
+            withFrameNanos { }
+            if (NavigationInput.version != inputVersion) return@LaunchedEffect
+            if (target != null && memory.lastKey != target) return@LaunchedEffect
+            if (memory.restore()) return@LaunchedEffect
+            delay(50)
+        }
+        if (NavigationInput.version == inputVersion) memory.restoreOrFirst()
     }
 }
 
