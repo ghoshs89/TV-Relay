@@ -175,11 +175,11 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
     if (logo != null && (!compact || featured)) {
         val ctx = LocalContext.current
         val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(500, 200).build() }
-        AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = if (featured) Alignment.Center else Alignment.CenterStart, modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(72.dp)).widthIn(max = 320.dp))
+        AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = if (featured) Alignment.Center else Alignment.CenterStart, modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)).widthIn(max = 320.dp))
     } else {
         Text(
             parts.title.clip(160), color = Palette.text, fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.ExtraBold,
-            maxLines = if (featured) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
+            maxLines = if (featured && height >= 310.dp) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
         )
     }
     Spacer(Modifier.height(6.dp))
@@ -197,7 +197,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         (info?.year ?: r?.year)?.takeIf { it.isNotBlank() },
     ).joinToString("  ·  ")
     val secondary = listOfNotNull(cert, info?.seriesStatus,
-        if (isDub) "Hindi dubbed" else r?.lang?.let { Langs.label(it) } ?: info?.language?.uppercase() ?: parts.tag,
+        if (isDub) "Hindi dubbed" else r?.lang?.takeIf { it in Langs.GROUPS }?.let { Langs.label(it) } ?: info?.language?.uppercase() ?: parts.tag,
         f.subtitle?.takeIf { !featured && !compact },
     ).distinct().joinToString("  ·  ")
     if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -245,7 +245,12 @@ private fun LiveText(ch: Channel) {
 @Composable
 internal fun PhoneFeatured(slides: List<HeroFocus.Title>, height: Dp, rotate: Boolean, details: (TitleRef) -> Unit) {
     if (slides.isEmpty()) return
-    val pager = rememberPagerState(pageCount = { slides.size })
+    val ui = RelayApp.instance.ui
+    val pager = rememberPagerState(initialPage = slides.indexOfFirst { it.ref?.key == ui.featuredKey }.coerceAtLeast(0),
+        pageCount = { slides.size })
+    LaunchedEffect(pager.settledPage, slides) {
+        ui.featuredKey = slides.getOrNull(pager.settledPage)?.ref?.key
+    }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val context = LocalContext.current
     val visible = LocalWindowInfo.current.isWindowFocused
@@ -256,7 +261,7 @@ internal fun PhoneFeatured(slides: List<HeroFocus.Title>, height: Dp, rotate: Bo
             android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return@LaunchedEffect
         kotlinx.coroutines.delay(8000)
         val next = (pager.settledPage + 1) % slides.size
-        pager.animateScrollToPage(next, animationSpec = tween(260))
+        if (next == 0) pager.scrollToPage(0) else pager.animateScrollToPage(next, animationSpec = tween(260))
     }
     Box(Modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, key = { slides[it].ref!!.key }) { i ->

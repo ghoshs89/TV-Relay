@@ -480,7 +480,7 @@ fun HomeTab() {
             if (i >= 0) Playback.episodes(ctx, series, all, i, 0)
         }
     }
-    val tvHome = rememberIsTv()
+    val tv = rememberIsTv()
     val homeMemory = LocalFocusMemory.current
     var afterRemoval by remember(pid) { mutableStateOf<String?>(null) }
     LaunchedEffect(afterRemoval, combined) {
@@ -542,7 +542,7 @@ fun HomeTab() {
                 removal = Removal("Remove from Continue watching", e.title) {
                     val index = combined.indexOf(item)
                     val neighbor = combined.getOrNull(index + 1) ?: combined.getOrNull(index - 1)
-                    if (neighbor != null && tvHome) afterRemoval = "cw:${neighbor.key}"
+                    if (neighbor != null && tv) afterRemoval = "cw:${neighbor.key}"
                     dismiss(item)
                 }
             }, textColor = Palette.dim)
@@ -574,9 +574,12 @@ fun HomeTab() {
     }
     val hidden = st.hiddenCats
 
-    val tv = tvHome
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val heroHeight = if (tv) maxHeight * 0.40f else (maxHeight * 0.60f).coerceIn(310.dp, 620.dp)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val heroHeight = if (tv) maxHeight * 0.40f else {
+        // Reserve the header and enough card space to read the remaining-time badge on short phones.
+        minOf(maxHeight * 0.60f, maxHeight - 165.dp).coerceIn(230.dp * fontScale, 620.dp)
+    }
     val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
     if (tv) HomeHero(hero ?: firstHero, heroHeight, compact = false)
@@ -638,25 +641,15 @@ fun HomeTab() {
                             )
                         }
                     }
-                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }, hint = "Hold OK to remove") { u ->
-                        val series = catalog.seriesById[u.seriesId]
-                        val ep = u.episode
-                        PosterCard(
-                            series?.name ?: "Next episode", ep.image ?: series?.cover,
-                            {
-                                val all = dev.relay.tv.data.UpNext.ordered(suggestions.episodesOf(u.seriesId).orEmpty())
-                                val i = all.indexOfFirst { it.id == ep.id }
-                                if (series != null && i >= 0) Playback.episodes(ctx, series, all, i, 0)
-                            },
-                            key = "un:${u.key}", width = 260.dp, aspect = 16f / 9f,
-                            subtitle = "S${ep.season} E${ep.number} · ${ep.title}",
-                            onFocused = { hero = heroOfUpNext(app, u) },
-                            onLongClick = {
-                                removal = Removal("Remove from Up next", series?.name ?: ep.title) { suggestions.hideUpNext(u.seriesId) }
-                            },
-                        )
+                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }) { u ->
+                        val series = catalog.seriesById[u.seriesId] ?: return@Rail
+                        val item = ContinueItem(MarkActions.episodeEntry(series, u.episode), u)
+                        val focus = heroOfUpNext(app, u)
+                        ContinueCard(item, focus, tv, "un:${u.key}", { play(item) }, {
+                            removal = Removal("Remove from Up next", series.name) { suggestions.hideUpNext(u.seriesId) }
+                        }, { hero = focus })
                     }
-                    row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = "Hold OK: not interested") { pick ->
+                    row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = if (tv) "Hold OK: not interested" else null) { pick ->
                         RecCard(pick, "rec", width = posterWidth, onFocused = { hero = it }) { removal = it }
                     }
                     row == HomeLayout.BECAUSE_1 || row == HomeLayout.BECAUSE_2 -> {
@@ -668,12 +661,15 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.CONTINUE -> Rail(
-                        HomeLayout.label(row), continueWatching, key = { it.key },
+                        HomeLayout.label(row), continueWatching, key = { it.key }, state = app.ui.railState("home:$pid:$row"),
                         headerAction = if (combined.size > 20) ({ PillButton("See all", { seeAll = true }, compact = true, key = "cw:all") }) else null,
                         footer = {
                             PillButton("Clear all", {
                                 removal = Removal("Clear Continue watching", "Hide ${combined.size} titles and keep playback history?") {
-                                    combined.forEach { dismiss(it) }
+                                    store.dismissAll(pid, combined.map { it.dismissal })
+                                    app.appScope.launch(Dispatchers.IO) {
+                                        combined.forEach { WatchNext.remove(ctx, pid, it.entry.key) }
+                                    }
                                 }
                             }, key = "cw:clear")
                         },
@@ -688,7 +684,7 @@ fun HomeTab() {
                             onFocused = { hero = HeroFocus.Live(ch) },
                         )
                     }
-                    row == HomeLayout.RECENT_CHANNELS -> Rail(HomeLayout.label(row), recentChannels, key = { it.id }, hint = "Hold OK to remove") { ch ->
+                    row == HomeLayout.RECENT_CHANNELS -> Rail(HomeLayout.label(row), recentChannels, key = { it.id }, hint = if (tv) "Hold OK to remove" else null) { ch ->
                         ChannelTile(
                             ch, { Playback.live(ctx, recentChannels, recentChannels.indexOf(ch)) },
                             key = "rc:${ch.id}", nowPlaying = catalog.nowPlaying(ch.id),

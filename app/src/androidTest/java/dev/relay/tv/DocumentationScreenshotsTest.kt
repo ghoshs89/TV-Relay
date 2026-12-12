@@ -187,7 +187,24 @@ class DocumentationScreenshotsTest {
                 waitFor("Continue watching")
                 waitFor("left", substring = true)
                 focusOn(null)
+                compose.onAllNodes(hasText("left", substring = true) and androidx.compose.ui.test.hasClickAction()).onFirst()
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
                 capture(folder, "home", settleMs = 300)
+                // A remote that never repeats should open the menu before release.
+                val down = android.os.SystemClock.uptimeMillis()
+                fun send(action: Int) = scenario.onActivity {
+                    it.dispatchKeyEvent(android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(),
+                        action, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                }
+                send(android.view.KeyEvent.ACTION_DOWN)
+                try {
+                    waitFor("Remove from Continue watching")
+                } finally {
+                    send(android.view.KeyEvent.ACTION_UP)
+                }
+                compose.onNodeWithText("Remove from Continue watching").performScrollTo().assertIsDisplayed()
+                device.pressBack()
+                waitFor("Continue watching")
                 scenario.onActivity { app.ui.tab = 1 }
                 // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
                 waitFor("All", substring = false)

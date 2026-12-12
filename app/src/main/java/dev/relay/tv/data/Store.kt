@@ -258,6 +258,11 @@ class Store(ctx: Context) {
     /** What this profile dismissed, item key to when (see [Dismissals]). */
     fun dismissed(pid: String): Map<String, Long> = read<Map<String, Long>>("dis_$pid", emptyMap())
 
+    fun dismissAll(pid: String, items: List<String>) {
+        val now = System.currentTimeMillis()
+        write("dis_$pid", Dismissals.merge(dismissed(pid), items.associateWith { now }))
+    }
+
     fun dismiss(pid: String, item: String) {
         write("dis_$pid", Dismissals.add(dismissed(pid), item, System.currentTimeMillis()))
     }

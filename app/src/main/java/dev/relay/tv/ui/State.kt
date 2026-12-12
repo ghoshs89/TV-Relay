@@ -116,6 +116,7 @@ class UiState {
     fun railState(key: String): LazyListState =
         browseRails[key] ?: LazyListState().also { browseRails.put(key, it) }
 
+    var featuredKey: String? = null
     val homeList = LazyListState()
     val searchList = LazyListState()
 
