@@ -224,7 +224,11 @@ class FocusMemory {
 
     private fun request(key: String, requester: FocusRequester): Boolean {
         runCatching { requester.requestFocus() }
-        return focusedKey == key
+        if (focusedKey != key) return false
+        // Compose can retain the focused node while a dialog owns the Android window.
+        // Once the host window is active, report that existing focus even without a new callback.
+        FocusProbe.lastKey = key
+        return true
     }
 
     // Items on screen that have a key, by key, in composition order. Main thread only.

@@ -561,18 +561,18 @@ fun FocusRestorer() {
     val memory = LocalFocusMemory.current
     val tick = memory.restoreTick
     val inputVersion = NavigationInput.version
-    LaunchedEffect(memory, tick, enabled, remote, inputVersion) {
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    LaunchedEffect(memory, tick, enabled, remote, inputVersion, window) {
         if (!enabled || !memory.consumeRestore() || !remote) return@LaunchedEffect
         val target = memory.lastKey
         if (target == null && memory.fallbackPrefix == null) return@LaunchedEffect
-        if (target != null && !memory.hasTarget(target)) {
-            kotlinx.coroutines.withTimeoutOrNull(1250) {
-                androidx.compose.runtime.snapshotFlow {
-                    memory.registrationVersion
-                    memory.hasTarget(target)
-                }.first { it }
-            }
+        val ready = kotlinx.coroutines.withTimeoutOrNull(1500) {
+            androidx.compose.runtime.snapshotFlow {
+                memory.registrationVersion
+                window.isWindowFocused && (target == null || memory.hasTarget(target))
+            }.first { it }
         }
+        if (ready == null && !window.isWindowFocused) return@LaunchedEffect
         repeat(16) {
             withFrameNanos { }
             if (NavigationInput.version != inputVersion) return@LaunchedEffect
@@ -950,7 +950,11 @@ fun TvDialog(
 ) {
     val parentMemory = LocalFocusMemory.current
     DisposableEffect(parentMemory) {
-        onDispose { parentMemory.restoreTick++ }
+        val opener = parentMemory.lastKey
+        onDispose {
+            if (opener != null) parentMemory.lastKey = opener
+            parentMemory.restoreTick++
+        }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val dialogMemory = remember { FocusMemory() }
