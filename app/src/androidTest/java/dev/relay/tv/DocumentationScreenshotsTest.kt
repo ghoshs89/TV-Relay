@@ -174,9 +174,18 @@ class DocumentationScreenshotsTest {
             checkRatingsVisible()
             capture(folder, "movie-ratings-$layout", settleMs = 300)
         }
+        if (layout == "phone") {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitFor("View details")
+                waitFor("Continue watching")
+                waitFor("left", substring = true)
+                capture(folder, "home-phone", settleMs = 500)
+            }
+        }
         if (layout == "tv") {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Continue watching")
+                waitFor("left", substring = true)
                 focusOn(null)
                 capture(folder, "home", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 1 }

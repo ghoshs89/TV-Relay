@@ -23,7 +23,7 @@ enum class RatingSource(
     Trakt("trakt", "Trakt", 100.0, setOf("trakt")),
     Letterboxd("letterboxd", "Letterboxd", 5.0, setOf("letterboxd")),
     Tomatoes("tomatoes", "Rotten Tomatoes critics", 100.0, setOf("tomatoes", "rottentomatoes")),
-    Popcorn("popcorn", "Rotten Tomatoes audience", 100.0, setOf("popcorn", "tomatoesaudience", "audience")),
+    Popcorn("popcorn", "Rotten Tomatoes audience", 100.0, setOf("popcorn", "tomatoesaudience", "audience", "popcornmeter", "rottentomatoesaudience", "tomatoes_audience")),
     Metacritic("metacritic", "Metacritic", 100.0, setOf("metacritic")),
     MetacriticUser("metacriticuser", "Metacritic users", 10.0, setOf("metacriticuser", "metacritic_user", "metacriticuserscore")),
     RogerEbert("rogerebert", "Roger Ebert", 4.0, setOf("rogerebert")),

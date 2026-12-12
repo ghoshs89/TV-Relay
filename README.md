@@ -17,6 +17,16 @@ Relay plays the channels and titles your **Xtream Codes provider** supplies. You
 
 The screenshots and instructions below follow the **current stable release**. Since 1.0.188 it brings **TorBox and add-on sources** (with Stremio and Nuvio import), **Choose a source** quality badges and filters, the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, and the loading poster. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
+## Home preview
+
+On phones, swipe between featured titles and tap **View details**. On TV, move focus to change the artwork, ratings and summary. Open a title for the full ratings list and select **More** to expand a long synopsis.
+
+**Continue watching** shows the time left on a movie or episode. Finish an episode and its card changes to the next available episode. Hold **OK**, press **Menu** or tap **•••** for playback options. Removing a card keeps its playback position. Playing it again brings it back.
+
+Under **Settings → Library & guide → Home screen**, choose whether to include next episodes in Continue watching or keep **Up next** separate. Both rows must be enabled for the combined view. Customized layouts keep separate rows until you opt in. Phones also have a **Rotate featured titles** switch.
+
+Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending verification of a supported data source.
+
 ## Documentation
 
 - [Getting started](https://github.com/ghoshs89/TV-Relay/wiki/Getting-Started) covers installation, provider sign-in, and navigation.

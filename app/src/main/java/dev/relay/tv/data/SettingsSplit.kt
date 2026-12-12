@@ -21,7 +21,7 @@ object SettingsSplit {
     )
 
     val PER_SCREEN: Set<String> = linkedSetOf(
-        "liveExt", "userAgent", "logUntil", "matchFrameRate",
+        "rotateFeatured", "liveExt", "userAgent", "logUntil", "matchFrameRate",
         "audioOutput", "nightMode", "volumeBoostDb", "dolbyVision", "tunneling", "frameRateMode", "showStreamInfo", "audioDelayMs",
         "subSize", "subYellow", "subBox", "neutralTheme", "startOnLastChannel", "keyboard",
         "timeshift", "timeshiftMinutes", "startScreen", "sleepMinutes", "shareUsageStats", "includePrereleases",

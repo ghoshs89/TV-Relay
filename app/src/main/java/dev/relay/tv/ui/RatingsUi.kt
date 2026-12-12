@@ -70,7 +70,7 @@ fun ratingsToShow(score: Score?, tmdbRating: Double?): List<Pair<RatingSource, I
 /**
  * The row under a film or series title: each source's logo, then its score in that source's own
  * style (IMDb 7.4, Letterboxd 3.7, Metacritic 79, Rotten Tomatoes 96%). Only sources that have a
- * score are drawn. [compact] is for the Home picture: IMDb and Rotten Tomatoes only.
+ * score are drawn. [compact] is for the Home picture: use smaller logos and spacing.
  * [badges] uses smaller rating chips for narrow screens. The row wraps as needed.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,21 +82,21 @@ fun RatingsRow(
     compact: Boolean = false,
     badges: Boolean = false,
 ) {
-    val all = ratingsToShow(score, tmdbRating)
-    val shown = if (compact) all.filter { it.first in compactSources } else all
+    val shown = ratingsToShow(score, tmdbRating)
     if (shown.isEmpty()) return
     FlowRow(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (badges) 8.dp else 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (badges || compact) 10.dp else 18.dp),
+        maxLines = if (compact) 2 else Int.MAX_VALUE,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         shown.forEach { (source, pct) ->
-            if (badges) RatingBadge(source, pct) else RatingEntry(source, pct)
+            if (badges) RatingBadge(source, pct) else RatingEntry(source, pct, compact)
         }
     }
 }
 
-private val compactSources = setOf(RatingSource.Imdb, RatingSource.Tomatoes)
+
 
 @Composable
 private fun RatingBadge(source: RatingSource, pct: Int) {
@@ -113,11 +113,17 @@ private fun RatingBadge(source: RatingSource, pct: Int) {
 }
 
 @Composable
-private fun RatingEntry(source: RatingSource, pct: Int) {
+private fun RatingEntry(source: RatingSource, pct: Int, compact: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        RatingLogo(source, pct, compact = false)
+        RatingLogo(source, pct, compact)
         Spacer(Modifier.width(7.dp))
-        Text(source.text(pct), color = Palette.text, fontSize = Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        val tint = when (source) {
+            RatingSource.Imdb -> Color(0xffffd255)
+            RatingSource.Tmdb -> Color(0xff54def1)
+            RatingSource.Trakt -> Color(0xffff7a84)
+            else -> Palette.text
+        }
+        Text(source.text(pct), color = tint, fontSize = if (compact) 15.sp else Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 

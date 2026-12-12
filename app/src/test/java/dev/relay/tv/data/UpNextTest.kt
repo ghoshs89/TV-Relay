@@ -10,6 +10,26 @@ class UpNextTest {
     private fun h(key: String, series: Int, pos: Long, updated: Long) =
         WatchEntry(key, "episode", "Show", streamId = key.removePrefix("ep:"), ext = "mkv", seriesId = series, position = pos, duration = 1000_000, updated = updated)
 
+    @Test fun combinedRowAdvancesDespiteOlderUnfinishedEpisode() {
+        val history = listOf(h("ep:a", 7, 100_000, 10), h("ep:b", 7, 990_000, 20))
+        val next = UpNext.build(history, { show }, emptyMap()).single()
+        assertEquals("c", next.episode.id)
+        val card = ContinueItem(h("ep:c", 7, 0, 0), next)
+        assertEquals(listOf(card), ContinueItem.build(history, listOf(card), emptyMap()))
+        assertTrue(ContinueItem.build(history, listOf(card), mapOf(card.dismissal to 21L)).isEmpty())
+        val resumed = h("ep:c", 7, 120_000, 25)
+        assertEquals(listOf(ContinueItem(resumed)), ContinueItem.build(history + resumed, listOf(card), emptyMap()))
+        assertTrue(ContinueItem.build(history + resumed, emptyList(), mapOf("continue:series:7" to 26L)).isEmpty())
+    }
+
+    @Test fun remainingTime() {
+        assertEquals("1h 34m left", ContinueItem.remaining(6_000_000, 360_000))
+        assertEquals("22m left", ContinueItem.remaining(1_380_000, 60_000))
+        assertEquals("<1m left", ContinueItem.remaining(50_000, 20_000))
+        assertEquals(null, ContinueItem.remaining(0, 0))
+        assertEquals(null, ContinueItem.remaining(100, 101))
+    }
+
     @Test
     fun theEpisodeAfterAFinishedOneIsUpNext() {
         val r = UpNext.build(listOf(h("ep:a", 7, 990_000, 100)), { show }, emptyMap())

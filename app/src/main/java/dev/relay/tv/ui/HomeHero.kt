@@ -1,5 +1,12 @@
 package dev.relay.tv.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -69,8 +76,8 @@ sealed interface HeroFocus {
  * key across a row costs nothing; one picture at a time, sized for the screen.
  */
 @Composable
-fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
-    val settled = rememberDebounced(focus, 280)
+fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true) {
+    val settled = rememberDebounced(focus, 150)
     val app = RelayApp.instance
     val key = app.store.settings.tmdbKey
     var info by remember(settled) {
@@ -78,7 +85,8 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
             (settled as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name, r.year) },
         )
     }
-    LaunchedEffect(settled, key) {
+    LaunchedEffect(settled, key, active) {
+        if (!active) return@LaunchedEffect
         val t = settled as? HeroFocus.Title ?: return@LaunchedEffect
         val r = t.ref ?: return@LaunchedEffect
         if (info == null) info = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name, r.year)
@@ -96,44 +104,63 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
             )
         }
     }
+    val ratingsKey = app.store.settings.ratingsKey
+    LaunchedEffect(settled, ratingsKey, active) {
+        val r = (settled as? HeroFocus.Title)?.ref ?: return@LaunchedEffect
+        if (!active || ratingsKey.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        app.ratings.lookup(ratingsKey, (if (r.tv) "s:" else "m:") + r.id, r.tv, info?.id ?: r.tmdbId, r.name, r.year)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
         val portrait = maxWidth < 520.dp
         val picture = when (val f = settled) {
-            is HeroFocus.Title -> info?.backdrop ?: f.wide ?: f.image
+            is HeroFocus.Title -> if (featured && portrait) info?.poster ?: f.image ?: info?.backdrop else info?.backdrop ?: f.wide ?: f.image
             is HeroFocus.Live -> null
             null -> null
         }
         val wide = settled is HeroFocus.Title && (info?.backdrop != null || settled.wide != null)
-        Crossfade(picture, animationSpec = tween(300), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
+        Crossfade(picture, animationSpec = tween(180), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
             if (url != null) {
                 val ctx = LocalContext.current
-                val req = remember(url) { ImageRequest.Builder(ctx).data(url).size(1280, 720).build() }
+                val pixels = constraints.maxWidth.coerceIn(480, 1920)
+                val source = if (url.startsWith("https://image.tmdb.org/t/p/")) {
+                    when {
+                        featured && portrait && pixels > 500 -> url.replace("/w500/", "/w780/")
+                        pixels > 1280 -> url.replace("/w1280/", "/original/")
+                        else -> url
+                    }
+                } else url
+                val req = remember(source, pixels, portrait) {
+                    ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
+                }
                 Box(Modifier.fillMaxSize(), contentAlignment = if (portrait) Alignment.Center else Alignment.CenterEnd) {
                     AsyncImage(
                         req, contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(if (portrait) 1f else 0.72f)
-                            .graphicsLayer { alpha = if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
+                            .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
                     )
                 }
             }
         }
         Box(
             Modifier.fillMaxSize().background(
-                if (portrait) Brush.horizontalGradient(0f to Palette.bg.copy(alpha = 0.85f), 1f to Palette.bg.copy(alpha = 0.25f))
+                if (featured && portrait) Brush.verticalGradient(0.15f to Color.Transparent, 0.92f to Palette.bg)
+                else if (portrait) Brush.horizontalGradient(0f to Palette.bg.copy(alpha = 0.85f), 1f to Palette.bg.copy(alpha = 0.25f))
                 else Brush.horizontalGradient(0f to Palette.bg, 0.3f to Palette.bg, 0.55f to Palette.bg.copy(alpha = 0.55f), 1f to Color.Transparent),
             ),
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Palette.bg)))
         Column(
             Modifier
-                .align(if (portrait) Alignment.BottomStart else Alignment.CenterStart)
-                .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 12.dp, bottom = if (portrait) 10.dp else 0.dp)
-                .widthIn(max = if (compact) 420.dp else 520.dp),
+                .align(if (featured && portrait) Alignment.BottomCenter else if (portrait) Alignment.BottomStart else Alignment.CenterStart)
+                .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 4.dp, bottom = if (featured) 82.dp else 4.dp)
+                .widthIn(max = if (compact) 440.dp else 560.dp),
+            horizontalAlignment = if (featured && portrait) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             when (val f = focus) {
-                is HeroFocus.Title -> TitleText(f, info.takeIf { focus == settled }, compact)
+                is HeroFocus.Title -> TitleText(f, info.takeIf { focus == settled }, compact, featured, height)
                 is HeroFocus.Live -> LiveText(f.channel)
                 null -> Text("Relay", color = Palette.accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
             }
@@ -142,17 +169,17 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean) {
 }
 
 @Composable
-private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean) {
+private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, featured: Boolean, height: Dp) {
     val parts = remember(f.name) { TitleParts.parse(f.name) }
     val logo = info?.logo
-    if (logo != null && !compact) {
+    if (logo != null && (!compact || featured)) {
         val ctx = LocalContext.current
         val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(500, 200).build() }
-        AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.heightIn(max = 90.dp).widthIn(max = 360.dp))
+        AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = if (featured) Alignment.Center else Alignment.CenterStart, modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(72.dp)).widthIn(max = 320.dp))
     } else {
         Text(
             parts.title.clip(160), color = Palette.text, fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.ExtraBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
+            maxLines = if (featured) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
         )
     }
     Spacer(Modifier.height(6.dp))
@@ -164,28 +191,30 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean) {
         else app.catalog.movieById[it.id]?.let { mv -> app.catalog.isDubbedMovie(mv) }
     } == true
     val meta = listOfNotNull(
+        r?.let { if (it.tv) "Series" else "Movie" },
+        info?.genres?.take(if (compact) 1 else 2)?.joinToString(", ")?.takeIf { it.isNotBlank() },
+        info?.minutes?.let { "${it}m" },
         (info?.year ?: r?.year)?.takeIf { it.isNotBlank() },
-        cert,
-        if (isDub) "Hindi dubbed" else null,
-        info?.genres?.take(3)?.joinToString(", ")?.takeIf { it.isNotBlank() },
-        r?.lang?.let { Langs.label(it) },
-        parts.tag,
     ).joinToString("  ·  ")
-    if (f.subtitle != null) Text(f.subtitle.clip(200), color = Palette.text, fontSize = Type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (meta.isNotEmpty()) Text(meta, color = Palette.dim, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (r != null && app.store.settings.ratingsKey.isNotBlank()) {
-        // Scores already saved for this title: IMDb and Rotten Tomatoes only, and never a lookup from here.
-        val saved = app.ratings.saved((if (r.tv) "s:" else "m:") + r.id)
-        if (saved != null && saved.shown.any { it.first == dev.relay.tv.data.RatingSource.Imdb || it.first == dev.relay.tv.data.RatingSource.Tomatoes }) {
-            Spacer(Modifier.height(4.dp))
-            RatingsRow(saved, null, compact = true)
-        }
+    val secondary = listOfNotNull(cert, info?.seriesStatus,
+        if (isDub) "Hindi dubbed" else r?.lang?.let { Langs.label(it) } ?: info?.language?.uppercase() ?: parts.tag,
+        f.subtitle?.takeIf { !featured && !compact },
+    ).distinct().joinToString("  ·  ")
+    if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val saved = if (r != null && app.store.settings.ratingsKey.isNotBlank())
+        app.ratings.saved((if (r.tv) "s:" else "m:") + r.id) else null
+    if (ratingsToShow(saved, info?.rating).isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        RatingsRow(saved, info?.rating, compact = true)
     }
-    f.reason?.let { Text(it, color = Palette.accent, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }?.clip(600)
+    val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }
     if (plot != null && !compact) {
-        Spacer(Modifier.height(6.dp))
-        Text(plot, color = Palette.text.copy(alpha = 0.85f), fontSize = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+        BoxWithConstraints(Modifier.padding(top = 5.dp).fillMaxWidth()) {
+            val lines = with(LocalDensity.current) { (constraints.maxHeight / 20.sp.toPx()).toInt().coerceIn(0, 3) }
+            if (lines > 0) Text(plot, color = Palette.text.copy(alpha = 0.9f), fontSize = 15.sp,
+                maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+        }
     }
 }
 
@@ -211,4 +240,37 @@ private fun LiveText(ch: Channel) {
         Text(app.catalog.liveCatNameOf(ch.categoryId).ifEmpty { "Live TV" }, color = Palette.dim, fontSize = Type.body, maxLines = 1)
     }
     if (next != null) Text("Next  ${next.title} at ${fmt.format(Date(next.start * 1000))}", color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun PhoneFeatured(slides: List<HeroFocus.Title>, height: Dp, rotate: Boolean, details: (TitleRef) -> Unit) {
+    if (slides.isEmpty()) return
+    val pager = rememberPagerState(pageCount = { slides.size })
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val context = LocalContext.current
+    val visible = LocalWindowInfo.current.isWindowFocused
+    val accessibility = context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
+    val idle = visible && !dragged && !pager.isScrollInProgress && !RelayApp.instance.ui.homeList.isScrollInProgress
+    LaunchedEffect(rotate, idle, slides.size, pager.settledPage) {
+        if (!rotate || !idle || slides.size < 2 || accessibility.isEnabled ||
+            android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return@LaunchedEffect
+        kotlinx.coroutines.delay(8000)
+        val next = (pager.settledPage + 1) % slides.size
+        pager.animateScrollToPage(next, animationSpec = tween(260))
+    }
+    Box(Modifier.fillMaxWidth().height(height)) {
+        HorizontalPager(state = pager, key = { slides[it].ref!!.key }) { i ->
+            HomeHero(slides[i], height, compact = true, featured = true, active = pager.settledPage == i)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            PillButton("View details", { slides.getOrNull(pager.currentPage)?.ref?.let(details) }, primary = true)
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(slides.size) { index ->
+                    val current = pager.currentPage == index
+                    Box(Modifier.size(if (current) 22.dp else 6.dp, 6.dp)
+                        .background(if (current) Palette.accent else Palette.dim, RoundedCornerShape(4.dp)))
+                }
+            }
+        }
+    }
 }

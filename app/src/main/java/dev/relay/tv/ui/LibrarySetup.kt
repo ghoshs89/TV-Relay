@@ -134,7 +134,7 @@ fun HomeLayoutDialog(onDismiss: () -> Unit) {
     InitialFocus(first)
     val save: (List<String>) -> Unit = { rows ->
         if (profile != null) {
-            val updated = profile.copy(homeRows = rows)
+            val updated = profile.copy(homeRows = rows, combineContinue = profile.combineContinue ?: (profile.homeRows == null))
             store.profiles = store.profiles.map { if (it.id == profile.id) updated else it }
             app.session.profile = updated
         }
@@ -143,6 +143,19 @@ fun HomeLayoutDialog(onDismiss: () -> Unit) {
         Text("Home screen", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text("Rows for ${profile?.name ?: "this profile"}. Empty rows never show.", fontSize = Type.small, color = Palette.dim)
         LazyColumn(Modifier.fillMaxWidth().height(300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item {
+                val combined = profile?.combineContinue ?: (profile?.homeRows == null)
+                ListRow("Next episodes in Continue watching", {
+                    if (profile != null) {
+                        val updated = profile.copy(combineContinue = !combined)
+                        store.profiles = store.profiles.map { if (it.id == profile.id) updated else it }
+                        app.session.profile = updated
+                    }
+                }, trailing = if (combined) "On" else "Off")
+                if (!rememberIsTv()) ListRow("Rotate featured titles", {
+                    store.settings = s.copy(rotateFeatured = !s.rotateFeatured)
+                }, trailing = if (s.rotateFeatured) "On" else "Off")
+            }
             items(all.size) { i ->
                 val id = all[i]
                 ListRow(

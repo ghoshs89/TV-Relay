@@ -16,6 +16,14 @@ import org.junit.rules.TemporaryFolder
 import java.util.Calendar
 
 class RatingsTest {
+    @Test fun readsAlternativeAudienceNameAndScoreOnlyValues() {
+        val reply = MdbList.parseItem(200, json("""{"ratings":[{"source":"popcornmeter","score":82},
+            {"source":"tomatoes","value":0,"votes":12},{"source":"imdb","score":77}]}""")) as MdbList.Reply.Found
+        assertEquals(82, reply.audience)
+        assertEquals(0, reply.critics)
+        assertEquals(7.7, reply.imdb)
+    }
+
 
     @get:Rule val tmp = TemporaryFolder()
 

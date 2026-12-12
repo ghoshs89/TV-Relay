@@ -26,8 +26,7 @@ object UpNext {
             .filter { (sid, last) ->
                 last.finished &&
                     allowed(sid) &&
-                    !Dismissals.hidesUpNext(dismissed, sid, last.updated) &&
-                    history.none { it.kind == "episode" && it.seriesId == sid && it.inProgress }
+                    !Dismissals.hidesUpNext(dismissed, sid, last.updated)
             }
             .take(max)
             .map { it.first }
@@ -47,7 +46,6 @@ object UpNext {
         val out = ArrayList<Item>()
         for ((sid, last) in latestPerSeries(history)) {
             if (!last.finished || !allowed(sid)) continue
-            if (history.any { it.kind == "episode" && it.seriesId == sid && it.inProgress }) continue
             if (Dismissals.hidesUpNext(dismissed, sid, last.updated)) continue
             val all = ordered(episodes(sid) ?: continue)
             val at = all.indexOfFirst { "ep:${it.id}" == last.key }

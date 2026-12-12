@@ -8,6 +8,20 @@ import org.junit.Before
 import org.junit.Test
 
 class LongPressTest {
+    @Test fun silentRemoteAndDelayedTimer() {
+        val press = OkPressTracker()
+        press.down(0)
+        assertEquals(Result.LongClick, press.timeout())
+        assertEquals(Result.Nothing, press.timeout())
+        assertEquals(Result.Nothing, press.up(700, 500))
+        press.down(0)
+        assertEquals(Result.LongClick, press.up(700, 500))
+        press.down(0)
+        press.cancel()
+        assertEquals(Result.Nothing, press.timeout())
+        assertEquals(Result.Nothing, press.up(700, 500))
+    }
+
     @Before
     fun clean() = LongPressGuard.reset()
 

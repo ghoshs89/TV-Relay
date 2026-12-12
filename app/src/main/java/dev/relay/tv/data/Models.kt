@@ -76,6 +76,7 @@ data class Profile(
     // Batch 5: per-profile language order (null = household default) and Home layout.
     val langOrder: List<String>? = null,
     val langFeatured: List<String>? = null,
+    val combineContinue: Boolean? = null,
     val homeRows: List<String>? = null,
     // Batch 7: kids viewing limits. 0 / "" = no limit.
     val dailyLimitMin: Int = 0,
@@ -142,6 +143,7 @@ data class Settings(
     val audioLang: String = "en",
     val subtitleLang: String = "",
     val autoNext: Boolean = true,
+    val rotateFeatured: Boolean = true,
     val liveExt: String = "ts",
     val hideAdult: Boolean = false,
     val userAgent: String = "RelayTV/1.0",

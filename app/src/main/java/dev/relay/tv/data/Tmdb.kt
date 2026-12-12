@@ -69,6 +69,8 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
         val certification: String? = null,
         /** IMDb number ("tt0111161") from TMDB's external ids, for Stremio-style add-ons; null when TMDB has none. */
         val imdbId: String? = null,
+        val minutes: Int? = null,
+        val seriesStatus: String? = null,
         /** TMDB's title and original title, for matching release names when the library's name is in another language. */
         val titles: List<String> = emptyList(),
     )
@@ -181,6 +183,15 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                 }
                 val info = Info(
                     overview = d.at("overview").str(),
+                    minutes = (if (tv) d.at("episode_run_time").arr()?.firstOrNull() else d.at("runtime"))
+                        .dbl()?.toInt()?.takeIf { it > 0 },
+                    seriesStatus = if (tv) when (d.at("status").str()) {
+                        "Returning Series" -> "Ongoing"
+                        "Ended" -> "Ended"
+                        "Canceled" -> "Cancelled"
+                        "Planned", "In Production" -> "Upcoming"
+                        else -> null
+                    } else null,
                     backdrop = d.at("backdrop_path").str()?.let { "https://image.tmdb.org/t/p/w1280$it" },
                     poster = d.at("poster_path").str()?.let { "https://image.tmdb.org/t/p/w500$it" },
                     rating = d.at("vote_average").dbl()?.takeIf { it > 0 },

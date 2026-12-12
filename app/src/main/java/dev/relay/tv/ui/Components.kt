@@ -459,7 +459,12 @@ fun Focusable(
     val latestOnLongClick by rememberUpdatedState(onLongClick)
     val scale = remember { Animatable(1f) }
     var hadFocus by remember { mutableStateOf(false) }
-    val press = if (onLongClick != null) remember { OkPressTracker() } else null
+    val press = if (onLongClick != null) remember(key) { OkPressTracker() } else null
+    val pressScope = rememberCoroutineScope()
+    val timer = remember(press) { JobRef() }
+    if (press != null) DisposableEffect(press, enabled) {
+        onDispose { timer.job?.cancel(); press.cancel() }
+    }
 
     LaunchedEffect(focused) {
         if (focused) {
@@ -482,6 +487,7 @@ fun Focusable(
         modifier
             .focusRequester(requester)
             .onFocusChanged {
+                if (!it.isFocused) { timer.job?.cancel(); press?.cancel() }
                 if (enabled) {
                     if (key != null) memory.onFocusChanged(key, it.isFocused)
                     else if (it.isFocused) FocusProbe.lastKey = FocusProbe.NO_KEY
@@ -523,11 +529,34 @@ fun Focusable(
                             val code = e.nativeKeyEvent.keyCode
                             when {
                                 e.key == Key.Menu -> {
-                                    if (e.type == KeyEventType.KeyDown) { latestOnLongClick?.invoke(); true } else false
+                                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+                                        LongPressGuard.arm(code)
+                                        latestOnLongClick?.invoke()
+                                    }
+                                    true
                                 }
                                 // OK is handled here, not by combinedClickable, which doesn't treat a held OK as a long press.
-                                e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter -> {
-                                    val result = if (e.type == KeyEventType.KeyDown) press.down(e.nativeKeyEvent.repeatCount) else press.up()
+                                e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter || code == android.view.KeyEvent.KEYCODE_BUTTON_A -> {
+                                    val event = e.nativeKeyEvent
+                                    val timeout = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                                    val elapsed = event.eventTime - event.downTime
+                                    val result = when {
+                                        event.isCanceled -> { timer.job?.cancel(); press.cancel(); OkPressTracker.Result.Nothing }
+                                        e.type == KeyEventType.KeyUp -> { timer.job?.cancel(); press.up(elapsed, timeout) }
+                                        event.repeatCount == 0 -> {
+                                            timer.job?.cancel()
+                                            timer.job = pressScope.launch {
+                                                delay(timeout)
+                                                if (press.timeout() == OkPressTracker.Result.LongClick) {
+                                                    LongPressGuard.arm(code)
+                                                    latestOnLongClick?.invoke()
+                                                }
+                                            }
+                                            press.down(0)
+                                        }
+                                        elapsed >= timeout || event.isLongPress -> press.timeout()
+                                        else -> OkPressTracker.Result.Nothing
+                                    }
                                     when (result) {
                                         OkPressTracker.Result.Click -> latestOnClick()
                                         OkPressTracker.Result.LongClick -> {
@@ -748,8 +777,9 @@ fun PosterCard(
                 )
                 if (!image.isNullOrBlank()) {
                     val ctx = LocalContext.current
-                    val req = remember(image, aspect) {
-                        val (w, h) = if (aspect > 1.1f) 480 to 270 else 300 to 450
+                    val w = with(LocalDensity.current) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
+                    val req = remember(image, aspect, w) {
+                        val h = (w / aspect).toInt()
                         ImageRequest.Builder(ctx).data(image).size(w, h).crossfade(false).build()
                     }
                     AsyncImage(

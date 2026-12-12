@@ -51,10 +51,13 @@ object MdbList {
         for (r in ratings) {
             val source = RatingSource.of(r.at("source").str()) ?: continue
             val raw = r.at("value").dbl()
+            val normalized = r.at("score").dbl()
+            val tomato = (raw?.takeIf { it in 0.0..100.0 } ?: normalized)?.toInt()
+                ?.takeIf { it in 1..100 || it == 0 && (r.at("votes").int() ?: 0) > 0 }
             when (source) {
-                RatingSource.Tomatoes -> critics = critics ?: raw?.toInt()?.takeIf { it in 1..100 }
-                RatingSource.Popcorn -> audience = audience ?: raw?.toInt()?.takeIf { it in 1..100 }
-                RatingSource.Imdb -> imdb = imdb ?: raw?.takeIf { it > 0.0 && it <= 10.0 }
+                RatingSource.Tomatoes -> critics = critics ?: tomato
+                RatingSource.Popcorn -> audience = audience ?: tomato
+                RatingSource.Imdb -> imdb = imdb ?: raw?.takeIf { it > 0.0 && it <= 10.0 } ?: normalized?.takeIf { it > 0 && it <= 100 }?.div(10)
                 else -> if (source.key !in others) {
                     RatingSource.percent(source, raw, r.at("score").dbl())?.let { others[source.key] = it }
                 }

@@ -58,7 +58,8 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import dev.relay.tv.tv.WatchNext
-import dev.relay.tv.data.HistoryEdits
+import dev.relay.tv.data.ContinueItem
+import dev.relay.tv.data.MarkActions
 import dev.relay.tv.data.ProviderNames
 
 
@@ -369,14 +370,14 @@ fun HomeTab() {
         ref != null && restrictions.allowsTitle(ref.tv, ref.id)
     }
     val history = store.history(pid)
-    val continueWatching = remember(history, restrict, isKids, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
+    val eligibleHistory = remember(history, restrict, isKids, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) {
         history.filter { e ->
-            e.kind != "live" && e.inProgress && when (e.kind) {
+            when (e.kind) {
                 "movie" -> e.streamId.toIntOrNull()?.let { allowsRef(suggestions.ref(false, it)) } == true
                 "episode" -> e.seriesId?.let { allowsRef(suggestions.ref(true, it)) } == true
                 else -> false
             }
-        }.distinctBy { it.key }.take(20)
+        }.distinctBy { it.key }
     }
     val recentChannels = remember(history, catalog.channels, restrict, catalog.adultCats, kidsAge, kidsChannels) {
         history.filter { it.kind == "live" }
@@ -402,18 +403,28 @@ fun HomeTab() {
     }
 
     // Watch next: worked out off the screen thread whenever history, favourites, dismissals or the library change.
-    store.dismissed(pid.orEmpty())
+    val dismissed = store.dismissed(pid)
     val stamp = Suggestions.stamp(app, favs)
     LaunchedEffect(stamp) { suggestions.refresh(stamp) }
-    val watchNext = suggestions.state.takeIf { if (isKids) it.stamp == stamp else it.stamp.startsWith(pid.orEmpty() + "|") }
-    val upNext = watchNext?.upNext.orEmpty()
+    val watchNext = suggestions.state.takeIf { it.stamp == stamp }
+    val upNext = watchNext?.upNext.orEmpty().filter { allowsRef(suggestions.ref(true, it.seriesId)) }
+    val layout = profile?.homeRows
+    val combine = (profile?.combineContinue ?: (layout == null)) &&
+        (layout == null || HomeLayout.CONTINUE in layout && HomeLayout.UP_NEXT in layout)
+    val combined = remember(eligibleHistory, upNext, dismissed, combine, catalog.libraryVersion) {
+        val next = if (!combine) emptyList() else upNext.mapNotNull { u ->
+            catalog.seriesById[u.seriesId]?.let { ContinueItem(MarkActions.episodeEntry(it, u.episode), u) }
+        }
+        ContinueItem.build(eligibleHistory, next, dismissed)
+    }
+    val continueWatching = combined.take(20)
     val recs = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
-    var hero by remember(pid, kidsApprovals) { mutableStateOf<HeroFocus?>(null) }
+    var hero by remember(pid, kidsApprovals, restrictions, dismissed) { mutableStateOf<HeroFocus?>(null) }
     val firstHero = remember(continueWatching, upNext, recs, kidsByAge, catalog.libraryVersion) {
-        continueWatching.firstOrNull()?.let { heroOf(app, it) }
+        continueWatching.firstOrNull()?.let { heroOf(app, it.entry) }
             ?: upNext.firstOrNull()?.let { heroOfUpNext(app, it) }
             ?: recs.forYou.firstOrNull()?.let { pick ->
                 val img = if (pick.title.tv) catalog.seriesById[pick.title.id]?.cover else catalog.movieById[pick.title.id]?.poster
@@ -426,7 +437,7 @@ fun HomeTab() {
     }
 
     // Long press (or the Menu key) on a card offers to take it off its row.
-    var removal by remember { mutableStateOf<Removal?>(null) }
+    var removal by remember(pid, kidsApprovals, restrictions) { mutableStateOf<Removal?>(null) }
     removal?.let { r ->
         val first = remember { FocusRequester() }
         InitialFocus(first)
@@ -456,7 +467,96 @@ fun HomeTab() {
 
     val st = store.settings
     val featured = app.session.langFeatured(st)
-    val baseRows = HomeLayout.resolve(app.session.profile?.homeRows, featured)
+    var selected by remember(pid, kidsApprovals) { mutableStateOf<String?>(null) }
+    var seeAll by remember(pid, kidsApprovals) { mutableStateOf(false) }
+    val download = rememberDownloadStarter(false)
+    fun play(item: ContinueItem) {
+        val e = item.entry
+        if (app.session.profileId != pid || !allowsRef(heroOf(app, e).ref)) return
+        if (item.next == null) resume(e) else {
+            val series = catalog.seriesById[item.next.seriesId] ?: return
+            val all = dev.relay.tv.data.UpNext.ordered(suggestions.episodesOf(series.id).orEmpty())
+            val i = all.indexOfFirst { it.id == e.streamId }
+            if (i >= 0) Playback.episodes(ctx, series, all, i, 0)
+        }
+    }
+    val tvHome = rememberIsTv()
+    val homeMemory = LocalFocusMemory.current
+    var afterRemoval by remember(pid) { mutableStateOf<String?>(null) }
+    LaunchedEffect(afterRemoval, combined) {
+        val target = afterRemoval ?: return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        homeMemory.lastKey = target
+        homeMemory.restoreTick++
+        afterRemoval = null
+    }
+    fun dismiss(item: ContinueItem) {
+        store.dismiss(pid, item.dismissal)
+        app.appScope.launch(Dispatchers.IO) { WatchNext.remove(ctx, pid, item.entry.key) }
+    }
+    fun details(ref: dev.relay.tv.data.TitleRef) {
+        if (!allowsRef(ref)) return
+        if (ref.tv) catalog.seriesById[ref.id]?.let { nav.push(Route.SeriesDetail(it)) }
+        else catalog.movieById[ref.id]?.let { nav.push(Route.MovieDetail(it)) }
+    }
+    if (seeAll) TvDialog({ seeAll = false }, scrollContent = false) {
+        Text("Continue watching", color = Palette.text, fontSize = Type.heading)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            items(combined.size, key = { combined[it].key }) { i ->
+                val item = combined[i]
+                ListRow(listOfNotNull(item.entry.title, item.entry.subtitle).joinToString(" · "),
+                    { seeAll = false; selected = item.key }, key = "all:${item.key}")
+            }
+        }
+        PillButton("Close", { seeAll = false })
+    }
+    combined.firstOrNull { it.key == selected }?.let { item ->
+        val e = item.entry
+        val ref = heroOf(app, e).ref ?: return@let
+        val ep = item.next?.episode ?: e.seriesId?.let { id -> suggestions.episodesOf(id)?.find { it.id == e.streamId } }
+        val first = remember { FocusRequester() }
+        InitialFocus(first)
+        TvDialog({ selected = null }) {
+            Text(e.title, color = Palette.text, fontSize = Type.title)
+            e.subtitle?.let { Text(it, color = Palette.dim) }
+            ListRow(if (item.next == null) "Resume" else "Play next episode", { selected = null; play(item) }, focusRequester = first)
+            if (item.next == null) ListRow("Start from beginning", { selected = null; resume(e.copy(position = 0)) })
+            ListRow(if (ref.tv) "View episodes" else "View details", { selected = null; details(ref) })
+            ListRow(if (ref.tv) "Mark episode as watched" else "Mark movie as watched", {
+                selected = null
+                MarkActions.setWatched(pid, e.key, true, ref.tv, ref.tmdbId?.toIntOrNull()?.takeIf { !ref.tv || ep != null },
+                    ep?.season, ep?.number, e)
+            })
+            if (profile?.kids == false && (!ref.tv || ep != null)) {
+                ListRow(if (ref.tv) "Download episode" else "Download movie", {
+                    selected = null
+                    if (app.session.profileId == pid && app.session.profile?.kids == false && allowsRef(ref)) {
+                        val wanted = if (ref.tv && ep != null) catalog.seriesById[ref.id]?.let { episodeDownload(it, ep) }
+                            else catalog.movieById[ref.id]?.let { movieDownload(it, e.ext) }
+                        if (wanted != null) download(listOf(wanted))
+                    }
+                })
+            }
+            ListRow("Remove from Continue watching", {
+                selected = null
+                removal = Removal("Remove from Continue watching", e.title) {
+                    val index = combined.indexOf(item)
+                    val neighbor = combined.getOrNull(index + 1) ?: combined.getOrNull(index - 1)
+                    if (neighbor != null && tvHome) afterRemoval = "cw:${neighbor.key}"
+                    dismiss(item)
+                }
+            }, textColor = Palette.dim)
+            ListRow("Cancel", { selected = null })
+        }
+    }
+    val baseRows = HomeLayout.resolve(layout, featured).filterNot { combine && it == HomeLayout.UP_NEXT }.let { saved ->
+        if (layout != null) saved else {
+            val first = listOf(HomeLayout.CONTINUE, HomeLayout.UP_NEXT, HomeLayout.RECENT_CHANNELS,
+                HomeLayout.RECOMMENDED, HomeLayout.TOP_MOVIES, HomeLayout.TOP_SERIES, HomeLayout.NEW_MOVIES,
+                HomeLayout.NEW_SERIES, HomeLayout.MY_LIST)
+            first.filter { it in saved } + (saved - first.toSet())
+        }
+    }
     val rows = remember(baseRows, isKids, kidsByAge) {
         if (!isKids || kidsByAge.isEmpty()) baseRows
         else buildList {
@@ -474,9 +574,9 @@ fun HomeTab() {
     }
     val hidden = st.hiddenCats
 
-    val tv = rememberIsTv()
+    val tv = tvHome
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val heroHeight = if (tv) maxHeight * 0.34f else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+    val heroHeight = if (tv) maxHeight * 0.40f else (maxHeight * 0.60f).coerceIn(310.dp, 620.dp)
     val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
     if (tv) HomeHero(hero ?: firstHero, heroHeight, compact = false)
@@ -489,16 +589,25 @@ fun HomeTab() {
         state = app.ui.homeList,
         contentPadding = PaddingValues(top = if (tv) 6.dp else 4.dp, bottom = if (tv) 180.dp else 48.dp),
     ) {
-        if (!tv && firstHero != null) {
+        if (!tv) {
             item(key = "home-featured") {
-                HomeHero(firstHero, heroHeight, compact = true)
-                if (HomeLayout.CONTINUE in rows) {
-                    continueWatching.firstOrNull()?.let { entry ->
-                        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            PillButton("Resume", { resume(entry) }, primary = true)
+                val slides = remember(firstHero, combined, recs, kidsByAge, restrictions, hidden, catalog.libraryVersion) {
+                    buildList<HeroFocus.Title> {
+                        firstHero?.let { add(it) }
+                        for (t in recs.forYou.map { it.title } + kidsByAge.values.flatten().take(8)) {
+                            val image = if (t.tv) catalog.seriesById[t.id]?.cover else catalog.movieById[t.id]?.poster
+                            add(HeroFocus.Title(t.name, image, t))
                         }
-                    }
+                        combined.take(8).forEach { add(heroOf(app, it.entry)) }
+                        if (!isKids) for (i in 0 until 16) {
+                            val m = catalog.moviesByRating.getOrNull(i)
+                            if (m != null && "vod:${m.categoryId}" !in hidden) add(HeroFocus.Title(m.name, m.poster, suggestions.ref(false, m.id)))
+                            val x = catalog.seriesByRating.getOrNull(i)
+                            if (x != null && "series:${x.categoryId}" !in hidden) add(HeroFocus.Title(x.name, x.cover, suggestions.ref(true, x.id)))
+                        }
+                    }.filter { allowsRef(it.ref) }.distinctBy { it.ref?.key }.take(8)
                 }
+                key(pid) { PhoneFeatured(slides, heroHeight, st.rotateFeatured, ::details) }
             }
         }
 
@@ -559,36 +668,18 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.CONTINUE -> Rail(
-                        HomeLayout.label(row), continueWatching, key = { it.key }, hint = "Hold OK to remove",
+                        HomeLayout.label(row), continueWatching, key = { it.key },
+                        headerAction = if (combined.size > 20) ({ PillButton("See all", { seeAll = true }, compact = true, key = "cw:all") }) else null,
                         footer = {
-                            Box(Modifier.height(146.dp).padding(start = 6.dp), contentAlignment = Alignment.Center) {
-                                PillButton(
-                                    "Clear all",
-                                    {
-                                        val n = continueWatching.size
-                                        removal = Removal("Clear Continue watching", "$n title${if (n == 1) "" else "s"} will be taken off this row.") {
-                                            val gone = HistoryEdits.continueEntries(store.history(pid))
-                                            store.clearContinue(pid)
-                                            app.appScope.launch(Dispatchers.IO) { gone.forEach { WatchNext.remove(ctx, pid, it.key) } }
-                                        }
-                                    },
-                                    key = "cw:clear",
-                                )
-                            }
-                        },
-                    ) { e ->
-                        PosterCard(
-                            e.title, e.image, { resume(e) }, key = "cw:${e.key}", width = 260.dp, aspect = 16f / 9f,
-                            subtitle = e.subtitle ?: "${fmtDuration(e.duration - e.position)} left",
-                            progress = e.position.toFloat() / e.duration.coerceAtLeast(1),
-                            onFocused = { hero = heroOf(app, e) },
-                            onLongClick = {
-                                removal = Removal("Remove from Continue watching", e.title) {
-                                    store.removeHistory(pid, e.key)
-                                    app.appScope.launch(Dispatchers.IO) { WatchNext.remove(ctx, pid, e.key) }
+                            PillButton("Clear all", {
+                                removal = Removal("Clear Continue watching", "Hide ${combined.size} titles and keep playback history?") {
+                                    combined.forEach { dismiss(it) }
                                 }
-                            },
-                        )
+                            }, key = "cw:clear")
+                        },
+                    ) { item ->
+                        val focus = heroOf(app, item.entry)
+                        ContinueCard(item, focus, tv, "cw:${item.key}", { play(item) }, { selected = item.key }, { hero = focus })
                     }
                     row == HomeLayout.FAV_CHANNELS -> Rail(HomeLayout.label(row), favChannels, key = { it.id }) { ch ->
                         ChannelTile(
@@ -819,8 +910,8 @@ private fun heroOf(app: RelayApp, e: WatchEntry): HeroFocus.Title {
         "episode" -> e.seriesId?.let { app.suggestions.ref(true, it) }
         else -> null
     }
-    val left = "${fmtDuration(e.duration - e.position)} left"
-    return HeroFocus.Title(e.title, e.image, ref, subtitle = listOfNotNull(e.subtitle, left).joinToString("  ·  "), wide = e.image.takeIf { e.kind == "episode" })
+    val left = ContinueItem.remaining(e.duration, e.position)
+    return HeroFocus.Title(e.title, e.image, ref, subtitle = listOfNotNull(e.subtitle.takeIf { e.kind == "episode" }, left).joinToString("  ·  ").ifBlank { null }, wide = e.image.takeIf { e.kind == "episode" })
 }
 
 /** The hero for an Up next episode. */

@@ -1,9 +1,8 @@
 package dev.relay.tv.ui
 
 /**
- * OK held down on a remote, told apart from OK pressed once. A remote sends one key-down, then (after
- * about half a second) more key-downs with a repeat count above zero, then one key-up. Pure, so the
- * rules can be tested without a remote.
+ * OK held down on a remote, told apart from OK pressed once. A timer handles remotes
+ * without repeats. A delayed release also checks elapsed time.
  */
 class OkPressTracker {
     enum class Result { Nothing, Click, LongClick }
@@ -25,8 +24,19 @@ class OkPressTracker {
         return Result.LongClick
     }
 
-    /** The key-up. A short press clicks; a long press already acted and does not click again. */
-    fun up(): Result {
+    /** Timer and key repeats compete to fire once. */
+    fun timeout(): Result = down(1)
+
+    fun cancel() {
+        pressed = false
+        fired = false
+    }
+
+    fun up(elapsed: Long = 0, threshold: Long = Long.MAX_VALUE): Result {
+        if (elapsed >= threshold && timeout() == Result.LongClick) {
+            cancel()
+            return Result.LongClick
+        }
         val result = if (pressed && !fired) Result.Click else Result.Nothing
         pressed = false
         fired = false

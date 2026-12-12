@@ -1,5 +1,15 @@
 # Relay: what the plans did, and what they found out
 
+## Home preview
+
+On phones, swipe between featured titles and tap **View details**. On TV, move focus to change the artwork, ratings and summary. Open a title for the full ratings list and select **More** to expand a long synopsis.
+
+**Continue watching** shows the time left on a movie or episode. Finish an episode and its card changes to the next available episode. Hold **OK**, press **Menu** or tap **•••** for playback options. Removing a card keeps its playback position. Playing it again brings it back.
+
+Under **Settings → Library & guide → Home screen**, choose whether to include next episodes in Continue watching or keep **Up next** separate. Both rows must be enabled for the combined view. Customized layouts keep separate rows until you opt in. Phones also have a **Rotate featured titles** switch.
+
+Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending verification of a supported data source.
+
 ## UI prerelease
 
 The movie and series details show all available ratings by default, including Rotten Tomatoes critics and audience scores. Badges wrap on narrow screens.

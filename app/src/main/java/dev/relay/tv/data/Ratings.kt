@@ -6,6 +6,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -173,11 +175,17 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
         return cache.get(key)
     }
 
+    // Bound lock storage while coalescing Home, detail and enrichment requests for the same title.
+    private val lookups = Array(64) { Mutex() }
+
     /**
      * Score for a provider title. [tmdbId] comes from the provider or TMDB; without one, MDBList's
      * search is tried with the title and year. Returns the saved score when lookups are paused.
      */
     suspend fun lookup(apiKey: String, key: String, tv: Boolean, tmdbId: String?, title: String, year: String?): Score? =
+        lookups[key.hashCode() and 63].withLock { fetch(apiKey, key, tv, tmdbId, title, year) }
+
+    private suspend fun fetch(apiKey: String, key: String, tv: Boolean, tmdbId: String?, title: String, year: String?): Score? =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) return@withContext null
             val saved = cache.get(key)
@@ -197,6 +205,7 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
                         cache.pauseToday()
                         return@withContext saved
                     }
+                    if (code !in 200..299 || root == null) return@withContext saved
                     MdbList.pickSearch(root, Tmdb.cleanTitle(title), y)
                 }
                 if (id == null) {
@@ -212,7 +221,8 @@ class Ratings(client: OkHttpClient, cacheFile: File?, private val clock: () -> L
                     is MdbList.Reply.Found -> {
                         AppLog.d("Ratings", "$key (tmdb $type $id): critics ${r.critics ?: "-"}, audience ${r.audience ?: "-"}, imdb ${r.imdb ?: "-"}")
                         onMeta?.invoke(key, r)
-                        keep(key, Score(r.critics, r.audience, clock(), y, r.imdb, r.others))
+                        keep(key, Score(r.critics ?: saved?.critics, r.audience ?: saved?.audience, clock(), y,
+                            r.imdb ?: saved?.imdb, saved?.others.orEmpty() + r.others))
                     }
                     MdbList.Reply.NotFound -> keep(key, Score(fetched = clock(), year = y, others = emptyMap()))
                     MdbList.Reply.LimitReached -> {
