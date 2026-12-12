@@ -2,6 +2,8 @@
 
 ## UI prerelease
 
+The movie and series details show all available ratings by default, including Rotten Tomatoes critics and audience scores. Badges wrap on narrow screens.
+
 Phone navigation has five persistent destinations with secondary screens under Profile. Live TV adds a portrait schedule and retains the guide when switching tabs. Browsing retains independent collection positions, and TV focus checks use actual focus events. Back exits unobstructed playback in one press. Series downloads use clearer episode and season actions, and bulk watched changes require confirmation.
 
 

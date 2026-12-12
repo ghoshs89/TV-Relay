@@ -6,6 +6,7 @@ import dev.relay.tv.ui.LocalNav
 import dev.relay.tv.ui.Nav
 import dev.relay.tv.ui.Route
 import dev.relay.tv.ui.SeriesDetailScreen
+import dev.relay.tv.ui.MovieDetailScreen
 import dev.relay.tv.ui.RelayTheme
 import android.app.UiModeManager
 import android.content.Context
@@ -16,6 +17,7 @@ import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasClickAction
@@ -129,6 +131,13 @@ class DocumentationScreenshotsTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val series = app.catalog.series.first { app.catalog.restrictions(app.session.restrict(app.store.settings)).allowsTitle(true, it.id) }
+                app.ratings.cache.put(
+                    "s:${series.id}",
+                    dev.relay.tv.data.Score(
+                        critics = 96, audience = 90, fetched = System.currentTimeMillis(),
+                        imdb = 7.4, others = mapOf("tmdb" to 75, "letterboxd" to 74),
+                    ),
+                )
                 val nav = Nav(Route.SeriesDetail(series))
                 activity.setContent {
                     RelayTheme {
@@ -136,6 +145,8 @@ class DocumentationScreenshotsTest {
                     }
                 }
             }
+            checkRatingsVisible()
+            capture(folder, "series-ratings-$layout", settleMs = 300)
             waitFor("Download…")
             compose.onNodeWithText("Download…").performScrollTo().performClick()
             waitFor("One episode")
@@ -148,6 +159,20 @@ class DocumentationScreenshotsTest {
             compose.onNodeWithText("Back").performClick()
             compose.onNodeWithText("Cancel").performClick()
             assertTrue(dev.relay.tv.data.DownloadCenter.list().isEmpty())
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val access = app.catalog.restrictions(app.session.restrict(app.store.settings))
+                val movie = app.catalog.movies.take(3000).first { access.allowsTitle(false, it.id) }
+                val nav = Nav(Route.MovieDetail(movie))
+                activity.setContent {
+                    RelayTheme {
+                        CompositionLocalProvider(LocalNav provides nav) { MovieDetailScreen(movie) }
+                    }
+                }
+            }
+            checkRatingsVisible()
+            capture(folder, "movie-ratings-$layout", settleMs = 300)
         }
         if (layout == "tv") {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -451,6 +476,13 @@ class DocumentationScreenshotsTest {
             throw AssertionError("The child should be able to play the individually approved NR title")
         } finally {
             instrumentation.runOnMainSync { PlayerActivity.current?.get()?.finish() }
+        }
+    }
+
+    private fun checkRatingsVisible() {
+        for (rating in listOf("7.4", "96%", "90%", "3.7")) {
+            waitFor(rating)
+            compose.onNodeWithText(rating).assertIsDisplayed()
         }
     }
 

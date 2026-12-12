@@ -244,7 +244,7 @@ fun MovieDetailScreen(m: Movie) {
                     MetaLine(meta, cert)
                     if (hasRatings) {
                         Spacer(Modifier.height(10.dp))
-                        DetailRatings(shownScore, tmdb?.rating, scrollable = portrait)
+                        RatingsRow(shownScore, tmdb?.rating, badges = portrait)
                     }
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
@@ -626,7 +626,7 @@ fun SeriesDetailScreen(s: Series) {
                     MetaLine(meta, cert)
                     if (hasRatings) {
                         Spacer(Modifier.height(10.dp))
-                        DetailRatings(shownScore, tmdb?.rating, scrollable = portrait)
+                        RatingsRow(shownScore, tmdb?.rating, badges = portrait)
                     }
                     Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
                     if (portrait) {
