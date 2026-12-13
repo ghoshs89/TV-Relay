@@ -259,6 +259,28 @@ fun HomeScreen() {
                 if (runCatching { requesters.getValue(activeDest).requestFocus() }.isSuccess) return@LaunchedEffect
             }
         }
+        var lastTab by remember { mutableStateOf(ui.tab) }
+        LaunchedEffect(ui.tab, onTop, blockedKid) {
+            if (!onTop || blockedKid != null) return@LaunchedEffect
+            if (ui.tab == lastTab) return@LaunchedEffect
+            lastTab = ui.tab
+            // Sidebar-driven switches keep focus on the sidebar item until the viewer presses Right.
+            // Programmatic tab switches while focus is in page content move focus straight into the new page.
+            if (sidebarFocused) return@LaunchedEffect
+            val targetMemory = ui.tabFocus(ui.tab)
+            val input = NavigationInput.version
+            withTimeoutOrNull(2_000) {
+                snapshotFlow {
+                    targetMemory.registrationVersion
+                    targetMemory.hasAnyTarget()
+                }.first { it }
+            } ?: return@LaunchedEffect
+            repeat(6) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (NavigationInput.version != input || !onTop || sidebarFocused) return@LaunchedEffect
+                if (targetMemory.restoreOrFirst()) return@LaunchedEffect
+            }
+        }
     }
 
     if (blockedKid != null) {

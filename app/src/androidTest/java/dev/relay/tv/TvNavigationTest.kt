@@ -600,15 +600,12 @@ class TvNavigationTest {
             step("Home", "Right into content ($homeFocus)")
 
             // Switch to unvisited Live TV (tab = 1), Movies (tab = 2), and Settings (tab = 5).
-            // InitialFocus on TvSidebar must NOT re-fire just because the new tab has lastKey == null.
+            // InitialFocus on TvSidebar must NOT re-fire; focus stays on the page and Left can later reach TvSidebar.
             for ((tab, marker) in listOf(1 to "Sort & filter", 2 to "Filter ▾", 5 to "About & diagnostics")) {
-                scenario.onActivity { app.ui.tab = tab }
-                if (device.wait(Until.findObject(By.textContains(marker)), 10_000) == null) {
-                    throw AssertionError("Tab $tab ($marker) must open; showing: ${onScreen()}")
-                }
-                Thread.sleep(1_000)
-                if (FocusProbe.lastKey == FocusProbe.NO_KEY || device.findObject(By.text("My list")) != null) {
-                    throw AssertionError("Tab $tab: switching to an unvisited tab must not reopen TvSidebar (focus=${FocusProbe.lastKey}; showing=${onScreen()})")
+                openTab(scenario, tab = tab, ready = marker, name = "Tab$tab")
+                val landed = pressUntil(8, { Thread.sleep(200) }) { k -> k != null && k != FocusProbe.NO_KEY }
+                if (landed == null || landed == FocusProbe.NO_KEY || device.findObject(By.text("My list")) != null) {
+                    throw AssertionError("Tab $tab: switching from content to unvisited tab must focus page and keep TvSidebar collapsed (focus=$landed; showing=${onScreen()})")
                 }
                 step("Tab$tab", "after switching from Home")
             }

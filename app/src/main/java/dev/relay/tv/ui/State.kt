@@ -242,6 +242,8 @@ class FocusMemory {
 
     internal fun hasTarget(key: String): Boolean = requesters.containsKey(key)
 
+    internal fun hasAnyTarget(): Boolean = requesters.isNotEmpty()
+
     fun register(key: String, requester: FocusRequester) {
         requesters[key] = requester
         registrationVersion++
@@ -250,6 +252,10 @@ class FocusMemory {
     fun unregister(key: String, requester: FocusRequester) {
         if (requesters[key] === requester) {
             requesters.remove(key)
+            if (focusedKey == key) {
+                focusedKey = null
+                if (FocusProbe.lastKey == key) FocusProbe.lastKey = null
+            }
             registrationVersion++
         }
     }

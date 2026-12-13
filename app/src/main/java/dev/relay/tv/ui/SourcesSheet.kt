@@ -184,19 +184,6 @@ fun SourcesSheet(
             state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (short) {
-                item(key = "src:legend") {
-                    Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
-                            fontSize = Type.caption, color = Palette.dim,
-                        )
-                        if (!state.loading && !(state.ranked.isEmpty() && onlyChosen)) {
-                            state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
-                        }
-                    }
-                }
-            }
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -247,6 +234,19 @@ fun SourcesSheet(
                                     playIptv()
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (short) {
+                item(key = "src:legend") {
+                    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
+                            fontSize = Type.caption, color = Palette.dim,
+                        )
+                        if (!state.loading && !(state.ranked.isEmpty() && onlyChosen)) {
+                            state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
                         }
                     }
                 }
