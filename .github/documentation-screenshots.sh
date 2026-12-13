@@ -30,9 +30,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 adb logcat -c || true
-adb shell am instrument -w -r \
+# Keep gallery progress visible on the runner even if instrumentation stops responding.
+adb logcat -v brief -s RelayTest:I AndroidRuntime:E &
+gallery_log=$!
+trap 'kill "$gallery_log" "$provider" 2>/dev/null || true' EXIT
+timeout 9m adb shell am instrument -w -r \
   -e class dev.relay.tv.DocumentationScreenshotsTest -e gallery "$layout" \
-  dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/instrumentation.log"
+  dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/instrumentation.log" || true
 gallery_ok=0
 grep -qF 'OK (1 test)' "$fixture/instrumentation.log" && gallery_ok=1
 # Extra captures are best effort: say which were skipped and why.
@@ -51,8 +55,8 @@ done
 # On the TV layout, also check that the remote can move through Live TV, Movies and Series.
 nav_ok=1
 if [ "$layout" = tv ]; then
-  adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest \
-    dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/navigation.log"
+  timeout 9m adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest \
+    dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/navigation.log" || true
   grep -qE '^OK \([0-9]+ tests?\)' "$fixture/navigation.log" || nav_ok=0
 fi
 
@@ -62,7 +66,7 @@ if [ "$gallery_ok" = 0 ] || [ "$nav_ok" = 0 ]; then
   grep -E "Relay/|RelayTest|dev\.relay|AndroidRuntime|FATAL|ANR" "$fixture/logcat.txt" | tail -400 || true
   echo "::endgroup::"
   echo "::group::Screen when the tests ended"
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | python3 tools/bench/uidump.py || true
+  timeout 20s adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | python3 tools/bench/uidump.py || true
   echo "::endgroup::"
   python3 - "$fixture" "$layout" "$gallery_ok" "$nav_ok" <<'PY' || true
 import re, sys

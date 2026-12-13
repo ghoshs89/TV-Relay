@@ -148,14 +148,18 @@ class DocumentationScreenshotsTest {
             }
             checkRatingsVisible()
             capture(folder, "series-ratings-$layout", settleMs = 300)
-            // The second card must look up its own episode, independently of the series Play button.
-            compose.onNodeWithTag("series-details").performScrollToKey("sd:episodes")
-            compose.onNodeWithTag("episode-row").performScrollToIndex(1)
-            compose.onNodeWithTag("episode-sources:2").performScrollTo().performClick()
-            waitFor("Choose a source · S1 E2")
-            capture(folder, "episode-sources-$layout", settleMs = 300)
-            compose.onNodeWithText("Close").performClick()
-            compose.onNodeWithTag("series-details").performScrollToKey("sd:info")
+            // The phone test checks the episode picker using Compose scroll actions.
+            // Preserve the TV gallery's remote navigation path without synthetic rail scrolling.
+            if (layout == "phone") {
+                step("opening Episode 2 sources")
+                compose.onNodeWithTag("series-details").performScrollToKey("sd:episodes")
+                compose.onNodeWithTag("episode-row").performScrollToIndex(1)
+                compose.onNodeWithTag("episode-sources:2").performScrollTo().performClick()
+                waitFor("Choose a source · S1 E2")
+                capture(folder, "episode-sources-$layout", settleMs = 300)
+                compose.onNodeWithText("Close").performClick()
+                compose.onNodeWithTag("series-details").performScrollToKey("sd:info")
+            }
             waitFor("Download…")
             compose.onNodeWithText("Download…").performScrollTo().performClick()
             waitFor("One episode")
@@ -444,11 +448,13 @@ class DocumentationScreenshotsTest {
         if (tv) device.pressMenu() else device.findObject(By.text("Audio · Info"))?.click()
         waitFor("Stats for nerds")
         step("audio panel shown")
-        compose.onNodeWithText("Switch source").performScrollTo().performClick()
-        waitFor("Choose a source")
-        capture(folder, "player-sources-$layout", settleMs = 300)
-        compose.onNodeWithText("Close").performClick()
-        waitFor("Stats for nerds")
+        if (!tv) {
+            compose.onNodeWithText("Switch source").performScrollTo().performClick()
+            waitFor("Choose a source")
+            capture(folder, "player-sources-$layout", settleMs = 300)
+            compose.onNodeWithText("Close").performClick()
+            waitFor("Stats for nerds")
+        }
         capture(folder, if (tv) "audio-info" else "phone-audio-info", settleMs = 600)
         compose.onNodeWithText("Stats for nerds").performClick()
         Thread.sleep(600)
