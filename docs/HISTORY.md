@@ -1,5 +1,13 @@
 # Relay: what the plans did, and what they found out
 
+## Relay 2.0 stable release
+
+Relay 2.0 promotes the `modern-watch-next` work into the stable release stream using `2.0.<runNumber>` version names alongside monotonic numeric `versionCode = runNumber`, allowing installed `1.0.x` clients (`UpdateRequest.parseVersionCode`) to auto-update directly to Relay 2.0 without an intermediate bridge build.
+
+- **TV focus stability:** replaced `InitialFocus(..., allowed = onTop && lastKey == null)` in [`HomeScreen`](../app/src/main/java/dev/relay/tv/ui/Home.kt) with startup-only `LaunchedEffect(Unit)` so switching to an unvisited tab never yanks focus back into `TvSidebar`; cleared `FocusProbe.lastKey` on blur in [`FocusMemory`](../app/src/main/java/dev/relay/tv/ui/State.kt); added regression coverage in `TvNavigationTest` and strict non-touch/on-page focus assertions in `DocumentationScreenshotsTest`.
+- **Phone dialog & detail polish:** compacted `TvDialog` vertical padding/spacing on short landscape phones (`maxHeight < 480.dp`), moved `SourcesSheet` Close to the header row and legend into the scrollable list on short screens so source rows remain visible, and stacked/compacted `SourcesButton` cleanly on narrow (`< 400.dp`) portrait phone detail screens.
+- **Catalog locking & build hygiene:** synchronized legacy list compression and `Catalog.clear()` renames on `filesLock` (guarded by `snapGen`), added `@file:OptIn(coil.annotation.ExperimentalCoilApi::class)` in `StorageSettings.kt`, added `aapt2 dump badging` version metadata verification in CI, and added `v1.0.246` + `v1.0.263` signed upgrade baselines.
+
 ## Plan 9: storage, focus jumps, TV and phone alignment (prerelease after 1.0.259)
 
 Plan 9 was written against 1.0.246; each claim was checked against 1.0.259 first.

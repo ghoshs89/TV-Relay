@@ -1,3 +1,5 @@
+@file:OptIn(coil.annotation.ExperimentalCoilApi::class)
+
 package dev.relay.tv.ui
 
 import android.text.format.Formatter

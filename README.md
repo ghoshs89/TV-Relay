@@ -15,17 +15,17 @@
 
 Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-The screenshots and instructions below follow the **current stable release**. Since 1.0.188 it brings **TorBox and add-on sources** (with Stremio and Nuvio import), **Choose a source** quality badges and filters, the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, and the loading poster. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+The screenshots and instructions below follow **Relay 2.0** (the current stable release). Updating directly from any `1.0.x` release brings **TorBox and add-on sources** (with Stremio and Nuvio import, **Episode sources**, and in-player **Switch source**), the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, the loading poster, and **compact compressed catalog & image storage** with rock-solid TV focus retention. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
-## Episode sources preview
+## Episode sources
 
 With TorBox or a stream add-on configured, open a series, choose a season and select **Sources** on the episode you want. You can also hold OK on the episode and choose **Choose source** from its options.
 
 During movie or episode playback, open the player options and choose **Switch source**. Relay keeps the episode queue, playback position and pause state. If the new copy fails before it is ready, Relay tries the previous copy again.
 
-## Navigation and storage preview
+## Navigation and storage
 
-The navigation and storage prerelease restores the selected tab after Android recreates Relay. It also cancels pending grid focus when you use the remote, and gives Live TV labels more room at larger text sizes.
+Relay 2.0 restores the selected tab after Android recreates the app, keeps TV focus stable on the page without yanking it back to the sidebar when switching tabs or loading metadata, and gives Live TV labels more room at larger text sizes.
 
 Open **Settings → Storage & performance** to see the artwork, metadata, IPTV catalogue, external TV guide, Live TV pause buffer and downloads measured separately. **Clear artwork and metadata cache** clears saved images and the saved TMDB answers; your library, guide and downloads stay. Relay limits cached artwork to 48 MiB, or 24 MiB on devices that Android classifies as low RAM.
 
@@ -39,7 +39,7 @@ What Relay keeps on the device, and how it stays small:
 
 Focus stays where you left it while languages and details load in the background: rows are no longer rebuilt from scratch, and the sidebar only takes focus when you press Left (or Back).
 
-## Home preview
+## Home
 
 On phones, swipe between featured titles and tap **View details**. On TV, move focus to change the artwork, ratings and summary. Open a title for the full ratings list and select **More** to expand a long synopsis.
 
@@ -68,7 +68,7 @@ Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending veri
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/guide.jpg"><img src="docs/screenshots/guide.jpg" alt="Live programme listings on a timeline"></a><br><sub><b>Guide</b> · live programme listings on a timeline</sub></td>
-    <td width="50%"><a href="docs/screenshots/settings.jpg"><img src="docs/screenshots/settings.jpg" alt="Seven categories for common and advanced controls"></a><br><sub><b>Settings</b> · seven categories for common and advanced controls</sub></td>
+    <td width="50%"><a href="docs/screenshots/settings.jpg"><img src="docs/screenshots/settings.jpg" alt="Eight categories for common and advanced controls"></a><br><sub><b>Settings</b> · eight categories for common and advanced controls</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/movies.jpg"><img src="docs/screenshots/movies.jpg" alt="Movies in rows, with a hero for the focused title"></a><br><sub><b>Movies</b> · rows with See all, Filter ▾, and Categories ▾</sub></td>
@@ -131,7 +131,7 @@ Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending veri
 4. On the computer:
    ```
    adb connect 192.168.x.x:5555
-   adb install -r Relay-1.0.N.apk
+   adb install -r Relay-2.0.N.apk
    adb shell appops set dev.relay.tv REQUEST_INSTALL_PACKAGES allow
    ```
    Accept the prompt on the TV the first time. The last line lets Relay install its own updates.
@@ -163,13 +163,13 @@ Open the APK from the Releases page and allow your browser to install apps when 
 
 If your provider gives separate addresses for use with and without a VPN, enter all of them on the sign-in screen (pasting the provider's whole message marks which are for a VPN). Relay then tries the servers that suit the device's connection first and keeps the others as a last resort, and it notices when a VPN is turned on or off. Settings → Account & sync lists every server with its mark and state; press one to change its mark.
 
-### UI prerelease navigation
+### Tab navigation and playback shortcuts
 
-The UI prerelease keeps the guide, search and browse collections in place when you switch tabs. On phones, the **Profile** menu contains My list, Downloads, Settings and profile switching. The Live TV guide shows a channel schedule in portrait, with the timeline on TV and in wider windows.
+Relay keeps the guide, search and browse collections in place when you switch tabs. On phones, the **Profile** menu contains My list, Downloads, Settings and profile switching. The Live TV guide shows a channel schedule in portrait, with the timeline on TV and in wider windows.
 
 During playback, **Back** dismisses an open overlay first. With overlays closed, one press returns to where playback started. Open **Channels** in the live player to use **Previous channel** when available. To save a series offline, open **Download…**, then choose **One episode** or **Whole season**.
 
-[Phone download chooser screenshot](docs/screenshots/series-download-phone-preview.jpg) · [UI modernization preview guide](https://github.com/ghoshs89/TV-Relay/wiki/UI-Modernization-Preview)
+[Phone download chooser screenshot](docs/screenshots/series-download-phone-preview.jpg) · [UI navigation guide](https://github.com/ghoshs89/TV-Relay/wiki/UI-Modernization-Preview)
 
 ## Getting around
 

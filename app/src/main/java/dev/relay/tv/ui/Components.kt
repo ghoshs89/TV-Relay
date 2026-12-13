@@ -1006,15 +1006,16 @@ fun TvDialog(
         CompositionLocalProvider(LocalFocusEnabled provides true, LocalFocusMemory provides dialogMemory) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val narrow = maxWidth < 520.dp
+                val short = maxHeight < 480.dp
                 Column(
                     Modifier
-                        .padding(horizontal = if (narrow) 12.dp else 24.dp)
+                        .padding(horizontal = if (narrow) 12.dp else 24.dp, vertical = if (short) 8.dp else 0.dp)
                         .widthIn(max = width)
                         .fillMaxWidth()
                         .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                         .background(Palette.surface, RoundedCornerShape(16.dp))
-                        .padding(if (narrow) 18.dp else 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
+                        .padding(horizontal = if (narrow) 18.dp else 28.dp, vertical = if (short) 14.dp else if (narrow) 18.dp else 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else if (narrow) 10.dp else 14.dp),
                     content = content,
                 )
             }

@@ -49,6 +49,9 @@ class UpdateRequestTest {
         assertEquals(140, UpdateRequest.parseVersionCode("v1.0.140"))
         assertEquals(140, UpdateRequest.parseVersionCode("v1.0.140-beta"))
         assertEquals(140, UpdateRequest.parseVersionCode("1.0.140-rc1"))
+        assertEquals(265, UpdateRequest.parseVersionCode("v2.0.265"))
+        assertEquals(265, UpdateRequest.parseVersionCode("2.0.265"))
+        assertEquals(265, UpdateRequest.parseVersionCode("v2.0.265-beta"))
         assertNull(UpdateRequest.parseVersionCode("latest"))
     }
 
@@ -60,5 +63,15 @@ class UpdateRequestTest {
 
         assertEquals(135, UpdateRequest.pickRelease(listOf(draft, beta, stable), includePrereleases = false)?.versionCode)
         assertEquals(142, UpdateRequest.pickRelease(listOf(draft, beta, stable), includePrereleases = true)?.versionCode)
+    }
+
+    @Test
+    fun majorVersionReleaseSupersedesPrior1xStableAndPrerelease() {
+        val stable1x = UpdateRequest.ReleaseCandidate(246, "v1.0.246", "", "https://dl/246.apk", 1, draft = false, prerelease = false)
+        val pre1x = UpdateRequest.ReleaseCandidate(263, "v1.0.263", "", "https://dl/263.apk", 1, draft = false, prerelease = true)
+        val major2x = UpdateRequest.ReleaseCandidate(265, "v2.0.265", "", "https://dl/265.apk", 1, draft = false, prerelease = false)
+
+        assertEquals(265, UpdateRequest.pickRelease(listOf(pre1x, major2x, stable1x), includePrereleases = false)?.versionCode)
+        assertEquals(265, UpdateRequest.pickRelease(listOf(pre1x, major2x, stable1x), includePrereleases = true)?.versionCode)
     }
 }

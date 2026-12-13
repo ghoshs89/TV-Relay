@@ -250,16 +250,28 @@ fun MovieDetailScreen(m: Movie) {
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
                         val showSources = sourcesEnabled()
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            PillButton(
-                                if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
-                                { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
-                            )
-                            if (showSources) SourcesButton(sources, "md:sources")
-                            if (resumable && !showSources) {
-                                PillButton("Restart", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
+                        if (showSources && maxWidth < 400.dp) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillButton(
+                                    if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
+                                    { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
+                                )
+                                SourcesButton(sources, "md:sources", modifier = Modifier.fillMaxWidth(), compact = true, fill = true)
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PillButton(
+                                    if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
+                                    { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
+                                )
+                                if (showSources) SourcesButton(sources, "md:sources", compact = true)
+                                if (resumable && !showSources) {
+                                    PillButton("Restart", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
+                                }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -654,20 +666,33 @@ fun SeriesDetailScreen(s: Series) {
                     Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
                     if (portrait) {
                         val showSources = sourcesEnabled()
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (nextEp != null) {
-                                val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
-                                else "Play S${nextEp.season} E${nextEp.number}"
-                                PillButton(
-                                    label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
-                                    modifier = Modifier.weight(1f),
-                                    icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
-                                )
-                                if (showSources) SourcesButton(sources, "sd:sources")
-                                if (nextResume > 0 && !showSources) {
-                                    PillButton("Restart", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
+                        if (nextEp != null) {
+                            val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
+                            else "Play S${nextEp.season} E${nextEp.number}"
+                            if (showSources && maxWidth < 400.dp) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PillButton(
+                                        label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
+                                    )
+                                    SourcesButton(sources, "sd:sources", modifier = Modifier.fillMaxWidth(), compact = true, fill = true)
                                 }
-                            } else if (info == null && !failed) {
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    PillButton(
+                                        label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
+                                    )
+                                    if (showSources) SourcesButton(sources, "sd:sources", compact = true)
+                                    if (nextResume > 0 && !showSources) {
+                                        PillButton("Restart", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
+                                    }
+                                }
+                            }
+                        } else if (info == null && !failed) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(Modifier.size(28.dp), color = Palette.accent, strokeWidth = 2.dp)
                             }
                         }

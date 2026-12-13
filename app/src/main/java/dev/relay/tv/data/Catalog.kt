@@ -367,11 +367,16 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     private fun compressLegacyListsLater() {
         if (actions.none { CatalogFiles.plain(dir, it).isFile }) return
         val scope = appScope ?: return
+        val gen = snapGen.get()
         scope.launch(Dispatchers.IO) {
             delay(DeviceTier.current.snapshotDelayMs)
-            val old = stamps()
-            val new = compressLegacyLists(old) ?: return@launch
-            if (new != old && !LibrarySnapshot.restamp(snapFile, old, new)) AppLog.w("Catalog", "Saved copy not restamped after compressing")
+            synchronized(filesLock) {
+                if (snapGen.get() != gen) return@synchronized
+                val old = stamps()
+                val new = compressLegacyLists(old) ?: return@synchronized
+                if (snapGen.get() != gen) return@synchronized
+                if (new != old && !LibrarySnapshot.restamp(snapFile, old, new)) AppLog.w("Catalog", "Saved copy not restamped after compressing")
+            }
         }
     }
 
@@ -686,9 +691,14 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         val deadDir = File(ctx.filesDir, "catalog_del_${System.nanoTime()}")
         val deadLearned = File(ctx.filesDir, "learned_del_${System.nanoTime()}")
         val deadMeta = File(ctx.filesDir, "meta_del_${System.nanoTime()}")
-        val renamedDir = currentDir.exists() && currentDir.renameTo(deadDir)
-        val renamedLearned = learnedFile.exists() && learnedFile.renameTo(deadLearned)
-        val renamedMeta = learnedMetaFile.exists() && learnedMetaFile.renameTo(deadMeta)
+        val (renamedDir, renamedLearned, renamedMeta) = synchronized(filesLock) {
+            snapGen.incrementAndGet()
+            Triple(
+                currentDir.exists() && currentDir.renameTo(deadDir),
+                learnedFile.exists() && learnedFile.renameTo(deadLearned),
+                learnedMetaFile.exists() && learnedMetaFile.renameTo(deadMeta),
+            )
+        }
         val cleanup = {
             if (renamedDir) deadDir.deleteRecursively() else currentDir.deleteRecursively()
             if (renamedLearned) deadLearned.delete() else learnedFile.delete()

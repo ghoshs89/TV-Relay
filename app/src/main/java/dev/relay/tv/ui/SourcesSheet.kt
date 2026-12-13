@@ -160,17 +160,43 @@ fun SourcesSheet(
     }
     val shown = remember(state.ranked, filter) { SourceGroups.apply(state.ranked, filter) }
     TvDialog(close, width = 720.dp, scrollContent = false) {
-        Text(if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
+        val sheetTitle = if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
+        if (short) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(sheetTitle, Modifier.weight(1f).padding(end = 8.dp), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PillButton("Close", close, key = "src:close", compact = true)
+            }
+        } else {
+            Text(sheetTitle, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        }
         SourceFilters(state.ranked, filter) { filter = it }
-        Text(
-            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
-            fontSize = Type.caption, color = Palette.dim,
-        )
+        if (!short) {
+            Text(
+                "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
+                fontSize = Type.caption, color = Palette.dim,
+            )
+        }
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else if (state.ranked.isEmpty() && onlyChosen) {
             Text("No sources available for this title.", fontSize = Type.small, color = Palette.dim)
-        } else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
+        } else if (!short) {
+            state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
+        }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (short) {
+                item(key = "src:legend") {
+                    Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
+                            fontSize = Type.caption, color = Palette.dim,
+                        )
+                        if (!state.loading && !(state.ranked.isEmpty() && onlyChosen)) {
+                            state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
+                        }
+                    }
+                }
+            }
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -226,7 +252,7 @@ fun SourcesSheet(
                 }
             }
         }
-        PillButton("Close", close, key = "src:close")
+        if (!short) PillButton("Close", close, key = "src:close")
     }
     details?.let { s -> SourceDetails(s, caps, state.runtimeSec) { details = null } }
     confirm?.let { s ->
@@ -509,8 +535,21 @@ fun iptvSource(id: String, streamId: String, nameAndCategory: String): Source {
 
 /** "Sources (5)", or "Sources…" while still looking. Opens the sheet. */
 @Composable
-fun SourcesButton(state: SourcesState, key: String) {
+fun SourcesButton(
+    state: SourcesState,
+    key: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    fill: Boolean = false,
+) {
     val n = state.ranked.size
-    PillButton(if (state.loading) "Sources…" else if (n > 0) "Sources ($n)" else "Sources", { state.open = true }, key = key)
+    PillButton(
+        if (state.loading) "Sources…" else if (n > 0) "Sources ($n)" else "Sources",
+        { state.open = true },
+        modifier = modifier,
+        key = key,
+        compact = compact,
+        fill = fill,
+    )
 }
 

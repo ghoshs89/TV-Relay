@@ -248,9 +248,18 @@ fun HomeScreen() {
             if (tv) runCatching { requesters.getValue(Dest.HOME).requestFocus() }
         }
     }
-    // On a TV the sidebar's current item gets focus first; Right goes into the content.
-    if (tv && blockedKid == null) InitialFocus(requesters.getValue(activeDest),
-        allowed = onTop && ui.activeFocus().lastKey == null)
+    // On a TV the sidebar's current item gets focus once on startup; switching tabs must not yank focus back into it.
+    if (tv && blockedKid == null) {
+        LaunchedEffect(Unit) {
+            if (!onTop || ui.activeFocus().lastKey != null) return@LaunchedEffect
+            val input = NavigationInput.version
+            repeat(6) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (NavigationInput.version != input || !onTop || ui.activeFocus().lastKey != null) return@LaunchedEffect
+                if (runCatching { requesters.getValue(activeDest).requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+        }
+    }
 
     if (blockedKid != null) {
         KidsBlocker(blockedKid, switchProfile)

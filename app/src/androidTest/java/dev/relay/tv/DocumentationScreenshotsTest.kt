@@ -196,12 +196,11 @@ class DocumentationScreenshotsTest {
             }
         }
         if (layout == "tv") {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Continue watching")
                 waitFor("left", substring = true)
-                focusOn(null)
-                compose.onAllNodes(hasText("left", substring = true) and androidx.compose.ui.test.hasClickAction()).onFirst()
-                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
+                focusOn("left", substring = true)
                 capture(folder, "home", settleMs = 300)
                 // A remote that never repeats should open the menu before release.
                 val down = android.os.SystemClock.uptimeMillis()
@@ -292,13 +291,28 @@ class DocumentationScreenshotsTest {
      * until the focus probe shows a page item still holding it. Falls back to the remote's keys.
      */
     private fun focusOn(label: String?, substring: Boolean = true, settleMs: Long = 5_000, minTop: Float = 0f) {
+        val instr = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instr.setInTouchMode(false)
         Thread.sleep(settleMs)
-        val pageItem = androidx.compose.ui.test.SemanticsMatcher("a focusable item on the page") {
-            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left > 450f && it.boundsInRoot.top >= minTop
+        val focusableNode = androidx.compose.ui.test.SemanticsMatcher("focusable") {
+            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
         }
+        val pageItem = androidx.compose.ui.test.SemanticsMatcher("a focusable item on the page") {
+            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left > 160f && it.boundsInRoot.top >= minTop
+        }
+        fun focusedOnPage(): Boolean = runCatching {
+            compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().any { it.boundsInRoot.left > 160f }
+        }.getOrDefault(false)
         repeat(5) { attempt ->
+            instr.setInTouchMode(false)
             try {
-                val target = if (label != null) compose.onAllNodes(hasText(label, substring = substring)).onFirst() else compose.onAllNodes(pageItem).onFirst()
+                val target = if (label != null) {
+                    val labeled = compose.onAllNodes(hasText(label, substring = substring) and focusableNode)
+                    if (labeled.fetchSemanticsNodes().isNotEmpty()) labeled.onFirst()
+                    else compose.onAllNodes(hasText(label, substring = substring)).onFirst()
+                } else {
+                    compose.onAllNodes(pageItem).onFirst()
+                }
                 target.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
             } catch (e: Throwable) {
                 try {
@@ -311,15 +325,18 @@ class DocumentationScreenshotsTest {
             }
             Thread.sleep(1_500)
             val first = dev.relay.tv.ui.FocusProbe.lastKey
-            if (first != null && first != dev.relay.tv.ui.FocusProbe.NO_KEY) {
+            if (first != null && first != dev.relay.tv.ui.FocusProbe.NO_KEY && focusedOnPage()) {
                 Thread.sleep(1_500)
-                if (dev.relay.tv.ui.FocusProbe.lastKey == first) {
+                if (dev.relay.tv.ui.FocusProbe.lastKey == first && focusedOnPage()) {
                     step("focused \"$label\" ($first) after ${attempt + 1} tries")
                     return
                 }
             }
+            if (dev.relay.tv.ui.FocusProbe.lastKey == dev.relay.tv.ui.FocusProbe.NO_KEY || !focusedOnPage()) {
+                leaveSidebar()
+            }
         }
-        step("focus on \"$label\" didn't hold (probe: ${dev.relay.tv.ui.FocusProbe.lastKey})")
+        throw AssertionError("focusOn(\"$label\") did not hold on page (probe: ${dev.relay.tv.ui.FocusProbe.lastKey}, focusedOnPage: ${focusedOnPage()})")
     }
 
     /** Moves focus out of the expanded sidebar into the page with the remote's keys (the fallback). */

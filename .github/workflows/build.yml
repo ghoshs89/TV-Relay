@@ -29,6 +29,7 @@ env:
   # Builds fail if the APK is signed with anything else.
   RELAY_CERT_SHA256: 165d1842e00291d7adc2dcab4f76604bc6372ac3cdf151ced8486ff00c2a6b82
   RELAY_TELEMETRY_URL: ${{ vars.RELAY_TELEMETRY_URL }}
+  RELAY_VERSION_SERIES: "2.0"
 
 # Each job gets only what it needs. Only "publish" can write to the repository, and it runs no code
 # from the repository: it checks the APK that "build" made and attaches it to a release. The signing
@@ -91,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: reports-1.0.${{ github.run_number }}
+          name: reports-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}
           path: |
             app/build/reports/tests/
             app/build/test-results/
@@ -146,6 +147,17 @@ jobs:
           fi
           echo "APK signature verified."
 
+      - name: Verify APK version metadata
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          AAPT2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
+          BADGING=$("$AAPT2" dump badging "$APK" | head -n 5)
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "versionCode='${{ github.run_number }}'" || { echo "::error::Unexpected versionCode in APK"; exit 1; }
+          echo "$BADGING" | grep -q "versionName='${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}'" || { echo "::error::Unexpected versionName in APK"; exit 1; }
+          echo "APK version metadata verified (${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }} / code ${{ github.run_number }})."
+
       - name: Check the release APK has no benchmark code
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
@@ -158,14 +170,14 @@ jobs:
         id: apk
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk "out/Relay-1.0.${{ github.run_number }}.apk"
-          SUM=$(sha256sum "out/Relay-1.0.${{ github.run_number }}.apk" | cut -d' ' -f1)
+          cp app/build/outputs/apk/release/*.apk "out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk"
+          SUM=$(sha256sum "out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk" | cut -d' ' -f1)
           echo "sha256=$SUM" >> "$GITHUB_OUTPUT"
           echo "APK SHA-256: $SUM"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Relay-1.0.${{ github.run_number }}
+          name: Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}
           path: out/*.apk
           retention-days: 30
 
@@ -184,12 +196,12 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Relay-1.0.${{ github.run_number }}
+          name: Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}
           path: out
 
       - name: Check this is the APK that was built
         run: |
-          SUM=$(sha256sum "out/Relay-1.0.${{ github.run_number }}.apk" | cut -d' ' -f1)
+          SUM=$(sha256sum "out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk" | cut -d' ' -f1)
           if [ "$SUM" != "${{ needs.build.outputs.sha256 }}" ]; then echo "::error::APK changed between jobs."; exit 1; fi
           echo "APK SHA-256 matches the build: $SUM"
 
@@ -216,6 +228,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download v1.0.263 --pattern 'Relay-1.0.263.apk' --dir upgrade-baseline
+          gh release download v1.0.246 --pattern 'Relay-1.0.246.apk' --dir upgrade-baseline
           gh release download v1.0.243 --pattern 'Relay-1.0.243.apk' --dir upgrade-baseline
           gh release download v1.0.242 --pattern 'Relay-1.0.242.apk' --dir upgrade-baseline
           gh release download v1.0.235 --pattern 'Relay-1.0.235.apk' --dir upgrade-baseline
@@ -232,7 +246,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/reliability-test.sh out/Relay-1.0.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.221.apk upgrade-baseline/Relay-1.0.178.apk upgrade-baseline/Relay-1.0.144.apk upgrade-baseline/Relay-1.0.188.apk upgrade-baseline/Relay-1.0.235.apk upgrade-baseline/Relay-1.0.242.apk upgrade-baseline/Relay-1.0.243.apk
+          script: bash .github/reliability-test.sh out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.221.apk upgrade-baseline/Relay-1.0.178.apk upgrade-baseline/Relay-1.0.144.apk upgrade-baseline/Relay-1.0.188.apk upgrade-baseline/Relay-1.0.235.apk upgrade-baseline/Relay-1.0.242.apk upgrade-baseline/Relay-1.0.243.apk upgrade-baseline/Relay-1.0.246.apk upgrade-baseline/Relay-1.0.263.apk
 
   screenshots:
     if: github.event_name == 'workflow_dispatch' && inputs.screenshots
@@ -310,13 +324,13 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Relay-1.0.${{ github.run_number }}
+          name: Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}
           path: out
 
       - name: Check the APK before publishing
         run: |
           set -e
-          APK="out/Relay-1.0.${{ github.run_number }}.apk"
+          APK="out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk"
           SUM=$(sha256sum "$APK" | cut -d' ' -f1)
           if [ "$SUM" != "${{ needs.build.outputs.sha256 }}" ]; then echo "::error::APK changed between jobs."; exit 1; fi
           SIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
@@ -329,14 +343,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.${{ github.run_number }}"
+          TAG="v${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}"
           git log -1 --pretty=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt
-          APK="out/Relay-1.0.${{ github.run_number }}.apk"
+          APK="out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk"
           if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ inputs.prerelease }}" != "true" ]; then
-            TITLE="Relay 1.0.${{ github.run_number }}"
+            TITLE="Relay ${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}"
             FLAG="--latest"
           else
-            TITLE="Relay 1.0.${{ github.run_number }} (Pre-release)"
+            TITLE="Relay ${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }} (Pre-release)"
             FLAG="--prerelease"
           fi
           if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
@@ -413,7 +427,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bench-1.0.${{ github.run_number }}
+          name: bench-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}
           path: |
             bench-out/logcat.txt
             bench-out/report.txt

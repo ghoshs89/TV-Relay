@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val versionSeries = System.getenv("RELAY_VERSION_SERIES")?.takeIf { it.isNotBlank() } ?: "2.0"
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
 
 // Signing: CI provides the key through repository secrets (see README). A local
@@ -33,7 +34,7 @@ android {
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = runNumber
-        versionName = "1.0.$runNumber"
+        versionName = "$versionSeries.$runNumber"
 
         // In-app updates read the public repository's releases, which needs no token. A build made for a
         // private copy of the repository can set RELAY_UPDATE_TOKEN (read-only, Contents) to read it.

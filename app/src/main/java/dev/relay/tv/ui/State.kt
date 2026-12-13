@@ -220,6 +220,7 @@ class FocusMemory {
             FocusProbe.lastKey = key
         } else if (focusedKey == key) {
             focusedKey = null
+            if (FocusProbe.lastKey == key) FocusProbe.lastKey = null
         }
     }
 

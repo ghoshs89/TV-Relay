@@ -581,6 +581,40 @@ class TvNavigationTest {
         }
     }
 
+    @Test fun switchingToUnvisitedTabDoesNotReopenSidebar() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(1_500)
+            // Enter Home content so Home's FocusMemory records a non-null key, leaving Live TV / Movies / Settings unvisited (lastKey == null).
+            repeat(6) {
+                if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
+                    device.pressDPadRight()
+                    Thread.sleep(500)
+                }
+            }
+            val homeFocus = FocusProbe.lastKey
+            if (homeFocus == null || homeFocus == FocusProbe.NO_KEY) {
+                throw AssertionError("Home: Right from sidebar must enter Home content (focus: $homeFocus)")
+            }
+            step("Home", "Right into content ($homeFocus)")
+
+            // Switch to unvisited Live TV (tab = 1), Movies (tab = 2), and Settings (tab = 5).
+            // InitialFocus on TvSidebar must NOT re-fire just because the new tab has lastKey == null.
+            for ((tab, marker) in listOf(1 to "Sort & filter", 2 to "Filter ▾", 5 to "About & diagnostics")) {
+                scenario.onActivity { app.ui.tab = tab }
+                if (device.wait(Until.findObject(By.textContains(marker)), 10_000) == null) {
+                    throw AssertionError("Tab $tab ($marker) must open; showing: ${onScreen()}")
+                }
+                Thread.sleep(1_000)
+                if (FocusProbe.lastKey == FocusProbe.NO_KEY || device.findObject(By.text("My list")) != null) {
+                    throw AssertionError("Tab $tab: switching to an unvisited tab must not reopen TvSidebar (focus=${FocusProbe.lastKey}; showing=${onScreen()})")
+                }
+                step("Tab$tab", "after switching from Home")
+            }
+        }
+    }
+
     private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${FocusProbe.lastKey}")
 
     /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */
