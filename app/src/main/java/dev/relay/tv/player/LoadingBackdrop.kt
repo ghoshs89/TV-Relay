@@ -35,7 +35,9 @@ fun LoadingBackdrop(image: String?, title: String, subtitle: String?, live: Bool
             if (live) {
                 AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(180.dp))
             } else {
-                AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val req = androidx.compose.runtime.remember(image) { coil.request.ImageRequest.Builder(ctx).data(image).size(1280, 720).build() }
+                AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(listOf(Color(0x99000000), Color(0xCC000000), Color(0xEE000000))),

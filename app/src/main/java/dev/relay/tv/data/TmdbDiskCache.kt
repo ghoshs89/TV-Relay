@@ -47,7 +47,8 @@ class TmdbDiskCache(
             val tmp = File(dir, f.name + ".tmp")
             tmp.writeText(Jsons.json.encodeToString(Entry.serializer(), e))
             if (!tmp.renameTo(f)) tmp.delete()
-            if (++writes % 50 == 0) trim()
+            // Once early in each run, then every 50 writes: a short session still sweeps old entries.
+            if (writes++ % 50 == 0) trim()
         } catch (_: Exception) {
         }
     }
@@ -57,10 +58,13 @@ class TmdbDiskCache(
         dir.listFiles()?.forEach { it.delete() }
     }
 
-    /** Keeps the newest [maxFiles] files. */
+    /** Deletes entries older than the time they are kept for (by file date), then keeps the newest [maxFiles]. */
     fun trim() {
+        val now = clock()
         val files = dir.listFiles()?.filter { it.name.endsWith(".json") } ?: return
-        if (files.size <= maxFiles) return
-        files.sortedBy { it.lastModified() }.take(files.size - maxFiles).forEach { it.delete() }
+        val (old, kept) = files.partition { now - it.lastModified() > ttlMs }
+        old.forEach { it.delete() }
+        if (kept.size <= maxFiles) return
+        kept.sortedBy { it.lastModified() }.take(kept.size - maxFiles).forEach { it.delete() }
     }
 }

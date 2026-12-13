@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package dev.relay.tv.ui
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -146,6 +151,13 @@ fun TvSidebar(
                 if (open) Brush.horizontalGradient(0f to Palette.bg, 0.8f to Palette.bg.copy(alpha = 0.97f), 1f to Palette.bg.copy(alpha = 0.9f))
                 else Brush.horizontalGradient(0f to Palette.bg, 1f to Palette.bg.copy(alpha = 0.92f)),
             )
+            // Only Left (or a direct request: Back, a test) brings focus in. Up, Down and Right from the page,
+            // and a page whose focused card was replaced, no longer land here by geometry and then turn
+            // Back or OK into a jump to another tab.
+            .focusProperties {
+                enter = { dir -> if (dir == FocusDirection.Left || dir == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel }
+            }
+            .focusGroup()
             .onFocusChanged {
                 open = it.hasFocus
                 onFocusChanged(it.hasFocus)

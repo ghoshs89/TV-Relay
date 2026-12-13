@@ -262,8 +262,9 @@ fun SettingsTab() {
                 item {
                     ListRow(
                         "‹  ${currentPage.title}", ::back,
+                        key = "settings:back:${currentPage.name}",
                         modifier = if (restore == null) observeTarget else Modifier,
-                        focusRequester = if (restore == null) focus else null,
+                        focusRequester = if (restore == null) focus else null, scaleOnFocus = 1f,
                     )
                 }
             }
@@ -305,7 +306,7 @@ fun SettingsTab() {
                                 modifier = Modifier.fillMaxWidth().widthIn(max = 900.dp).then(if (restore == category) observeTarget else Modifier),
                                 trailing = category.subtitle,
                                 icon = category.icon,
-                                focusRequester = if (restore == category) focus else null,
+                                focusRequester = if (restore == category) focus else null, scaleOnFocus = 1f,
                             )
                         }
                     }
@@ -317,8 +318,9 @@ fun SettingsTab() {
                         ListRow(
                             "Advanced playback",
                             onClick = { restore = null; page = SettingsPage.ADVANCED },
+                            key = "settings:${SettingsPage.ADVANCED.name}",
                             modifier = if (returning) observeTarget else Modifier,
-                            focusRequester = if (returning) focus else null,
+                            focusRequester = if (returning) focus else null, scaleOnFocus = 1f,
                         )
                     }
                     item { Section("Playback") }
@@ -1369,7 +1371,7 @@ fun SettingsTab() {
 @Composable
 private fun Section(title: String) {
     Text(
-        title.uppercase(), Modifier.padding(top = 22.dp, bottom = 6.dp, start = 4.dp),
+        title.uppercase(), Modifier.padding(top = 22.dp, bottom = 6.dp, start = 14.dp),
         color = Palette.accent, fontSize = Type.caption, fontWeight = FontWeight.Bold,
     )
 }
@@ -1440,7 +1442,7 @@ private fun Setting(label: String, value: String, locked: Boolean, danger: Boole
     } else {
         ListRow(
             label, onClick, Modifier.fillMaxWidth().widthIn(max = 900.dp), key = "set:$label",
-            trailing = value.ifBlank { null }, textColor = if (danger) Palette.danger else Palette.text,
+            trailing = value.ifBlank { null }, textColor = if (danger) Palette.danger else Palette.text, scaleOnFocus = 1f,
         )
     }
 }
@@ -1533,7 +1535,7 @@ private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
             { pickingYear = true },
             key = "kl:age",
             trailing = if (p.birthYear == 0) "Not set" else dev.relay.tv.data.KidsAge.birthYearLabel(p.birthYear),
-            focusRequester = first,
+            focusRequester = first, scaleOnFocus = 1f,
         )
         if (pickingYear) {
             YearOfBirthDialog(p.name, p.birthYear, onDismiss = { pickingYear = false }) { y ->
@@ -1543,16 +1545,16 @@ private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
         }
         ListRow(
             "Daily limit", { save(p.copy(dailyLimitMin = KidsLimits.next(KidsLimits.DAILY_CHOICES, p.dailyLimitMin))) },
-            key = "kl:daily", trailing = KidsLimits.label(p.dailyLimitMin),
+            key = "kl:daily", trailing = KidsLimits.label(p.dailyLimitMin), scaleOnFocus = 1f,
         )
         ListRow(
             "Bedtime", { save(p.copy(bedtime = KidsLimits.next(KidsLimits.BEDTIME_CHOICES, p.bedtime))) },
-            key = "kl:bed", trailing = p.bedtime.ifBlank { "Off" },
+            key = "kl:bed", trailing = p.bedtime.ifBlank { "Off" }, scaleOnFocus = 1f,
         )
         if (p.bedtime.isNotBlank()) {
             ListRow(
                 "Watching opens again at", { save(p.copy(wakeTime = KidsLimits.next(KidsLimits.WAKE_CHOICES, p.wakeTime.ifBlank { KidsLimits.DEFAULT_WAKE }))) },
-                key = "kl:wake", trailing = p.wakeTime.ifBlank { KidsLimits.DEFAULT_WAKE },
+                key = "kl:wake", trailing = p.wakeTime.ifBlank { KidsLimits.DEFAULT_WAKE }, scaleOnFocus = 1f,
             )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -143,7 +143,8 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                 Box(Modifier.width(CHANNEL_COL).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     Text(
                         dayFormat.format(Date(now * 1000)),
-                        color = Palette.dim, fontSize = Type.label, modifier = Modifier.padding(start = 8.dp),
+                        color = Palette.dim, fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -161,7 +162,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                             Text(fmt.format(Date(t * 1000)), color = Palette.dim, fontSize = Type.label, modifier = Modifier.offset(x = x + 4.dp, y = 6.dp))
                             t += 1800
                         }
-                        NowLine(((now - windowStart) / 60f * DP_PER_MIN).dp)
+                        NowLine(((now - windowStart) / 60f * DP_PER_MIN).dp, ruler = true)
                     }
                 }
             }
@@ -269,8 +270,18 @@ internal fun GuideAgenda(channels: List<Channel>, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun NowLine(x: androidx.compose.ui.unit.Dp) {
-    Box(Modifier.offset(x = x).width(2.dp).fillMaxHeight().background(Palette.accent))
+private fun NowLine(x: androidx.compose.ui.unit.Dp, ruler: Boolean = false) {
+    if (ruler) {
+        // In the time ruler: a solid tick ending in a dot, where the eye looks for "now".
+        Box(Modifier.offset(x = x).width(2.dp).fillMaxHeight().background(Palette.accent))
+        Box(
+            Modifier.offset(x = x - 3.dp).fillMaxHeight().width(8.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) { Box(Modifier.size(8.dp).background(Palette.accent, androidx.compose.foundation.shape.CircleShape)) }
+    } else {
+        // Through the programmes: a thin, faint line that doesn't cover their titles.
+        Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(Palette.accent.copy(alpha = 0.38f)))
+    }
 }
 
 @Composable
@@ -445,6 +456,7 @@ private fun GuideRow(
                                     Text(
                                         "${hhmm(e.start)} – ${hhmm(e.end)}",
                                         color = if (f) Color.Black else Palette.dim, fontSize = Type.label, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }

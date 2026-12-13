@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -71,7 +72,8 @@ fun SearchTab() {
     val profile = app.session.profile
     val approvals = catalog.kidsApprovals()
     val query = ui.query
-    val searchPadding = if (rememberIsTv()) 48.dp else 16.dp
+    val tv = rememberIsTv()
+    val searchPadding = if (tv) 48.dp else 16.dp
     var results by remember(query, profile, approvals, restrict) { mutableStateOf(Results()) }
     var searching by remember(query, profile, approvals, restrict) { mutableStateOf(query.isNotBlank()) }
     val searchList = ui.searchList
@@ -198,20 +200,31 @@ fun SearchTab() {
                     doneLabel = "Results",
                 )
             }
-            LazyColumn(
-                Modifier.weight(1f).fillMaxHeight().fadeEdges(),
-                contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
-                state = searchList,
-                content = resultRows,
-            )
+            // The same row pivot and Up/Down handling as the library rows, so a far rail is revealed
+            // before focus moves and the focused rail sits at the top instead of half off screen.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                TvTopRowPivot(enabled = tv, topInset = 6.dp) {
+                    LazyColumn(
+                        Modifier.fillMaxSize().tvRowListKeyNav(tv, searchList).fadeEdges(),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = if (tv) 180.dp else 48.dp),
+                        state = searchList,
+                        content = resultRows,
+                    )
+                }
+            }
         }
     } else {
-        LazyColumn(Modifier.fillMaxSize().fadeEdges(), state = searchList, contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp)) {
+        TvTopRowPivot(enabled = tv, topInset = 6.dp) {
+        LazyColumn(
+            Modifier.fillMaxSize().tvRowListKeyNav(tv, searchList).fadeEdges(),
+            state = searchList,
+            contentPadding = PaddingValues(top = 12.dp, bottom = if (tv) 180.dp else 48.dp),
+        ) {
             item {
                 Row(Modifier.padding(horizontal = searchPadding, vertical = 12.dp)) {
                     TvTextField(
                         ui.query, { ui.query = it }, "Search channels, movies and series",
-                        Modifier.width(680.dp), imeAction = ImeAction.Search,
+                        Modifier.fillMaxWidth().widthIn(max = 680.dp), imeAction = ImeAction.Search,
                         focusRequester = entry, autoOpen = false,
                         // Keyboard closes on the search key; focus jumps to the first result.
                         onDone = { focusManager.moveFocus(FocusDirection.Down) },
@@ -219,6 +232,7 @@ fun SearchTab() {
                 }
             }
             resultRows()
+        }
         }
     }
 }

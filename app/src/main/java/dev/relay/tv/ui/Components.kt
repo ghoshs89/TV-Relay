@@ -657,7 +657,16 @@ fun PillButton(
     /** Fill the width it is given and centre the label (two buttons side by side). */
     fill: Boolean = false,
 ) {
-    Focusable(onClick, modifier, key = key, shape = RoundedCornerShape(50), focusRequester = focusRequester) { f ->
+    // On a narrow phone two filled buttons share about 330 dp: the outer box fills too (or the Row's
+    // fillMaxWidth measured against a wrap-content parent and cut "Download an episode" short), and the side
+    // padding shrinks below 400 dp.
+    val narrow = LocalConfiguration.current.screenWidthDp < 400
+    val side = when {
+        compact -> 12.dp
+        narrow -> 14.dp
+        else -> 22.dp
+    }
+    Focusable(onClick, if (fill) modifier.fillMaxWidth() else modifier, key = key, shape = RoundedCornerShape(50), focusRequester = focusRequester) { f ->
         val bg = when {
             f -> if (danger) Palette.danger else Palette.accent
             primary -> Palette.surface2
@@ -668,7 +677,7 @@ fun PillButton(
             (if (fill) Modifier.fillMaxWidth() else Modifier)
                 .background(bg)
                 .defaultMinSize(minHeight = minTouch)
-                .padding(horizontal = if (compact) 12.dp else 22.dp, vertical = if (compact) 8.dp else 11.dp),
+                .padding(horizontal = side, vertical = if (compact) 8.dp else 11.dp),
             horizontalArrangement = if (fill) Arrangement.Center else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -700,10 +709,12 @@ fun ListRow(
     icon: ImageVector? = null,
     /** Drawn after the count (open or closed section arrow). */
     trailingIcon: ImageVector? = null,
+    /** 1f for wide rows (Settings), where growing on focus shifts the icon out of its column. */
+    scaleOnFocus: Float = 1.02f,
 ) {
     Focusable(
         onClick, modifier.fillMaxWidth(), key = key, shape = RoundedCornerShape(8.dp),
-        focusRequester = focusRequester, scaleOnFocus = 1.02f, onFocused = onFocused,
+        focusRequester = focusRequester, scaleOnFocus = scaleOnFocus, onFocused = onFocused,
     ) { f ->
         Row(
             Modifier
@@ -783,7 +794,8 @@ fun PosterCard(
                     val w = with(LocalDensity.current) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
                     val req = remember(image, aspect, w) {
                         val h = (w / aspect).toInt()
-                        ImageRequest.Builder(ctx).data(image).size(w, h).crossfade(false).build()
+                        // A card-sized TMDB poster, not the provider's original: the artwork cache keeps what is downloaded.
+                        ImageRequest.Builder(ctx).data(dev.relay.tv.data.TmdbImages.poster(image, w)).size(w, h).crossfade(false).build()
                     }
                     AsyncImage(
                         model = req,
@@ -1097,7 +1109,7 @@ fun Backdrop(url: String?) {
     Box(Modifier.fillMaxSize()) {
         if (!url.isNullOrBlank()) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
-            val request = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(true).build() }
+            val request = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).size(1280, 720).crossfade(true).build() }
             AsyncImage(
                 model = request, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.45f },

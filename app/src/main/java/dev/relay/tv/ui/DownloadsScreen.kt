@@ -84,7 +84,8 @@ fun DownloadsTab() {
 
     val previous = if (!isKids) DownloadCenter.previous() else emptyList()
 
-    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 24.dp)) {
+    val phone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
+    Column(Modifier.fillMaxSize().padding(start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 24.dp)) {
         Text("Downloads", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
         val used = all.sumOf { if (it.done) it.total.coerceAtLeast(it.bytes) else it.bytes }
         Text(

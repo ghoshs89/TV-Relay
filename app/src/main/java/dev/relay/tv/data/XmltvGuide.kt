@@ -164,7 +164,8 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
             try {
-                BufferedOutputStream(tmp.outputStream(), 64 * 1024).use { out ->
+                // Compressed: a guide cache is mostly repeated words, about a fifth of the size this way.
+                java.util.zip.GZIPOutputStream(BufferedOutputStream(tmp.outputStream(), 64 * 1024), 64 * 1024).use { out ->
                     Jsons.json.encodeToStream(Cache.serializer(), cache, out)
                 }
                 if (!tmp.renameTo(target)) {
@@ -179,18 +180,12 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
 
         @OptIn(ExperimentalSerializationApi::class)
         internal fun readCache(target: File): Cache =
-            BufferedInputStream(target.inputStream(), 64 * 1024).use { input ->
+            // Older versions saved it uncompressed; both are read.
+            Gzip.maybeGunzip(BufferedInputStream(target.inputStream(), 64 * 1024)).use { input ->
                 Jsons.json.decodeFromStream(Cache.serializer(), input)
             }
 
-        internal fun maybeGunzip(input: InputStream): InputStream {
-            val b = BufferedInputStream(input, 64 * 1024)
-            b.mark(2)
-            val m1 = b.read()
-            val m2 = b.read()
-            b.reset()
-            return if (m1 == 0x1f && m2 == 0x8b) GZIPInputStream(b, 64 * 1024) else b
-        }
+        internal fun maybeGunzip(input: InputStream): InputStream = Gzip.maybeGunzip(input)
 
         internal fun bounded(input: InputStream, maxBytes: Long): InputStream = object : InputStream() {
             private var seen = 0L

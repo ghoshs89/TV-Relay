@@ -494,6 +494,23 @@ fun HomeTab() {
         homeMemory.restoreTick++
         afterRemoval = null
     }
+    // A Continue watching or Up next card can vanish once playback ends (finished, or moved to the front).
+    // Hand focus to the first card left in that row at once, rather than letting it fall to the sidebar.
+    if (tv) LaunchedEffect(combined, upNext) {
+        val last = homeMemory.lastKey ?: return@LaunchedEffect
+        if (last == "cw:all" || last == "cw:clear") return@LaunchedEffect
+        val cw = combined.map { "cw:${it.key}" }
+        val un = upNext.map { "un:${it.key}" }
+        val replacement = when {
+            last.startsWith("cw:") && last !in cw -> cw.firstOrNull() ?: un.firstOrNull()
+            last.startsWith("un:") && last !in un -> un.firstOrNull() ?: cw.firstOrNull()
+            else -> return@LaunchedEffect
+        } ?: return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        if (homeMemory.lastKey != last) return@LaunchedEffect
+        homeMemory.lastKey = replacement
+        homeMemory.restoreTick++
+    }
     fun dismiss(item: ContinueItem) {
         store.dismiss(pid, item.dismissal)
         app.appScope.launch(Dispatchers.IO) { WatchNext.remove(ctx, pid, item.entry.key) }

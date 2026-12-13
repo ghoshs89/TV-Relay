@@ -46,6 +46,14 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 
 ## Check on a device
 
+Plan 9 (storage, focus, alignment; prerelease after 1.0.259):
+
+| Item | What to look for |
+|---|---|
+| Storage | After the first start on a large playlist, Settings → Storage & performance shows a much smaller IPTV catalogue and external guide. **Clear artwork and metadata cache** empties artwork and metadata, not the library. |
+| Focus while browsing | Browse Home, Movies, Series, Live TV / Guide and My list for a few minutes while artwork and languages load: focus never jumps to the sidebar or to Home. Left still opens the sidebar; Back still reaches it. |
+| Phone | The series Download dialog's buttons are not cut short; a paused film shows the picture, not the loading poster; Stats for nerds fits in landscape. |
+
 Ratings, quality badges, watched marks and thumbs, and downloads (pre-release after 1.0.203, [PLAN-ratings-downloads-marks.md](PLAN-ratings-downloads-marks.md)), on the TV with your MDBList key; the phone for the second half:
 
 | Item | What to look for |

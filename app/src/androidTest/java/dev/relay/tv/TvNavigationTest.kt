@@ -309,6 +309,104 @@ class TvNavigationTest {
         }
     }
 
+    /** Presses [press] until the focus key passes [done] (at most [times] presses); the last key seen. */
+    private fun pressUntil(times: Int, press: () -> Unit, done: (String?) -> Boolean): String? {
+        repeat(times) {
+            if (done(FocusProbe.lastKey)) return FocusProbe.lastKey
+            press()
+            Thread.sleep(350)
+        }
+        return FocusProbe.lastKey
+    }
+
+    private fun openTab(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, name: String) {
+        var opened: androidx.test.uiautomator.UiObject2? = null
+        repeat(3) {
+            if (opened == null) {
+                scenario.onActivity { app.ui.tab = tab }
+                Thread.sleep(400)
+                opened = device.wait(Until.findObject(By.textContains(ready)), 8_000)
+            }
+        }
+        if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
+        Thread.sleep(1_500)
+    }
+
+    /** Languages and details learned while browsing redraw the rows; the focused poster must keep focus. */
+    @Test fun metadataArrivingKeepsFocusOnThePoster() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(2_000)
+            openTab(scenario, tab = 2, ready = "Filter ▾", name = "Movies")
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight()
+            Thread.sleep(800)
+            val start = pressUntil(8, { device.pressDPadDown() }) { it?.startsWith("mv:") == true }
+            if (start?.startsWith("mv:") != true) throw AssertionError("Movies: Down must reach a poster (focus: $start)")
+            device.pressDPadRight()
+            Thread.sleep(400)
+            repeat(3) { round ->
+                instrumentation.runOnMainSync {
+                    app.catalog.movies.take(12).forEach { m ->
+                        app.catalog.learnTitleMeta("m:${m.id}", if (round % 2 == 0) "hi" else "en", genres = listOf("Test $round"))
+                    }
+                }
+                Thread.sleep(1_200)
+                val now = FocusProbe.lastKey
+                if (now?.startsWith("mv:") != true) {
+                    throw AssertionError("Movies: focus must stay on a poster after a metadata update (round $round, focus: $now; showing: ${onScreen()})")
+                }
+            }
+        }
+    }
+
+    /** Up from a programme far to the right of the Guide reaches the top chips, never the sidebar. */
+    @Test fun upFromTheGuideReachesTheChips() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(2_000)
+            scenario.onActivity { app.ui.liveGrid = true }
+            openTab(scenario, tab = 1, ready = "Sort & filter", name = "Guide")
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight()
+            Thread.sleep(800)
+            val inGrid = pressUntil(6, { device.pressDPadDown() }) { k -> k != null && (k.startsWith("gp:") || k.startsWith("gch:")) }
+            if (inGrid == null || !(inGrid.startsWith("gp:") || inGrid.startsWith("gch:"))) {
+                throw AssertionError("Guide: Down must reach the guide (focus: $inGrid; showing: ${onScreen()})")
+            }
+            repeat(5) { device.pressDPadRight(); Thread.sleep(250) }
+            val top = pressUntil(12, { device.pressDPadUp() }) { it?.startsWith("tb:") == true || it == FocusProbe.NO_KEY }
+            if (top?.startsWith("tb:") != true) throw AssertionError("Guide: Up from a far-right programme must reach the top chips (focus: $top)")
+        }
+    }
+
+    /** My list: Up from the first row of the grid goes to the active chip, Down from the chips to the grid. */
+    @Test fun myListGridAndChipsReachEachOther() {
+        signIn()
+        val picks = app.catalog.movies.take(14)
+        instrumentation.runOnMainSync {
+            app.store.setFavs(profile.id, picks.map { dev.relay.tv.data.FavItem("movie", it.id, it.name, it.poster) })
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            Thread.sleep(2_000)
+            openTab(scenario, tab = dev.relay.tv.ui.Tabs.MY_LIST, ready = "My list", name = "My list")
+            repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+            device.pressDPadRight()
+            Thread.sleep(800)
+            val inGrid = pressUntil(4, { device.pressDPadDown() }) { it?.startsWith("my:movie:") == true }
+            if (inGrid?.startsWith("my:movie:") != true) throw AssertionError("My list: Down from the chips must reach the grid (focus: $inGrid)")
+            repeat(2) { device.pressDPadRight(); Thread.sleep(200) }
+            device.pressDPadUp()
+            Thread.sleep(500)
+            val up = FocusProbe.lastKey
+            if (up != "my:all") throw AssertionError("My list: Up from the first row must reach the active chip (focus: $up)")
+        }
+        instrumentation.runOnMainSync { app.store.setFavs(profile.id, emptyList()) }
+    }
+
     @Test fun liveControlsReachChannelsAndFavourite() {
         signIn()
         val ch = app.catalog.channels.first()

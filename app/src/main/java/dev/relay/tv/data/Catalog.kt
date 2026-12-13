@@ -96,7 +96,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
 
     private val actions = CatalogParser.ACTIONS
 
-    private fun file(action: String) = File(dir, "$action.json")
+    private fun file(action: String) = CatalogFiles.of(dir, action)
     private fun cacheComplete() = actions.all { file(it).exists() && file(it).length() > 0 }
     val isEmpty: Boolean get() = channels.isEmpty() && movies.isEmpty() && series.isEmpty()
 
@@ -346,6 +346,35 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         return wait
     }
 
+    /** Held while the saved lists are replaced or compressed, so the two never touch the same file at once. */
+    private val filesLock = Any()
+
+    /**
+     * Compresses lists saved uncompressed by versions before 1.0.260 (a large playlist frees about
+     * 100 MB). Returns the stamps of the lists afterwards, or null when they are no longer the ones
+     * stamped [expected] (a refresh replaced them), and then compresses nothing.
+     */
+    private fun compressLegacyLists(expected: List<LibrarySnapshot.FileStamp>): List<LibrarySnapshot.FileStamp>? = synchronized(filesLock) {
+        if (stamps() != expected) return null
+        if (actions.none { CatalogFiles.plain(dir, it).isFile }) return expected
+        val t = System.currentTimeMillis()
+        val freed = CatalogFiles.compressLegacy(dir, actions)
+        AppLog.i("Catalog", "Compressed the saved lists: ${LoadSteps.megabytes(freed)} freed in ${System.currentTimeMillis() - t} ms")
+        stamps()
+    }
+
+    /** After a start from the saved copy: compresses older lists in the background and moves the copy's stamps along. */
+    private fun compressLegacyListsLater() {
+        if (actions.none { CatalogFiles.plain(dir, it).isFile }) return
+        val scope = appScope ?: return
+        scope.launch(Dispatchers.IO) {
+            delay(DeviceTier.current.snapshotDelayMs)
+            val old = stamps()
+            val new = compressLegacyLists(old) ?: return@launch
+            if (new != old && !LibrarySnapshot.restamp(snapFile, old, new)) AppLog.w("Catalog", "Saved copy not restamped after compressing")
+        }
+    }
+
     private fun savedSize(): String = LoadSteps.megabytes(actions.sumOf { file(it).length() })
 
     // ---------- Saved copy of the prepared library (see LibrarySnapshot) ----------
@@ -433,6 +462,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         }
         val saved = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(opened.header.writtenAt))
         snapshotStatus = "used, ${LoadSteps.megabytes(opened.sizeBytes)}, saved $saved"
+        compressLegacyListsLater()
         AppLog.i(
             "Catalog",
             "Library from saved copy in ${System.currentTimeMillis() - started} ms (channels ${readMs["channels"]} ms, " +
@@ -463,7 +493,11 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         scope.launch {
             delay(DeviceTier.current.snapshotDelayMs)
             if (gen != snapGen.get()) return@launch
-            withContext(Dispatchers.IO) { saveSnapshot(source, gen) }
+            withContext(Dispatchers.IO) {
+                // Lists saved by an older version are compressed first, so the copy is made from the files as they will stay.
+                val stamped = compressLegacyLists(source.stamps)?.let { source.withStamps(it) } ?: source
+                saveSnapshot(stamped, gen)
+            }
         }
     }
 
@@ -515,7 +549,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             val downloads = actions.map { a ->
                 LoadSteps.Download(a, a in big).also { d ->
                     // Until the server says, expect about what this list weighed last time.
-                    d.expected = file(a).takeIf { it.exists() && it.length() > 0 }?.length()
+                    d.expected = file(a).takeIf { it.exists() && it.length() > 0 }?.let { CatalogFiles.plainLength(it) }?.takeIf { it > 0 }
                 }
             }
             fun reportDownload() {
@@ -530,7 +564,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
                 downloads.map { d ->
                     async {
                         val t = System.currentTimeMillis()
-                        val info = api.download(d.action, File(staging, "${d.action}.json")) { bytes, total ->
+                        val info = api.download(d.action, CatalogFiles.gz(staging, d.action)) { bytes, total ->
                             d.bytes = bytes
                             if (total != null && total > 0) d.expected = total
                             reportDownload()
@@ -561,7 +595,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
                 return
             }
             snapGen.incrementAndGet() // the saved copy is about to be out of date; a pending save of it is pointless
-            withContext(Dispatchers.IO) { CatalogParser.commit(staging, dir) }
+            withContext(Dispatchers.IO) { synchronized(filesLock) { CatalogParser.commit(staging, dir) } }
             applyParsed(fresh, from = LoadSteps.CHECK_END, reuse = true)
             AppLog.i(
                 "Catalog",

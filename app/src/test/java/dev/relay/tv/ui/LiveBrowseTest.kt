@@ -36,4 +36,14 @@ class LiveBrowseTest {
         assertEquals("ASIA" to "Cricket", LiveBrowse.split("ASIA | Cricket"))
         assertEquals("INTL" to "Documentaries", LiveBrowse.split("INTERNATIONAL | Documentaries"))
     }
+
+    @Test
+    fun theFirstRowIsRecognisedFromAnyOfItsFocusKeys() {
+        listOf("ch:7", "chinfo:7", "chfav:7", "gch:7", "gfail:7", "gnone:7", "gp:7:1700000000").forEach {
+            assertEquals(it, true, LiveBrowse.isFirstRowKey(it, "7"))
+        }
+        listOf("ch:70", "gp:70:1700000000", "gch:17", "tb:all", "az:A", "gp:7", "mv:7:1").forEach {
+            assertEquals(it, false, LiveBrowse.isFirstRowKey(it, "7"))
+        }
+    }
 }

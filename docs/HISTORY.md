@@ -1,5 +1,25 @@
 # Relay: what the plans did, and what they found out
 
+## Plan 9: storage, focus jumps, TV and phone alignment (prerelease after 1.0.259)
+
+Plan 9 was written against 1.0.246; each claim was checked against 1.0.259 first.
+
+| Claim | Found in 1.0.259 | Done |
+|---|---|---|
+| 250 MiB artwork cache | Already 48/24 MiB, with a Storage page | Storage page now lists the guide and clears artwork **and** TMDB answers |
+| Activity recreation sends you to Home | Already handled (`RelayNavigationModel`, `SavedStateHandle`) | Nothing |
+| Provider lists saved as plain JSON | True | Saved as `.json.gz`, streamed through gzip while downloading; old lists compressed once after load, and `library.snap` restamped under a lock so the copy stays valid |
+| `library.snap` uncompressed | True | **Measured and rejected:** per-section deflate cut it from 5.4 MB to 2.0 MB but made reading it 109% slower (gate was 15%). It stays uncompressed |
+| XMLTV cache uncompressed | True | gzip; old plain caches still load |
+| TMDB posters at `w500`; TMDB cache trimmed rarely, expired files kept | True | `w342` posters, card URLs downsized to the size drawn; first-write sweep of expired files; 400/800 files |
+| Rows rebuilt when a language is learned | True, and the main cause of focus falling to the sidebar | `rememberRowHeads` keeps rows across `langVersion`; a vanished card falls back to its row |
+| Sidebar catches stray Up/Down/Right | True | The sidebar's focus group admits only Left (and requested focus, such as Back) |
+| Page edges | Partly | See all filter changes forget the old card; Home Continue watching / Up next fall back to their row; My list and Live TV / Guide steer Up and Down between grid and chips; Search rails use the row pivot; Settings rows have stable keys |
+| Loading poster over a paused film; Stats clipped on landscape phones | True | The poster's view is removed when off, and also once READY past 0.5 s; compact Stats box with badges flush left |
+| Text and alignment | True | `PillButton(fill)`, `ListRow(scaleOnFocus)`, hero detail lines without repeats (`heroMetaLine`), Guide now-line in the ruler, Live panel padding, 16 dp phone margins |
+
+Left out on purpose: narrowing `baseline-prof.txt` (needs a bench comparison first) and splitting the universal APK.
+
 ## Navigation and storage prerelease
 
 Android recreation restores secondary destinations such as Settings and Downloads. TV grid focus waits for layout and yields to remote input. Live TV rows grow with their labels. The Storage & performance page measures specific categories and can clear artwork. The artwork disk cache defaults to 48 MiB, or 24 MiB on low-RAM devices.

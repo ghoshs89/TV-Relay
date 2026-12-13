@@ -294,6 +294,26 @@ fun LiveTab() {
         val showPanel = (isTv || !narrow) && (isTv || focused.value != null)
         val side = if (narrow) 16.dp else 32.dp
         val panelWidth = (maxWidth * 0.34f).coerceIn(240.dp, 360.dp)
+        // Up from the first channel (or the first guide row, even a far-right programme) goes to the A–Z
+        // strip if shown, else the active top chip, never the sidebar. Down from the chips goes to the strip.
+        val liveMemory = LocalFocusMemory.current
+        val activeChip = when {
+            inSubCat -> "tb:cats"
+            cat == UiState.FAV -> "tb:fav"
+            cat == UiState.HISTORY -> "tb:hist"
+            else -> "tb:all"
+        }
+        val focusTop: () -> Boolean = {
+            val letter = letters.firstOrNull()?.first
+            (showLetters && letter != null && liveMemory.focusFirstMatching { it == "az:$letter" }) ||
+                liveMemory.focusFirstMatching { it == activeChip }
+        }
+        val upFromFirstRow: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
+            val first = channels.firstOrNull()
+            val last = liveMemory.lastKey
+            isTv && e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp && first != null && last != null &&
+                LiveBrowse.isFirstRowKey(last, first.id.toString()) && focusTop()
+        }
         Column(Modifier.fillMaxSize().padding(start = side, end = side, bottom = 12.dp)) {
             // Horizontally scrollable slim bar so all 7 controls stay reachable at 360 dp:
             // Favourites, Recent, All, Categories ▾, Sort & filter ▾, Guide, Find.
@@ -301,7 +321,8 @@ fun LiveTab() {
                 Modifier
                     .fillMaxWidth()
                     .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || showLetters || channels.isEmpty()) false
+                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || channels.isEmpty()) false
+                        else if (showLetters) letters.firstOrNull()?.let { (l, _) -> liveMemory.focusFirstMatching { it == "az:$l" } } == true
                         else {
                             val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
                             target != null && runCatching { target.requestFocus() }.isSuccess
@@ -354,6 +375,13 @@ fun LiveTab() {
             // A–Z quick jump strip when sorted by name in list mode.
             if (showLetters) {
                 LazyRow(
+                    Modifier.onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown) false
+                        else {
+                            val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
+                            target != null && runCatching { target.requestFocus() }.isSuccess
+                        }
+                    },
                     contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -385,12 +413,12 @@ fun LiveTab() {
                 if (portraitGuide) {
                     GuideAgenda(channels, Modifier.weight(1f).fillMaxWidth())
                 } else {
-                    GuideGrid(channels, Modifier.weight(1f).fillMaxWidth())
+                    GuideGrid(channels, Modifier.weight(1f).fillMaxWidth().onPreviewKeyEvent(upFromFirstRow))
                 }
             } else {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
-                        Modifier.weight(1f).fillMaxHeight().fadeEdges(),
+                        Modifier.weight(1f).fillMaxHeight().fadeEdges().onPreviewKeyEvent(upFromFirstRow),
                         state = ui.liveChList,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 8.dp),
@@ -424,7 +452,8 @@ fun LiveTab() {
                         Spacer(Modifier.width(16.dp))
                         ChannelPanel(
                             focused,
-                            Modifier.width(panelWidth).fillMaxHeight(),
+                            // The list has 8 dp of padding above and below: the panel lines up with its rows.
+                            Modifier.width(panelWidth).fillMaxHeight().padding(vertical = 8.dp),
                             groupId = ui.liveCat.takeIf { it.startsWith(ChannelEdits.GROUP) }?.removePrefix(ChannelEdits.GROUP),
                         )
                     }

@@ -101,7 +101,7 @@ object CatalogParser {
 
     /** Reads one library folder: knows each file's size for progress and keeps the timings. Safe to use from several threads. */
     private class Reader(private val dir: File, private val strict: Boolean, private val progress: (Float) -> Unit) {
-        private fun file(a: String) = File(dir, "$a.json")
+        private fun file(a: String) = CatalogFiles.of(dir, a)
         private val total = ACTIONS.sumOf { file(it).length() }.coerceAtLeast(1L)
         private val bytesRead = LongArray(ACTIONS.size)
         private var reported = 0f
@@ -204,14 +204,15 @@ object CatalogParser {
 
     @OptIn(ExperimentalSerializationApi::class)
     private fun <T, R> parseList(f: File, ser: KSerializer<T>, strict: Boolean, read: (Long) -> Unit, map: (T) -> R?): List<R> {
-        val label = LABELS[f.nameWithoutExtension] ?: f.nameWithoutExtension
+        val label = CatalogFiles.action(f).let { LABELS[it] ?: it }
         if (!f.exists()) {
             if (strict) throw InvalidListException(label)
             return emptyList()
         }
         return try {
             if (strict && !startsWithArray(f)) throw InvalidListException(label)
-            CountingStream(f.inputStream(), read).buffered(256 * 1024).use { input ->
+            // Counted before unzipping, so progress follows the file on disk.
+            Gzip.maybeGunzip(CountingStream(f.inputStream(), read), 256 * 1024).use { input ->
                 Jsons.json.decodeToSequence(input, ser, DecodeSequenceMode.ARRAY_WRAPPED)
                     .mapNotNull { map(it) }
                     .toList()
@@ -227,7 +228,7 @@ object CatalogParser {
 
     /** First non-blank character is '[': rules out HTML error pages and JSON error objects. */
     private fun startsWithArray(f: File): Boolean {
-        f.inputStream().buffered().use { input ->
+        CatalogFiles.open(f).use { input ->
             while (true) {
                 val c = input.read()
                 if (c < 0) return false
@@ -242,11 +243,13 @@ object CatalogParser {
      * its target in one step, and nothing is touched unless every staged file is present.
      */
     fun commit(staging: File, live: File) {
-        val staged = ACTIONS.map { File(staging, "$it.json") }
+        val staged = ACTIONS.map { CatalogFiles.of(staging, it) }
         if (staged.any { !it.exists() }) throw IOException("Refresh incomplete")
         live.mkdirs()
-        for (f in staged) {
+        for ((a, f) in ACTIONS.zip(staged)) {
             if (!f.renameTo(File(live, f.name))) throw IOException("Couldn't save ${f.name}")
+            // The list's other form is now out of date; leaving it would let it be read instead.
+            (if (f.name.endsWith(".gz")) CatalogFiles.plain(live, a) else CatalogFiles.gz(live, a)).delete()
         }
         staging.deleteRecursively()
     }

@@ -255,6 +255,23 @@ class LibrarySnapshotTest {
         assertNotNull(loaded(f, stamps))
     }
 
+    @Test
+    fun restampingAfterCompressingTheListsKeepsTheCopyUsable() {
+        val f = write(library(channels = 100, movies = 200, series = 50))
+        val before = loaded(f, stamps)
+        // The lists were compressed: shorter files with the same dates.
+        val compressed = stamps.map { FileStamp(it.length / 6, it.modified) }
+        assertEquals(Reason.FILES_CHANGED, unusedReason(f, compressed))
+        assertTrue(LibrarySnapshot.restamp(f, stamps, compressed))
+        val after = loaded(f, compressed)
+        assertEquals(before.library.movies.movies, after.library.movies.movies)
+        assertEquals(before.library.channels.channels, after.library.channels.channels)
+        assertEquals(Reason.FILES_CHANGED, unusedReason(f, stamps))
+        // Restamping from stamps that no longer match changes nothing.
+        assertFalse(LibrarySnapshot.restamp(f, stamps, compressed))
+        assertNotNull(loaded(f, compressed))
+    }
+
     private fun patchHeader(f: File, fixCrc: Boolean, change: (ByteBuffer) -> Unit) {
         val bytes = f.readBytes()
         val head = ByteBuffer.wrap(bytes, 0, LibrarySnapshot.HEADER_SIZE)

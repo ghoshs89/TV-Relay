@@ -9,6 +9,19 @@ import dev.relay.tv.data.LiveFilters
 data class CatGroup(val key: String, val label: String, val cats: List<Category>)
 
 object LiveBrowse {
+    /**
+     * True when [key] (a focus key) belongs to the channel [firstId]: its row in the list (`ch:`, `chinfo:`,
+     * `chfav:`) or any cell of its guide row (`gch:`, `gp:<id>:<start>`, `gfail:`, `gnone:`).
+     */
+    fun isFirstRowKey(key: String, firstId: String): Boolean {
+        val rest = key.substringAfter(':', "")
+        return when (key.substringBefore(':')) {
+            "ch", "chinfo", "chfav", "gch", "gfail", "gnone" -> rest == firstId
+            "gp" -> rest.startsWith("$firstId:")
+            else -> false
+        }
+    }
+
     // "CA | News", "|IN| Hindi", "[UK] Sports", "USA: Locals", "INDIA - HINDI", "ASIA | INDIA - Sports", "EX-YU » Sport"
     private val PREFIX = Regex("^\\s*[\\[(|]?\\s*([A-Za-z0-9][A-Za-z0-9 \\-]{1,16})\\s*(?:[\\])|]\\s*[:|\\-–»•✦]?|[:|\\-–»•✦])\\s*(.+)$")
 

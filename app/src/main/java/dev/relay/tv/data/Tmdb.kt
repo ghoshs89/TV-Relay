@@ -95,7 +95,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     private val recCache = ConcurrentHashMap<String, List<Rec>>()
     private val personCache = ConcurrentHashMap<String, PersonCredits>()
     private val personNameToId = ConcurrentHashMap<String, String>()
-    private val disk = diskDir?.let { TmdbDiskCache(it) }
+    private val disk = diskDir?.let { TmdbDiskCache(it, maxFiles = if (DeviceTier.current.fast) 800 else 400) }
 
     internal fun rememberPersonId(normName: String, id: String) {
         if (normName.isEmpty()) return
@@ -193,7 +193,7 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
                         else -> null
                     } else null,
                     backdrop = d.at("backdrop_path").str()?.let { "https://image.tmdb.org/t/p/w1280$it" },
-                    poster = d.at("poster_path").str()?.let { "https://image.tmdb.org/t/p/w500$it" },
+                    poster = d.at("poster_path").str()?.let { "https://image.tmdb.org/t/p/w342$it" },
                     rating = d.at("vote_average").dbl()?.takeIf { it > 0 },
                     year = (d.at("release_date").str() ?: d.at("first_air_date").str())?.take(4),
                     genres = d.at("genres").arr()?.mapNotNull { it.at("name").str() } ?: emptyList(),

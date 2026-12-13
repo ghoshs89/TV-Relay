@@ -169,7 +169,30 @@ class PlayerActivity : ComponentActivity() {
     private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
     private var statsOn by mutableStateOf(statsOnThisSession)
     @Volatile private var droppedFrames = 0L
-    private var backdropOn by mutableStateOf(false)
+    private val backdropState = mutableStateOf(false)
+    /** The loading poster's view: GONE whenever the poster is off, so it can never linger over the picture. */
+    private var backdropView: View? = null
+    private var backdropOn: Boolean
+        get() = backdropState.value
+        set(on) {
+            backdropState.value = on
+            backdropView?.visibility = if (on) View.VISIBLE else View.GONE
+            handler.removeCallbacks(backdropWatch)
+            if (on) handler.postDelayed(backdropWatch, 500)
+        }
+    /**
+     * With tunnelled playback on some TVs the first-frame callback never comes, and the poster stayed over
+     * the film (also when paused). Once the player is READY and has played past half a second, it goes.
+     */
+    private val backdropWatch: Runnable = object : Runnable {
+        override fun run() {
+            if (!backdropState.value || !::player.isInitialized) return
+            if (player.playbackState == Player.STATE_READY && player.currentPosition > 500 &&
+                player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            ) backdropOn = false
+            else handler.postDelayed(this, 500)
+        }
+    }
     private var backdropItem by mutableStateOf<PlayItem?>(null)
     private val statsTick = object : Runnable {
         override fun run() {
@@ -641,11 +664,15 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+        // Landscape phones have about 360 dp of height: a compact box keeps every line of Stats for nerds on screen.
+        val compactStats = !isTv && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val statsSide = if (compactStats) tvPx(16) else tvPx(20)
         statsView = TextView(this).apply {
             setTextColor(0xFFE8EEF7.toInt())
-            textSize = 12f
+            textSize = if (compactStats) 10f else 12f
             typeface = Typeface.MONOSPACE
-            setPadding(tvPx(20), tvPx(14), tvPx(20), tvPx(14))
+            if (compactStats) setPadding(statsSide, tvPx(8), statsSide, tvPx(8))
+            else setPadding(statsSide, tvPx(14), statsSide, tvPx(14))
             setBackgroundColor(0xCC000000.toInt())
             visibility = View.GONE
         }
@@ -654,7 +681,11 @@ class PlayerActivity : ComponentActivity() {
                 RelayTheme {
                     androidx.compose.foundation.layout.Row(
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
-                        modifier = androidx.compose.ui.Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        // Flush with the stats text below: the same side padding, converted from pixels.
+                        modifier = androidx.compose.ui.Modifier.padding(
+                            horizontal = (statsSide / resources.displayMetrics.density).dp,
+                            vertical = if (compactStats) 4.dp else 6.dp,
+                        ),
                     ) { statsBadgeNames.forEach { dev.relay.tv.ui.QualityBadge(it, 16.dp) } }
                 }
             }
@@ -663,6 +694,8 @@ class PlayerActivity : ComponentActivity() {
         // The poster while loading sits in the player's overlay frame: above the video, below the controls.
         view.overlayFrameLayout?.addView(
             ComposeView(this).apply {
+                backdropView = this
+                visibility = if (backdropOn) View.VISIBLE else View.GONE
                 setContent {
                     val item = backdropItem
                     if (backdropOn && item != null) {
@@ -809,7 +842,10 @@ class PlayerActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START,
-            ).apply { setMargins(tvPx(48), tvPx(190), tvPx(48), 0) },
+            ).apply {
+                val landscapePhone = !isTv && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                if (landscapePhone) setMargins(tvPx(32), tvPx(112), tvPx(32), 0) else setMargins(tvPx(48), tvPx(190), tvPx(48), 0)
+            },
         )
         root.addView(channelsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(optionsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

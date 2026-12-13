@@ -117,7 +117,7 @@ fun PersonDetailScreen(person: Tmdb.Person) {
         val loaded = matches
         when {
             loaded == null -> {
-                Row(Modifier.padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(22.dp), color = Palette.accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(12.dp))
                     Text("Finding movies and series in your library…", color = Palette.dim, fontSize = Type.body)
@@ -129,7 +129,7 @@ fun PersonDetailScreen(person: Tmdb.Person) {
                 } else {
                     "No cached titles featuring ${person.name}. Add a free TMDB API key in Settings → Library & guide for full cast filmographies."
                 }
-                Text(hint, color = Palette.dim, fontSize = Type.body, modifier = Modifier.padding(horizontal = 48.dp))
+                Text(hint, color = Palette.dim, fontSize = Type.body, modifier = Modifier.padding(horizontal = side))
             }
             else -> {
                 if (movies.isNotEmpty()) {

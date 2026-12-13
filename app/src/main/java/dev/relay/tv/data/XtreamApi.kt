@@ -137,8 +137,12 @@ class XtreamApi(
                 val length = body.contentLength().takeIf { it > 0 }
                 var total = 0L
                 progress(0, length)
+                // A list saved as `.json.gz` is compressed as it arrives: no full-size copy ever touches the disk.
+                val sink: java.io.OutputStream =
+                    if (dest.name.endsWith(".gz")) java.util.zip.GZIPOutputStream(tmp.outputStream().buffered(64 * 1024), 64 * 1024)
+                    else tmp.outputStream()
                 body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
+                    sink.use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
                             caller.ensureActive()
@@ -307,7 +311,7 @@ class XtreamApi(
 
     companion object {
         private fun startsWithJsonArray(file: File): Boolean {
-            file.inputStream().use { input ->
+            Gzip.maybeGunzip(file.inputStream()).use { input ->
                 var b = input.read()
                 // Skip UTF-8 BOM (EF BB BF) and leading whitespace.
                 if (b == 0xEF) {

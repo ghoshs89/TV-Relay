@@ -898,8 +898,15 @@ private fun <T> Browser(
         }
     }
 
+    // A new filter or category replaces the grid: forget the card that had focus, so neither Down from the
+    // chips nor FocusRestorer aims at a poster that has gone (it then fell to the sidebar).
+    val forgetCard = {
+        focusedCard[0] = -1
+        if (memory.lastKey?.startsWith("sp:") != true) memory.lastKey = null
+    }
     if (pickerOpen) {
         CategoryPicker(cats, selected, counts, pinnedIds, pickerTitle, onDismiss = { pickerOpen = false }) { id ->
+            if (id != selected) forgetCard()
             onSelect(id)
             pickerOpen = false
         }
@@ -912,6 +919,7 @@ private fun <T> Browser(
             kindOptions = kindChips,
             initial = initial,
             onApply = { filters ->
+                if (filters != initial) forgetCard()
                 if (filters == BrowseFilters()) {
                     onClearFilters()
                 } else {
@@ -1104,9 +1112,13 @@ private fun <T> rememberRowHeads(
     val inputs = listOf(pid, generation, rows, queries, approvals)
     val build = remember(page, inputs) { ProfileRowBuild(pid) }
     val currentBuild by androidx.compose.runtime.rememberUpdatedState(build)
+    val memory = LocalFocusMemory.current
+    // Kept across changes of the inputs: when languages or artwork arrive (langVersion), the rows on
+    // screen stay until the new ones are ready. Emptying them took the focused card away, and Android
+    // TV then put focus in the sidebar.
     @Suppress("UNCHECKED_CAST")
-    var heads by remember(page, inputs) {
-        mutableStateOf(ui.browseHeads[page]?.takeIf { it.first == inputs }?.second as List<Pair<BrowseRow, List<T>>>?)
+    var heads by remember(page, pid) {
+        mutableStateOf(ui.browseHeads[page]?.takeIf { (it.first as? List<*>)?.firstOrNull() == pid }?.second as List<Pair<BrowseRow, List<T>>>?)
     }
     LaunchedEffect(page, inputs) {
         @Suppress("UNCHECKED_CAST")
@@ -1125,9 +1137,34 @@ private fun <T> rememberRowHeads(
         @Suppress("UNCHECKED_CAST")
         ui.browseHeads[page] = inputs to (built as List<Pair<BrowseRow, List<Any?>>>)
         heads = built
+        keepFocusInRows(memory, page, built)
         dev.relay.tv.data.AppLog.d("Library", "$page rows: ${built.size} in ${System.currentTimeMillis() - t0} ms")
     }
     return heads
+}
+
+/**
+ * After new rows replace the old ones: when the card that had focus is no longer in them, focus goes
+ * to its row (or the first row) instead of being lost.
+ */
+private fun <T> keepFocusInRows(memory: FocusMemory, page: String, rows: List<Pair<BrowseRow, List<T>>>) {
+    val prefix = if (page == "movie") "mv" else "sr"
+    val key = memory.lastKey ?: return
+    if (!key.startsWith("$prefix:")) return
+    val parts = key.split(':')
+    if (parts.size != 3) return
+    val row = rows.firstOrNull { it.first.id == parts[1] }
+    val stillThere = row?.second?.any { titleId(it)?.toString() == parts[2] } == true
+    if (stillThere) return
+    val target = row ?: rows.firstOrNull() ?: return
+    memory.fallbackPrefix = "$prefix:${target.first.id}:"
+    memory.restoreTick++
+}
+
+private fun titleId(t: Any?): Int? = when (t) {
+    is dev.relay.tv.data.Movie -> t.id
+    is dev.relay.tv.data.Series -> t.id
+    else -> null
 }
 
 /**
@@ -1279,9 +1316,10 @@ private fun <T> CharacterRow(
     onClick: (T) -> Unit,
 ) {
     if (items.isEmpty()) return
+    val side = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
     RowPivotItem {
         LazyRow(
-            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = side, end = side, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             items(items, key = key) { t ->

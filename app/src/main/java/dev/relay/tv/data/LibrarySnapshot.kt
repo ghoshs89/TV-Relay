@@ -134,7 +134,13 @@ object LibrarySnapshot {
         val seriesByAdded: List<Series>,
         val seriesByRating: List<Series>,
         val seriesByName: List<Series>,
-    )
+    ) {
+        /** The same lists, made from files now stamped [new]. */
+        fun withStamps(new: List<FileStamp>) = Source(
+            new, liveCats, vodCats, seriesCats, channels, chLang, versionKeys, quality, sortKeys, hd,
+            movies, mvLang, moviesByAdded, moviesByRating, moviesByName, series, srLang, seriesByAdded, seriesByRating, seriesByName,
+        )
+    }
 
     // ---------- Opening ----------
 
@@ -334,6 +340,23 @@ object LibrarySnapshot {
             out.add(items[i])
         }
         return out
+    }
+
+    /**
+     * Puts [new] stamps in the header of a copy made from files stamped [old], when those files were
+     * only rewritten in another form (compressed) and say the same. Returns false, changing nothing,
+     * when the copy is not one made from [old].
+     */
+    fun restamp(file: File, old: List<FileStamp>, new: List<FileStamp>): Boolean {
+        val opened = open(file, old) as? Opened ?: return false
+        val h = opened.header
+        val header = encodeHeader(h.writtenAt, new, h.channelCount, h.movieCount, h.seriesCount, h.sections)
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(0)
+            raf.write(header)
+            raf.fd.sync()
+        }
+        return true
     }
 
     // ---------- Writing ----------

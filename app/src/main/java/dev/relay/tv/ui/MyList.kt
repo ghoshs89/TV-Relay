@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,12 +64,25 @@ fun MyListTab() {
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
     val sideStart = if (portrait) 16.dp else 40.dp
     val sideEnd = if (portrait) 16.dp else 24.dp
+    // On a TV the chips sit above a wide grid, and a far-right card's Up (or the chips' Down) could land in
+    // the sidebar. Both edges are steered here: Up from the first grid row to the active chip, Down from the
+    // chips to the first card on screen.
+    val tv = rememberIsTv()
+    val memory = LocalFocusMemory.current
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val focusedIndex = remember { IntArray(1) { -1 } }
+    val keyOf: (FavItem) -> String = { "my:${it.kind}:${it.id}" }
     Column(Modifier.fillMaxSize().padding(start = sideStart, end = sideEnd)) {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 12.dp),
+            modifier = Modifier.padding(bottom = 12.dp).onPreviewKeyEvent { e ->
+                if (!tv || e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: return@onPreviewKeyEvent false
+                val target = items.getOrNull(first)?.let(keyOf) ?: return@onPreviewKeyEvent false
+                memory.focusFirstMatching { it == target }
+            },
         ) {
             Text("My list", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text, modifier = Modifier.padding(end = 16.dp))
             listOf("all" to "All", "movie" to "Movies", "series" to "Series", "live" to "Live TV").forEach { (k, label) ->
@@ -80,17 +98,24 @@ fun MyListTab() {
         }
         LazyVerticalGrid(
             GridCells.Adaptive(150.dp),
-            Modifier.fillMaxSize().fadeEdges(),
+            Modifier.fillMaxSize().fadeEdges().onPreviewKeyEvent { e ->
+                if (!tv || e.type != KeyEventType.KeyDown || e.key != Key.DirectionUp) return@onPreviewKeyEvent false
+                val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedIndex[0] }
+                info != null && info.row == 0 && gridState.firstVisibleItemIndex == 0 &&
+                    memory.focusFirstMatching { it == "my:$filter" }
+            },
+            state = gridState,
             contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(items, key = { "${it.kind}:${it.id}" }) { f ->
+            itemsIndexed(items, key = { _, it -> "${it.kind}:${it.id}" }) { index, f ->
+                val onFocused = { focusedIndex[0] = index }
                 when (f.kind) {
                     "live" -> catalog.channelById[f.id]?.let { ch ->
                         ChannelTile(
                             ch, { Playback.live(ctx, channels, channels.indexOf(ch).coerceAtLeast(0)) }, key = "my:live:${f.id}",
-                            nowPlaying = catalog.nowPlaying(ch.id), width = 150.dp, onLongClick = { removing = f },
+                            nowPlaying = catalog.nowPlaying(ch.id), width = 150.dp, onLongClick = { removing = f }, onFocused = onFocused,
                         )
                     }
                     else -> PosterCard(
@@ -99,7 +124,7 @@ fun MyListTab() {
                             if (f.kind == "movie") catalog.movieById[f.id]?.let { nav.push(Route.MovieDetail(it)) }
                             else catalog.seriesById[f.id]?.let { nav.push(Route.SeriesDetail(it)) }
                         },
-                        key = "my:${f.kind}:${f.id}", onLongClick = { removing = f },
+                        key = keyOf(f), onLongClick = { removing = f }, onFocused = onFocused,
                     )
                 }
             }

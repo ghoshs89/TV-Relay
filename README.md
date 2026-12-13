@@ -27,7 +27,17 @@ During movie or episode playback, open the player options and choose **Switch so
 
 The navigation and storage prerelease restores the selected tab after Android recreates Relay. It also cancels pending grid focus when you use the remote, and gives Live TV labels more room at larger text sizes.
 
-Open **Settings → Storage & performance** to see the artwork, metadata, IPTV catalogue, Live TV pause buffer and downloads measured separately. **Clear artwork cache** clears saved images. Relay now limits cached artwork to 48 MiB, or 24 MiB on devices that Android classifies as low RAM.
+Open **Settings → Storage & performance** to see the artwork, metadata, IPTV catalogue, external TV guide, Live TV pause buffer and downloads measured separately. **Clear artwork and metadata cache** clears saved images and the saved TMDB answers; your library, guide and downloads stay. Relay limits cached artwork to 48 MiB, or 24 MiB on devices that Android classifies as low RAM.
+
+What Relay keeps on the device, and how it stays small:
+
+- **IPTV catalogue:** the provider's six lists are saved gzip-compressed (`get_*.json.gz`), typically a fifth to a tenth of their size. Lists saved by an older version are compressed once, in the background, after the library has loaded.
+- **External TV guide:** the XMLTV cache is saved gzip-compressed; an older uncompressed cache still loads.
+- **Library copy (`library.snap`):** kept uncompressed on purpose. It exists to make starts fast, and compressing it doubled the time to read it.
+- **Artwork:** card posters from TMDB are fetched at the size they are shown (`w185`/`w342`), not `w500` or `original`; backgrounds are decoded at no more than 1280 × 720.
+- **TMDB answers:** kept 7 days, at most 400 files (800 on faster devices); old ones are removed at the first lookup of each run.
+
+Focus stays where you left it while languages and details load in the background: rows are no longer rebuilt from scratch, and the sidebar only takes focus when you press Left (or Back).
 
 ## Home preview
 

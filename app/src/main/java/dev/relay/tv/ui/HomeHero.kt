@@ -125,7 +125,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                 val pixels = constraints.maxWidth.coerceIn(480, 1920)
                 val source = if (url.startsWith("https://image.tmdb.org/t/p/")) {
                     when {
-                        featured && portrait && pixels > 500 -> url.replace("/w500/", "/w780/")
+                        featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url -> dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
                         pixels > 1280 -> url.replace("/w1280/", "/original/")
                         else -> url
                     }
@@ -190,16 +190,19 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         if (it.tv) app.catalog.seriesById[it.id]?.let { sr -> app.catalog.isDubbedSeries(sr) }
         else app.catalog.movieById[it.id]?.let { mv -> app.catalog.isDubbedMovie(mv) }
     } == true
-    val meta = listOfNotNull(
-        r?.let { if (it.tv) "Series" else "Movie" },
-        info?.genres?.take(if (compact) 1 else 2)?.joinToString(", ")?.takeIf { it.isNotBlank() },
-        info?.minutes?.let { "${it}m" },
-        (info?.year ?: r?.year)?.takeIf { it.isNotBlank() },
-    ).joinToString("  ·  ")
-    val secondary = listOfNotNull(cert, info?.seriesStatus,
-        if (isDub) "Hindi dubbed" else r?.lang?.takeIf { it in Langs.GROUPS }?.let { Langs.label(it) } ?: info?.language?.uppercase() ?: parts.tag,
-        f.subtitle?.takeIf { !featured && !compact },
-    ).distinct().joinToString("  ·  ")
+    val lines = heroMetaLine(
+        kind = r?.let { if (it.tv) "Series" else "Movie" },
+        genres = info?.genres?.take(if (compact) 1 else 2)?.joinToString(", "),
+        minutes = info?.minutes,
+        year = info?.year ?: r?.year,
+        certification = cert,
+        status = info?.seriesStatus,
+        language = if (isDub) "Hindi dubbed" else r?.lang?.takeIf { it in Langs.GROUPS }?.let { Langs.label(it) } ?: info?.language?.uppercase(),
+        tag = parts.tag,
+        subtitle = f.subtitle?.takeIf { !featured && !compact },
+    )
+    val meta = lines.first
+    val secondary = lines.second
     if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val saved = if (r != null && app.store.settings.ratingsKey.isNotBlank())

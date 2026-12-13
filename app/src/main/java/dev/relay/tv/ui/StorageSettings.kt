@@ -42,6 +42,7 @@ internal fun StorageSettings(kidsLocked: Boolean) {
                 put("Artwork cache", context.cacheDir.resolve("images").fileBytes())
                 put("Title metadata and lists", listOf("tmdb", "lists").sumOf { context.cacheDir.resolve(it).fileBytes() })
                 put("IPTV catalogue files", context.filesDir.resolve("catalog").fileBytes())
+                put("External TV guide", context.filesDir.resolve("xmltv.json").let { if (it.isFile) it.length() else 0L })
                 put("Live TV pause buffer", context.cacheDir.resolve("timeshift").fileBytes())
                 if (downloads != null) put("Downloads for this account", downloads)
             }
@@ -57,11 +58,16 @@ internal fun StorageSettings(kidsLocked: Boolean) {
         }
         Spacer(Modifier.height(12.dp))
         if (!kidsLocked && !clearing) {
-            PillButton("Clear artwork cache", {
+            PillButton("Clear artwork and metadata cache", {
                 clearing = true
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { loader.diskCache?.clear() }
+                        withContext(Dispatchers.IO) {
+                            loader.diskCache?.clear()
+                            // Title details, lists and shared log files are fetched or made again when needed.
+                            // Never the library, the guide or downloads.
+                            listOf("tmdb", "lists", "share").forEach { context.cacheDir.resolve(it).deleteRecursively() }
+                        }
                         loader.memoryCache?.clear()
                         revision++
                     } finally {
@@ -70,6 +76,6 @@ internal fun StorageSettings(kidsLocked: Boolean) {
                 }
             }, key = "storage:clear-artwork")
         }
-        if (clearing) Text("Clearing artwork…", color = Palette.dim)
+        if (clearing) Text("Clearing the cache…", color = Palette.dim)
     }
 }
