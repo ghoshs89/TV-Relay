@@ -1151,10 +1151,13 @@ private fun <T> keepFocusInRows(memory: FocusMemory, page: String, rows: List<Pa
     val prefix = if (page == "movie") "mv" else "sr"
     val key = memory.lastKey ?: return
     if (!key.startsWith("$prefix:")) return
-    val parts = key.split(':')
-    if (parts.size != 3) return
-    val row = rows.firstOrNull { it.first.id == parts[1] }
-    val stillThere = row?.second?.any { titleId(it)?.toString() == parts[2] } == true
+    // "mv:<row>:<id>", where the row itself can hold colons ("cat:12", "lang:hi").
+    val rest = key.removePrefix("$prefix:")
+    val rowId = rest.substringBeforeLast(':', "")
+    val id = rest.substringAfterLast(':')
+    if (rowId.isEmpty()) return
+    val row = rows.firstOrNull { it.first.id == rowId }
+    val stillThere = row?.second?.any { titleId(it)?.toString() == id } == true
     if (stillThere) return
     val target = row ?: rows.firstOrNull() ?: return
     memory.fallbackPrefix = "$prefix:${target.first.id}:"
