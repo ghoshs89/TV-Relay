@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -457,6 +458,27 @@ fun SeriesDetailScreen(s: Series) {
     val nextEp = all.getOrNull(nextIdx)
     val nextResume = if (lastIdx == nextIdx && last?.inProgress == true) (last?.position ?: 0L) else 0L
     val playScope = rememberCoroutineScope()
+    var episodeSourceId by remember(s.id, pid) { mutableStateOf<String?>(null) }
+    val chosenEpisode = all.firstOrNull { it.id == episodeSourceId }
+    val chosenSources = rememberSources(chosenEpisode?.id, chosenEpisode?.durationSecs, initiallyOpen = true) {
+        val ep = chosenEpisode ?: return@rememberSources null
+        dev.relay.tv.data.SourcesLookup.Query(
+            tv = true, title = s.name, year = info?.year ?: s.year,
+            imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb),
+            season = ep.season, episode = ep.number,
+            iptv = iptvSource("e:${ep.id}", ep.id, "${s.name} ${ep.title}"),
+            altTitles = app.tmdb.titles(store.settings.tmdbKey, true, tmdb),
+        )
+    }
+    chosenEpisode?.let { ep ->
+        val index = all.indexOf(ep)
+        val at = history.firstOrNull { it.key == "ep:${ep.id}" && it.inProgress }?.position ?: 0L
+        SourcesSheet(chosenSources, ep.season, ep.number,
+            playIptv = { Playback.episodes(ctx, s, all, index, at) },
+            playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, index, at, url, headers, label) },
+            onClose = { episodeSourceId = null }, onlyChosen = true,
+        )
+    }
     val sources = rememberSources(if (detailsDone && nextEp != null) "e:${nextEp.id}" else null, nextEp?.durationSecs) {
         val ep = nextEp ?: return@rememberSources null
         dev.relay.tv.data.SourcesLookup.Query(
@@ -555,6 +577,7 @@ fun SeriesDetailScreen(s: Series) {
                     pid, ek, !eWatched, true, sTmdb, e.season, e.number, dev.relay.tv.data.MarkActions.episodeEntry(s, e),
                 )
             },
+            onSources = if (sourcesEnabled() && detailsDone) ({ episodeSourceId = e.id }) else null,
             onRate = { thumbFor = ek to "${displayTitle(s.name)} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
             onDownload = if (canDownload) ({ downloadEpisode(e) }) else null,
@@ -611,7 +634,7 @@ fun SeriesDetailScreen(s: Series) {
             FullBackdrop(tmdb?.backdrop ?: info?.backdrop ?: s.cover, wide = tmdb?.backdrop != null || info?.backdrop != null)
         }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().testTag("series-details"),
             contentPadding = PaddingValues(top = topPad, bottom = 32.dp),
         ) {
             if (portrait) {
@@ -765,6 +788,7 @@ fun SeriesDetailScreen(s: Series) {
                 }
                 val eps = (season ?: seasonKeys.firstOrNull())?.let { seasons[it] }.orEmpty()
                 LazyRow(
+                    modifier = Modifier.testTag("episode-row"),
                     contentPadding = PaddingValues(horizontal = side, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
@@ -789,6 +813,11 @@ fun SeriesDetailScreen(s: Series) {
                                 },
                                 progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
                             )
+                            if (sourcesEnabled() && detailsDone) {
+                                PillButton("Sources", { episodeSourceId = e.id },
+                                    modifier = Modifier.testTag("episode-sources:${e.number}"),
+                                    key = "ep:sources:${e.id}", compact = true)
+                            }
                             PillButton("Episode options", { episodeMenu = e }, key = "ep:options:${e.id}", compact = true)
                         }
                     }

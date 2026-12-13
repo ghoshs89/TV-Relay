@@ -52,6 +52,7 @@ fun EpisodeMenuDialog(
     watched: Boolean,
     thumb: Int,
     onWatched: () -> Unit,
+    onSources: (() -> Unit)? = null,
     onRate: () -> Unit,
     onPlayOnTv: (() -> Unit)?,
     onDownload: (() -> Unit)?,
@@ -67,6 +68,7 @@ fun EpisodeMenuDialog(
                 icon = Icons.Filled.Check, key = "epmenu:watched", focusRequester = first, fill = true,
             )
             PillButton(if (thumb == 0) "Rate" else Marks.label(thumb), { onDismiss(); onRate() }, icon = RelayIcons.ThumbUp, key = "epmenu:rate", fill = true)
+            if (onSources != null) PillButton("Choose source", { onDismiss(); onSources() }, key = "epmenu:sources", fill = true)
             if (onDownload != null) PillButton("Download", { onDismiss(); onDownload() }, icon = RelayIcons.Download, key = "epmenu:download", fill = true)
             if (onPlayOnTv != null) PillButton("Play on TV", { onDismiss(); onPlayOnTv() }, icon = RelayIcons.Tv, key = "epmenu:tv", fill = true)
             PillButton("Back", onDismiss, key = "epmenu:back", fill = true)

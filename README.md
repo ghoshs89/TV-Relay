@@ -17,6 +17,12 @@ Relay plays the channels and titles your **Xtream Codes provider** supplies. You
 
 The screenshots and instructions below follow the **current stable release**. Since 1.0.188 it brings **TorBox and add-on sources** (with Stremio and Nuvio import), **Choose a source** quality badges and filters, the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, and the loading poster. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
 
+## Episode sources preview
+
+With TorBox or a stream add-on configured, open a series, choose a season and select **Sources** on the episode you want. You can also hold OK on the episode and choose **Choose source** from its options.
+
+During movie or episode playback, open the player options and choose **Switch source**. Relay keeps the episode queue, playback position and pause state. If the new copy fails before it is ready, Relay tries the previous copy again.
+
 ## Navigation and storage preview
 
 The navigation and storage prerelease restores the selected tab after Android recreates Relay. It also cancels pending grid focus when you use the remote, and gives Live TV labels more room at larger text sizes.

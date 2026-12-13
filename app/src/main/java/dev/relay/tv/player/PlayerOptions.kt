@@ -168,11 +168,13 @@ fun PlayerOptionsPanel(
     onPickAudio: (AudioTracks.Option) -> Unit,
     onToggleStats: () -> Unit,
     onDismiss: () -> Unit,
+    onChooseSource: (() -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
     // A plain, scrolling column: a stream has few tracks, and on a phone in landscape the buttons must stay reachable.
     TvDialog(onDismiss, width = 620.dp) {
+        if (onChooseSource != null) PillButton("Switch source", onChooseSource, key = "opt:sources")
         Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
         else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)

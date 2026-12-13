@@ -78,19 +78,19 @@ fun sourcesEnabled(): Boolean = RelayApp.instance.let { app ->
  * the IMDb number from TMDB); nothing runs when the household set no TorBox key and no add-on.
  */
 @Composable
-fun rememberSources(key: Any?, runtimeSec: Int?, query: suspend () -> SourcesLookup.Query?): SourcesState {
+fun rememberSources(key: Any?, runtimeSec: Int?, initiallyOpen: Boolean = false, query: suspend () -> SourcesLookup.Query?): SourcesState {
     val app = RelayApp.instance
     val ctx = LocalContext.current
-    val state = remember(key) { SourcesState() }
+    val state = remember(key) { SourcesState().apply { open = key != null && initiallyOpen } }
     state.runtimeSec = runtimeSec
     val s = app.store.settings
     LaunchedEffect(key, s.torboxKey, s.addonUrls) {
         if (key == null || !sourcesEnabled()) return@LaunchedEffect
-        val q = query() ?: return@LaunchedEffect
         state.loading = true
-        val caps = withContext(Dispatchers.Default) { DeviceCapsProbe.caps(ctx) }
-        state.caps = caps
         try {
+            val q = query() ?: return@LaunchedEffect
+            val caps = withContext(Dispatchers.Default) { DeviceCapsProbe.caps(ctx) }
+            state.caps = caps
             val (_, report) = app.sourcesLookup.findWithReport(q, s.torboxKey, s.addonUrls) { list -> state.ranked = SourceRank.rank(list, caps, runtimeSec) }
             state.report = report
             AppLog.d("Sources", report.logLine(key.toString()))
@@ -136,6 +136,8 @@ fun SourcesSheet(
     episode: Int?,
     playIptv: () -> Unit,
     playResolved: (url: String, headers: Map<String, String>, label: String) -> Unit,
+    onClose: () -> Unit = {},
+    onlyChosen: Boolean = false,
 ) {
     if (!state.open) return
     val app = RelayApp.instance
@@ -147,7 +149,7 @@ fun SourcesSheet(
     val caps = state.caps
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    val close = { state.open = false }
+    val close = { state.open = false; onClose() }
     // Single reversible filter row: Ready only + source chips. If refreshed results drop the selected place, reset it.
     var filter by remember { mutableStateOf(SourceGroups.Filter()) }
     LaunchedEffect(state.ranked) {
@@ -158,14 +160,16 @@ fun SourcesSheet(
     }
     val shown = remember(state.ranked, filter) { SourceGroups.apply(state.ranked, filter) }
     TvDialog(close, width = 720.dp, scrollContent = false) {
-        Text("Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         SourceFilters(state.ranked, filter) { filter = it }
         Text(
             "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
             fontSize = Type.caption, color = Palette.dim,
         )
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
-        else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
+        else if (state.ranked.isEmpty() && onlyChosen) {
+            Text("No sources available for this title.", fontSize = Type.small, color = Palette.dim)
+        } else state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
@@ -189,6 +193,17 @@ fun SourcesSheet(
                             busy = s.id
                             scope.launch {
                                 val key = app.store.settings.torboxKey
+                                if (onlyChosen) {
+                                    val resolved = app.sourcesLookup.resolve(s, key, season, episode)
+                                    busy = null
+                                    if (resolved is SourcesLookup.Resolved.Play) {
+                                        close()
+                                        playResolved(resolved.url, resolved.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                                    } else {
+                                        Toast.makeText(ctx, (resolved as SourcesLookup.Resolved.Failed).message, Toast.LENGTH_LONG).show()
+                                    }
+                                    return@launch
+                                }
                                 // The chosen copy, else the next ready ones no better than it, else IPTV.
                                 val got = app.sourcesLookup.resolveFirst(s, state.ranked, key, season, episode) { bad, msg ->
                                     AppLog.i("Sources", "A copy from ${bad.originName} didn't resolve: $msg")
@@ -241,14 +256,14 @@ fun SourcesSheet(
                         scope.launch {
                             val r = app.sourcesLookup.resolve(s, app.store.settings.torboxKey, season, episode)
                             busy = null
-                            close()
+                            if (r is SourcesLookup.Resolved.Play || !onlyChosen) close()
                             if (r is SourcesLookup.Resolved.Play) {
                                 AppLog.i("Sources", "Opening uncached ${SourceParser.badge(s.traits)} copy from ${s.originName}")
                                 playResolved(r.url, r.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
                             } else {
                                 val msg = (r as? SourcesLookup.Resolved.Failed)?.message ?: "Couldn't open that copy."
-                                Toast.makeText(ctx, "$msg Playing your IPTV copy.", Toast.LENGTH_LONG).show()
-                                playIptv()
+                                Toast.makeText(ctx, if (onlyChosen) msg else "$msg Playing your IPTV copy.", Toast.LENGTH_LONG).show()
+                                if (!onlyChosen) playIptv()
                             }
                         }
                     }, key = "src:open_uncached", focusRequester = yes, primary = true)

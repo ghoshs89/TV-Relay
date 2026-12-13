@@ -78,6 +78,11 @@ import dev.relay.tv.data.LazyItems
 import dev.relay.tv.tv.WatchNext
 import kotlinx.coroutines.Dispatchers
 import dev.relay.tv.ui.RelayTheme
+import dev.relay.tv.ui.SourcesSheet
+import dev.relay.tv.ui.iptvSource
+import dev.relay.tv.ui.rememberSources
+import dev.relay.tv.ui.sourcesEnabled
+import dev.relay.tv.data.SourcesLookup
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -157,6 +162,10 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var statsBadges: ComposeView
     private var statsBadgeNames by androidx.compose.runtime.mutableStateOf(emptyList<String>())
     private var optionsOpen by mutableStateOf(false)
+    private var sourceTarget by mutableStateOf<SourceTarget?>(null)
+    private data class SourceTarget(val index: Int, val item: PlayItem)
+    private data class PreviousSource(val target: SourceTarget, val attempt: Int, val position: Long, val playing: Boolean)
+    private var previousSource: PreviousSource? = null
     private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
     private var statsOn by mutableStateOf(statsOnThisSession)
     @Volatile private var droppedFrames = 0L
@@ -615,13 +624,18 @@ class PlayerActivity : ComponentActivity() {
             visibility = View.GONE
             setContent {
                 RelayTheme {
-                    if (optionsOpen) {
+                    val target = sourceTarget
+                    if (target != null) PlayerSourcePicker(target)
+                    else if (optionsOpen) {
                         PlayerOptionsPanel(
                             audio = audioOptions,
                             statsOn = statsOn,
                             onPickAudio = ::pickAudio,
                             onToggleStats = ::toggleStats,
                             onDismiss = ::closeOptions,
+                            onChooseSource = if (sourceTarget == null && canSwitchSource(currentItem())) ({
+                                currentItem()?.let { sourceTarget = SourceTarget(player.currentMediaItemIndex, it) }
+                            }) else null,
                         )
                     }
                 }
@@ -1227,6 +1241,14 @@ class PlayerActivity : ComponentActivity() {
     private val listener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
             playingDownloadId = null
+            val previous = previousSource
+            previousSource = null
+            if (previous != null && player.currentMediaItemIndex == previous.target.index &&
+                currentItem()?.key == previous.target.item.key) {
+                loadSource(previous.target.index, previous.target.item, previous.attempt, previous.position, previous.playing)
+                showOverlay("That source didn't play. Restoring the previous source…")
+                return
+            }
             handleError(error)
         }
 
@@ -1274,6 +1296,7 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY) {
+                previousSource = null
                 playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
                 val activeUrl = currentItem()?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
@@ -1688,6 +1711,83 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Player options: audio and Stats for nerds ----------
 
+    private fun canSwitchSource(item: PlayItem?): Boolean =
+        item != null && !req.live && (item.kind == "movie" || item.kind == "episode") &&
+            req.profileId == app.session.profileId && sourcesEnabled() &&
+            app.catalog.restrictions(app.session.restrict(app.store.settings)).allows(item)
+
+    @androidx.compose.runtime.Composable
+    private fun PlayerSourcePicker(target: SourceTarget) {
+        val item = target.item
+        val tv = item.kind == "episode"
+        // PlayItem subtitle is created by Relay. Older history entries may lack these coordinates.
+        val coordinates = if (tv) episodeCoordinates(item.subtitle) else null
+        var resolvedCoordinates by androidx.compose.runtime.remember(target) { mutableStateOf(coordinates) }
+        val state = rememberSources(target, null, initiallyOpen = true) {
+            val series = item.seriesId?.let { app.catalog.seriesById[it] }
+            val movie = if (tv) null else item.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
+            val episode = if (tv && coordinates == null && series != null) {
+                val episodes = app.suggestions.episodesOf(series.id) ?: try {
+                    app.api.seriesInfo(series.id).seasons.values.flatten()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                episodes.firstOrNull { it.id == item.streamId }
+            } else null
+            val season = coordinates?.first ?: episode?.season
+            val number = coordinates?.second ?: episode?.number
+            if (season != null && number != null) resolvedCoordinates = season to number
+            if (tv && (season == null || number == null)) return@rememberSources null
+            val title = series?.name ?: movie?.name ?: item.title
+            val year = series?.year ?: movie?.year
+            val tmdbId = series?.tmdbId ?: movie?.tmdbId
+            val key = app.store.settings.tmdbKey
+            val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
+                ?: key.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
+            SourcesLookup.Query(tv, title, year, app.tmdb.imdbId(key, tv, info), season, number,
+                iptvSource(item.key, item.streamId, title), app.tmdb.titles(key, tv, info))
+        }
+        SourcesSheet(state, resolvedCoordinates?.first, resolvedCoordinates?.second,
+            playIptv = { switchVodSource(target, null, emptyMap(), null) },
+            playResolved = { url, headers, label -> switchVodSource(target, url, headers, label) },
+            onClose = { sourceTarget = null }, onlyChosen = true,
+        )
+    }
+
+    private fun switchVodSource(target: SourceTarget, url: String?, headers: Map<String, String>, label: String?) {
+        val item = currentItem()
+        if (item !== target.item || player.currentMediaItemIndex != target.index || !canSwitchSource(item)) return
+        val urls = listOfNotNull(url) + app.api.streamUrls(target.item.kind, target.item.streamId, target.item.ext)
+        if (urls.isEmpty()) return
+        val position = player.currentPosition.coerceAtLeast(0)
+        val playing = player.playWhenReady
+        saveProgress(finished = false)
+        previousSource = PreviousSource(target, hostAttempt, position, playing)
+        val replacement = target.item.copy(
+            urls = urls,
+            externalUrls = if (url == null) 0 else 1,
+            sourceLabel = label,
+            urlHeaders = if (url == null || headers.isEmpty()) emptyMap() else mapOf(url to headers),
+            downloadId = null,
+        )
+        loadSource(target.index, replacement, 0, position, playing)
+        closeOptions()
+    }
+
+    private fun loadSource(index: Int, item: PlayItem, attempt: Int, position: Long, playing: Boolean) {
+        req = req.copy(items = req.items.toMutableList().apply { set(index, item) })
+        activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
+        player.replaceMediaItem(index, mediaItem(item, attempt))
+        hostAttempt = attempt
+        activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
+        player.seekTo(index, position)
+        player.playWhenReady = playing
+        player.prepare()
+        infoPending = true
+    }
+
     private fun openOptions() {
         audioOptions = AudioTracks.options(player.currentTracks)
         optionsOpen = true
@@ -1696,6 +1796,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun closeOptions() {
+        sourceTarget = null
         optionsOpen = false
         // Hidden only once the panel's window has been taken down: its dialog leaves with the next recomposition,
         // and a view hidden in the same moment left the dialog on screen (the screenshots showed it).
