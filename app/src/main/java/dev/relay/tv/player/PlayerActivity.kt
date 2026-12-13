@@ -844,7 +844,8 @@ class PlayerActivity : ComponentActivity() {
                 Gravity.TOP or Gravity.START,
             ).apply {
                 val landscapePhone = !isTv && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                if (landscapePhone) setMargins(tvPx(32), tvPx(112), tvPx(32), 0) else setMargins(tvPx(48), tvPx(190), tvPx(48), 0)
+                // Below the title card either way; on a landscape phone the smaller text is what makes it fit.
+                if (landscapePhone) setMargins(tvPx(32), tvPx(196), tvPx(32), 0) else setMargins(tvPx(48), tvPx(190), tvPx(48), 0)
             },
         )
         root.addView(channelsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
