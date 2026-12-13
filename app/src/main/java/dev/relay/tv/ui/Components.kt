@@ -602,10 +602,15 @@ fun FocusRestorer() {
             }.first { it }
         }
         if (ready == null && !window.isWindowFocused) return@LaunchedEffect
-        withFrameNanos { }
-        if (NavigationInput.version != inputVersion || !window.isWindowFocused) return@LaunchedEffect
-        if (target != memory.lastKey) return@LaunchedEffect
-        if (!memory.restore() && !memory.hasFocus) memory.restoreFallbackPrefix()
+        // Registration can precede attachment. Allow a few frames for the same
+        // target, and abandon this request as soon as the viewer moves.
+        repeat(6) {
+            withFrameNanos { }
+            if (NavigationInput.version != inputVersion || !window.isWindowFocused ||
+                target != memory.lastKey) return@LaunchedEffect
+            if (memory.restore()) return@LaunchedEffect
+        }
+        if (!memory.hasFocus) memory.restoreFallbackPrefix()
     }
 }
 

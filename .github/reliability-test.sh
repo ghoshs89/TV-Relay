@@ -52,8 +52,19 @@ fi
 adb install "$baseline"
 adb shell am start -W -n dev.relay.tv/.MainActivity
 adb shell am force-stop dev.relay.tv
-adb root
-adb wait-for-device
+# adbd can close the transport during a root restart, even if the command
+# reports failure. Check the emulator's actual shell UID after reconnecting.
+for attempt in 1 2 3; do
+  timeout 15s adb wait-for-device
+  if [[ "$(adb shell id -u 2>/dev/null | tr -d '\r')" == 0 ]]; then break; fi
+  adb root || true
+  sleep 2
+done
+timeout 15s adb wait-for-device
+if [[ "$(adb shell id -u | tr -d '\r')" != 0 ]]; then
+  echo "CI emulator could not restart adbd as root for the upgrade fixture."
+  exit 1
+fi
 adb shell am force-stop dev.relay.tv
 prefs=/data/user/0/dev.relay.tv/shared_prefs
 python3 - "$tmp/relay.xml" "$(basename "$baseline")" <<'PY'

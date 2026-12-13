@@ -270,7 +270,7 @@ fun HomeScreen() {
                 if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().restoreTick++
             }
             CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
-                key(ui.tab) { if (!sidebarFocused) FocusRestorer() }
+                key(ui.tab) { FocusRestorer() }
                 when (ui.tab) {
                     Tabs.HOME -> HomeTab()
                     Tabs.LIVE -> Padded { LiveTab() }
