@@ -214,6 +214,7 @@ fun MovieDetailScreen(m: Movie) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Phones in landscape are short; phones in portrait are narrow: adapt padding and wrap buttons.
         val portrait = maxWidth < 520.dp
+        val narrow = maxWidth < 400.dp
         val compact = maxHeight < 480.dp
         val side = when {
             portrait -> 16.dp
@@ -250,7 +251,7 @@ fun MovieDetailScreen(m: Movie) {
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
                         val showSources = sourcesEnabled()
-                        if (showSources && maxWidth < 400.dp) {
+                        if (showSources && narrow) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PillButton(
                                     if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
@@ -630,6 +631,7 @@ fun SeriesDetailScreen(s: Series) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxWidth < 520.dp
+        val narrow = maxWidth < 400.dp
         val compact = maxHeight < 480.dp
         val side = when {
             portrait -> 16.dp
@@ -669,7 +671,7 @@ fun SeriesDetailScreen(s: Series) {
                         if (nextEp != null) {
                             val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
                             else "Play S${nextEp.season} E${nextEp.number}"
-                            if (showSources && maxWidth < 400.dp) {
+                            if (showSources && narrow) {
                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PillButton(
                                         label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
