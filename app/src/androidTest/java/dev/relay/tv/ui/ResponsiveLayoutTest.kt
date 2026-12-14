@@ -134,10 +134,10 @@ class ResponsiveLayoutTest {
         val now = System.currentTimeMillis() / 1000L
         val ch = Channel(
             id = 42, num = 104, name = "US| Extended Channel Name HD",
-            logo = null, categoryId = "1", epgId = "ch42", hasArchive = true, archiveDays = 3,
+            logo = null, categoryId = "1", epgId = "ch42", archiveDays = 3,
         )
-        val nowNext = EpgEntry(now - 900, now + 900, "Current Programme With Long Title", "", false, now - 900, now + 900) to
-            EpgEntry(now + 900, now + 2700, "Next Programme", "", false, now + 900, now + 2700)
+        val nowNext = EpgEntry("Current Programme With Long Title", "", now - 900, now + 900, false, now - 900, now + 900) to
+            EpgEntry("Next Programme", "", now + 900, now + 2700, false, now + 900, now + 2700)
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -232,13 +232,13 @@ class ResponsiveLayoutTest {
         val now = System.currentTimeMillis() / 1000L
         val ch = Channel(
             id = 777, num = 77, name = "UK| News Channel",
-            logo = null, categoryId = "1", epgId = "ch777", hasArchive = false, archiveDays = 0,
+            logo = null, categoryId = "1", epgId = "ch777", archiveDays = 0,
         )
         val epgEntry = EpgEntry(
             start = now - 900,
             end = now + 2700,
             title = "Evening News Hour With Extended Headline",
-            desc = "Hermetic EPG entry",
+            description = "Hermetic EPG entry",
             hasArchive = false,
             rawStart = now - 900,
             rawEnd = now + 2700,
