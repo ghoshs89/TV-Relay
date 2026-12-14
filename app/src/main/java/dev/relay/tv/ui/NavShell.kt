@@ -113,9 +113,8 @@ enum class Dest(val label: String, val icon: ImageVector) {
     }
 
     companion object {
-        /** The bottom bar on phones; the rest are under More. */
+        /** The bottom bar on phones; Settings is the top bar's gear, My list and Downloads are in the profile sheet. */
         val PHONE_BAR = listOf(HOME, LIVE, MOVIES, SERIES, SEARCH)
-        val PHONE_MORE = listOf(MY_LIST, DOWNLOADS, SETTINGS)
 
         fun active(ui: UiState): Dest = entries.firstOrNull { it.isActive(ui) } ?: HOME
     }
@@ -251,28 +250,120 @@ private fun SidebarItem(
     }
 }
 
+/**
+ * The phone and tablet top bar: Relay, then a Settings gear (with a dot when an update is waiting) and the
+ * profile's avatar chip, which opens a bottom sheet with My list, Downloads (with its count), Switch profile
+ * and Update. [rail] (tablets) already shows Settings, so the gear is left out there.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun PhoneProfileMenu(onProfile: () -> Unit) {
+private fun PhoneTopBar(onProfile: () -> Unit, rail: Boolean) {
     val app = RelayApp.instance
     val ui = app.ui
     var open by remember { mutableStateOf(false) }
     val pending = Updater.pending != null
+    val profile = app.session.profile
     Row(
-        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Relay", color = Palette.accent, fontSize = Type.title, fontWeight = FontWeight.Bold)
-        PillButton(if (pending) "Profile · Update" else "Profile", { open = true }, compact = true)
+        Text("Relay", Modifier.weight(1f).padding(start = 4.dp), color = Palette.accent, fontSize = Type.title, fontWeight = FontWeight.Bold)
+        if (!rail) {
+            Focusable(
+                { Dest.SETTINGS.open(ui) },
+                Modifier.size(minTouch).semantics { contentDescription = if (pending) "Settings, update available" else "Settings" },
+                shape = CircleShape, scaleOnFocus = 1f,
+            ) { f ->
+                Box(Modifier.fillMaxSize().background(if (f) Palette.accent else Color.Transparent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, tint = if (f) Color.Black else if (Dest.SETTINGS.isActive(ui)) Palette.accent else Palette.text, modifier = Modifier.size(24.dp))
+                    if (pending) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(9.dp).background(Palette.accent, CircleShape))
+                }
+            }
+        }
+        Focusable(
+            { open = true },
+            Modifier.semantics { contentDescription = "Profile ${profile?.name.orEmpty()}" },
+            shape = RoundedCornerShape(50), scaleOnFocus = 1f, key = "phone:profile",
+        ) { f ->
+            Row(
+                Modifier.background(if (f) Palette.accent else Palette.surface2).heightIn(min = minTouch).padding(start = 6.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(profile)
+                Spacer(Modifier.width(8.dp))
+                Text(profile?.name ?: "Profile", color = if (f) Color.Black else Palette.text, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
     if (open) {
-        TvDialog({ open = false }) {
-            Text(app.session.profile?.name ?: "Profile", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
-            Dest.PHONE_MORE.forEach { d ->
-                PillButton(d.label, { open = false; d.open(ui) }, icon = d.icon, key = "profile:${d.name}")
+        val downloads = remember(dev.relay.tv.data.DownloadCenter.tick.intValue) { dev.relay.tv.data.DownloadCenter.list().size }
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { open = false },
+            containerColor = Palette.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().relayTestTags().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(profile)
+                    Spacer(Modifier.width(12.dp))
+                    Text(profile?.name ?: "Profile", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
+                }
+                Spacer(Modifier.height(4.dp))
+                ListRow("My list", { open = false; Dest.MY_LIST.open(ui) }, key = "sheet:mylist", icon = Dest.MY_LIST.icon)
+                ListRow(
+                    "Downloads", { open = false; Dest.DOWNLOADS.open(ui) }, key = "sheet:downloads", icon = Dest.DOWNLOADS.icon,
+                    trailing = downloads.takeIf { it > 0 }?.toString(),
+                )
+                ListRow("Switch profile", { open = false; onProfile() }, key = "sheet:switch")
+                if (pending) ListRow("Update available", { open = false; Updater.dialogOpen = true }, key = "sheet:update", icon = Icons.Filled.Refresh)
             }
-            PillButton("Switch profile", { open = false; onProfile() }, key = "profile:switch")
-            if (pending) PillButton("Update available", { open = false; Updater.dialogOpen = true })
+        }
+    }
+}
+
+@Composable
+private fun Avatar(profile: dev.relay.tv.data.Profile?) {
+    Box(
+        Modifier.size(30.dp).background(Palette.avatars[(profile?.color ?: 0).coerceAtLeast(0) % Palette.avatars.size], CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Text(initials(profile?.name ?: "?").take(1), color = Color.Black, fontSize = Type.small, fontWeight = FontWeight.Bold) }
+}
+
+/** Tablets (840 dp and wider): every destination in a Material navigation rail, with the profile at its head. */
+@Composable
+private fun TabletRail(onProfile: () -> Unit) {
+    val app = RelayApp.instance
+    val ui = app.ui
+    val pending = Updater.pending != null
+    androidx.compose.material3.NavigationRail(
+        Modifier.fillMaxHeight(),
+        containerColor = Palette.surface,
+        header = {
+            Focusable(onProfile, Modifier.padding(vertical = 8.dp).semantics { contentDescription = "Switch profile" }, shape = CircleShape, scaleOnFocus = 1f) { f ->
+                Box(Modifier.background(if (f) Palette.accent else Color.Transparent).padding(4.dp)) { Avatar(app.session.profile) }
+            }
+        },
+    ) {
+        Dest.entries.forEach { d ->
+            androidx.compose.material3.NavigationRailItem(
+                selected = d.isActive(ui),
+                onClick = { d.open(ui) },
+                icon = {
+                    Box {
+                        Icon(d.icon, contentDescription = null)
+                        if (d == Dest.SETTINGS && pending) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(Palette.accent, CircleShape))
+                    }
+                },
+                label = { Text(if (d == Dest.LIVE) "Live" else d.label, maxLines = 1, fontSize = Type.label) },
+                modifier = Modifier.semantics { contentDescription = d.label },
+                colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                    selectedIconColor = Color.Black,
+                    selectedTextColor = Palette.text,
+                    indicatorColor = Palette.accent,
+                    unselectedIconColor = Palette.dim,
+                    unselectedTextColor = Palette.dim,
+                ),
+            )
         }
     }
 }
@@ -333,18 +424,9 @@ fun NavFrame(tv: Boolean, sidebar: @Composable () -> Unit, onProfile: () -> Unit
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             Column(Modifier.fillMaxSize()) {
-                PhoneProfileMenu(onProfile)
+                PhoneTopBar(onProfile, rail = wide)
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    if (wide) {
-                        val ui = RelayApp.instance.ui
-                        Column(Modifier.width(104.dp).fillMaxHeight().background(Palette.surface)) {
-                            Dest.PHONE_BAR.forEach { d ->
-                                PhoneBarItem(d.label, d.label, d.icon, d.isActive(ui), Modifier.fillMaxWidth()) {
-                                    d.open(ui)
-                                }
-                            }
-                        }
-                    }
+                    if (wide) TabletRail(onProfile)
                     Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                 }
                 if (!wide) PhoneBar()

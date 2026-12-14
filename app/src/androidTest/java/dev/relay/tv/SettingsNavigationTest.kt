@@ -46,12 +46,20 @@ class SettingsNavigationTest {
             playback.performClick()
             advanced.performClick()
             compose.onNodeWithText("Live stream format").assertIsDisplayed()
+            // A TV restores focus to the opener; a touched phone only closes the page (no focus ring forced on).
+            val tv = (androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(android.content.Context.UI_MODE_SERVICE) as android.app.UiModeManager)
+                .currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            advanced.assertIsFocused()
+            if (tv) advanced.assertIsFocused() else advanced.assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            playback.assertIsFocused()
-            playback.performKeyInput { pressKey(Key.DirectionCenter) }
-            advanced.assertIsDisplayed()
+            if (tv) {
+                playback.assertIsFocused()
+                playback.performKeyInput { pressKey(Key.DirectionCenter) }
+                advanced.assertIsDisplayed()
+            } else {
+                playback.assertIsDisplayed()
+            }
         }
     }
 }

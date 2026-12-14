@@ -659,6 +659,7 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                 }
                             } else null,
+                            onClose = { closeChannelOverlay() },
                             onPick = { i ->
                                 closeChannelOverlay()
                                 switchLive(i)

@@ -27,6 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,7 +51,7 @@ import dev.relay.tv.ui.Type
 
 /** Channel list drawn over live video. OK picks a channel; Right reaches its ☆ (favourite); Back closes it. */
 @Composable
-fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPrevious: (() -> Unit)? = null, onPick: (Int) -> Unit) {
+fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPrevious: (() -> Unit)? = null, onClose: (() -> Unit)? = null, onPick: (Int) -> Unit) {
     val app = RelayApp.instance
     val ctx = androidx.compose.ui.platform.LocalContext.current
     app.store.version.intValue // favourites redraw when one is added or removed
@@ -77,14 +80,31 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPre
     }
     loaded // read, so the rows pick up each programme title as it arrives
 
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.horizontalGradient(0f to Color(0xEE000000), 0.45f to Color(0x99000000), 0.7f to Color.Transparent)),
+            .background(Brush.horizontalGradient(0f to Color(0xEE000000), 0.45f to Color(0x99000000), 0.7f to Color.Transparent))
+            // A tap on the picture beside the list closes it (phones and tablets).
+            .then(
+                if (onClose == null) Modifier
+                else Modifier.pointerInput(Unit) { detectTapGestures { onClose() } },
+            ),
     ) {
-        Column(Modifier.width(440.dp).fillMaxHeight().padding(start = 32.dp, top = 28.dp, bottom = 20.dp)) {
-            Text("Channels", color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold)
-            Text("OK to watch  ·  Right then OK: favourite  ·  Back to close", color = Palette.dim, fontSize = Type.label)
+        // Fits a phone: most of the width, at most 440 dp, with a smaller margin.
+        Column(
+            Modifier.fillMaxWidth(if (narrow) 0.88f else 1f).widthIn(max = 440.dp).fillMaxHeight()
+                .padding(start = if (narrow) 12.dp else 32.dp, top = if (narrow) 12.dp else 28.dp, bottom = 20.dp)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Channels", Modifier.weight(1f), color = Palette.text, fontSize = Type.title, fontWeight = FontWeight.Bold)
+                if (onClose != null && narrow) PillButton("✕", onClose, compact = true)
+            }
+            Text(
+                if (narrow) "Tap to watch  ·  hold for favourite" else "OK to watch  ·  Right then OK: favourite  ·  Back to close",
+                color = Palette.dim, fontSize = Type.label,
+            )
             if (onPrevious != null) {
                 Spacer(Modifier.height(8.dp))
                 PillButton("Previous channel", onPrevious, compact = true)

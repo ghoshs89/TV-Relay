@@ -296,7 +296,10 @@ fun SettingsTab() {
             val target = if (page == null) restore?.let { TOP_SETTINGS_PAGES.indexOf(it).takeIf { i -> i >= 0 }?.plus(1) } else if (restore == null) 0 else 1
             if (target == null) return@LaunchedEffect
             if (list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
-            if (isTv || restore != null) inputMode.requestInputMode(InputMode.Keyboard)
+            // Only a TV is switched to remote-style focus: on a phone or tablet that is being touched, forcing it
+            // drew a focus ring on the row the viewer had just tapped. A phone with a keyboard keeps its mode.
+            if (isTv) inputMode.requestInputMode(InputMode.Keyboard)
+            else if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
             repeat(30) {
                 runCatching { focus.requestFocus() }
                 if (targetFocused) return@LaunchedEffect

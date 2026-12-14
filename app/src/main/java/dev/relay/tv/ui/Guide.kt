@@ -241,8 +241,19 @@ internal fun GuideAgenda(channels: List<Channel>, modifier: Modifier = Modifier)
         failed = result == null
         programmes = result?.sortedBy { it.start }
     }
+    fun select(entry: Channel) {
+        if (ui.guideChannelId != entry.id) ui.guideAgendaList = androidx.compose.foundation.lazy.LazyListState()
+        ui.guideChannelId = entry.id
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PillButton(splitChannelName(channel.name).second, { chooseChannel = true }, fill = true)
+        // Previous and next channel either side of the picker, so stepping through doesn't need the list.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillButton("‹", { channels.getOrNull(index - 1)?.let(::select) }, compact = true, key = "agenda:prev")
+            Box(Modifier.weight(1f)) {
+                PillButton(splitChannelName(channel.name).second + " ▾", { chooseChannel = true }, fill = true, key = "agenda:pick")
+            }
+            PillButton("›", { channels.getOrNull(index + 1)?.let(::select) }, compact = true, key = "agenda:next")
+        }
         PillButton("Watch live", { Playback.live(context, channels, index) }, primary = true)
         val upcoming = programmes?.filter { it.end > now }
         when {
@@ -252,27 +263,49 @@ internal fun GuideAgenda(channels: List<Channel>, modifier: Modifier = Modifier)
             else -> LazyColumn(state = ui.guideAgendaList, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(upcoming, key = { _, programme -> programme.start }) { _, programme ->
                     val current = programme.start <= now && now < programme.end
-                    Column(Modifier.fillMaxWidth().background(Palette.surface).padding(12.dp)) {
-                        Text(if (current) "Now · ${hhmm(programme.start)}" else hhmm(programme.start), color = Palette.dim)
-                        Text(programme.title, color = Palette.text, fontWeight = FontWeight.SemiBold)
-                        if (!current) PillButton("Toggle reminder", {
-                            android.widget.Toast.makeText(context, ReminderCenter.toggle(channel, programme), android.widget.Toast.LENGTH_SHORT).show()
-                        }, compact = true)
+                    val reminder = !current && ReminderCenter.isSet(channel.id, programme.start)
+                    // A tap on what is on now watches it; on a later programme it sets (or clears) a reminder.
+                    Focusable(
+                        {
+                            if (current) Playback.live(context, channels, index)
+                            else android.widget.Toast.makeText(context, ReminderCenter.toggle(channel, programme), android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        Modifier.fillMaxWidth(),
+                        key = "agenda:${channel.id}:${programme.start}",
+                        scaleOnFocus = 1f,
+                    ) { f ->
+                        Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Palette.surface).padding(12.dp)) {
+                            Text(
+                                when {
+                                    current -> "Now · ${hhmm(programme.start)} · tap to watch"
+                                    reminder -> "${hhmm(programme.start)} · Reminder set"
+                                    else -> "${hhmm(programme.start)} · tap for a reminder"
+                                },
+                                color = if (current) Palette.accent else Palette.dim, fontSize = Type.label,
+                            )
+                            Text(programme.title, color = Palette.text, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
         }
     }
     if (chooseChannel) {
+        var find by remember { mutableStateOf("") }
+        val shown = remember(channels, find) {
+            val q = find.trim().lowercase()
+            if (q.isEmpty()) channels else channels.filter { q in it.name.lowercase() }
+        }
         TvDialog({ chooseChannel = false }, scrollContent = false) {
             Text("Choose a channel", color = Palette.text, fontSize = Type.title)
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                itemsIndexed(channels, key = { _, entry -> entry.id }) { _, entry ->
-                    PillButton(splitChannelName(entry.name).second, {
-                        if (ui.guideChannelId != entry.id) ui.guideAgendaList = androidx.compose.foundation.lazy.LazyListState()
-                        ui.guideChannelId = entry.id
+            if (channels.size > 12) TvTextField(find, { find = it }, "Find channel", Modifier.fillMaxWidth())
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = if (find.isEmpty()) index.coerceAtLeast(0) else 0)
+            LazyColumn(Modifier.weight(1f, fill = false), state = listState) {
+                itemsIndexed(shown, key = { _, entry -> entry.id }) { _, entry ->
+                    ListRow(splitChannelName(entry.name).second, {
+                        select(entry)
                         chooseChannel = false
-                    }, fill = true)
+                    }, selected = entry.id == channel.id, key = "agenda:ch:${entry.id}")
                 }
             }
             PillButton("Cancel", { chooseChannel = false })
