@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run on a fresh, rootable AOSP emulator before the APK is published.
-set -euo pipefail
+set -Eeuo pipefail
 trap 'rc=$?; echo "::error::reliability-test.sh failed (exit $rc) at line $LINENO: $BASH_COMMAND"' ERR
 apk=$1
 shift
