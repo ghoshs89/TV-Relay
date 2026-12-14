@@ -15,7 +15,7 @@ class StoreIntegrityTest {
             subSize = 1,
             audioDelayMs = 0,
         )
-        // Another screen updated tmdbKey and hideAdult; its target carries default per-screen fields.
+        // Another screen supplied a new key, but only its shared settings can apply.
         val target = snapshot.copy(
             tmdbKey = "household-key",
             hideAdult = true,
@@ -30,7 +30,7 @@ class StoreIntegrityTest {
             audioDelayMs = 150,
         )
         val merged = Store.mergeSharedSettings(snapshot, target, current)
-        assertEquals("household-key", merged.tmdbKey)
+        assertEquals("old-key", merged.tmdbKey)
         assertEquals(true, merged.hideAdult)
         assertEquals("local shared edit made during sync is preserved", 30, merged.skipBackSec)
         assertEquals("per-screen subtitle size stays untouched", 3, merged.subSize)

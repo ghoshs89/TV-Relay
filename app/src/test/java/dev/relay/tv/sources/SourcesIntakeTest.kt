@@ -54,7 +54,7 @@ class SourcesIntakeTest {
         assertEquals("" to emptyList<String>(), saved)
     }
 
-    @Test fun secretsAreMaskedStrippedAndShared() {
+    @Test fun secretsAreMaskedStrippedAndDeviceLocal() {
         val url = "https://addon.example/ab12cd34ef56gh78ij90"
         val masked = SourceSecrets.of(listOf(url))
         assertTrue(url in masked)
@@ -64,7 +64,7 @@ class SourcesIntakeTest {
         val stripped = Backups.stripSettings(Settings(torboxKey = "k", addonUrls = listOf(url)))
         assertEquals("", stripped.torboxKey)
         assertEquals(emptyList<String>(), stripped.addonUrls)
-        assertTrue("torboxKey" in SettingsSplit.SHARED && "addonUrls" in SettingsSplit.SHARED)
+        assertTrue("torboxKey" in SettingsSplit.PER_SCREEN && "addonUrls" in SettingsSplit.PER_SCREEN)
     }
 
     @Test fun addingAddonAppendsByDefaultAndGuardsConfigurePages() = runBlocking {
