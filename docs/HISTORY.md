@@ -8,7 +8,7 @@ Plan 10 was checked against `797eb82` first; nearly every claim held. Decisions 
 |---|---|---|
 | Remote keys in the player | Branches spread through `dispatchKeyEvent`, a dead `KEYCODE_MENU` branch | One pure table, [`PlayerKeys.route`](../app/src/main/java/dev/relay/tv/player/PlayerKeys.kt), covered by `PlayerKeysTest`. Live: Up/CH+ next, Down/CH− previous, OK pause (timeshift) and controls, Left channel list, Right controls. Films: Left/Right add up seeks on a HUD (`SeekRun`), OK play/pause, Down controls, Up top bar |
 | Keys that cancel focus restore | Every key-down | Only navigation keys ([`NavKeyFilter`](../app/src/main/java/dev/relay/tv/ui/NavKeyFilter.kt)); volume, mute and media keys no longer do |
-| Test focus | `FocusProbe`, written by the app | Removed. `Focusable` tags keyed controls; tests read Compose's Focused semantics (`NativeFocus`) |
+| Test focus | `FocusProbe`, written by the app | Removed. `Focusable` tags keyed controls; tests read Compose's Focused semantics (`NativeFocus`), or on TV the accessibility tree, preferring `prefix:value` keys. Controls no longer carry a second test tag that would hide their key |
 | Restore and initial focus | Frame-polling loops (6 frames, up to 2.5 s) | Attempts on registration events, one timeout |
 | Dialog key guard | A `Window.Callback` wrapper plus `onConfirmKey` | Gone. OK acts on key-up only for a press that started on the control (`ConfirmPress`, tested) |
 | Back stack | `mutableStateListOf<Route>` with objects, Home always composed | Navigation Compose 2.8 with serializable id routes; Home unmounted under detail pages; stack and per-entry focus survive process death; the profile is reopened (unless PIN-protected) |
