@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -655,6 +656,86 @@ fun FocusRestorer() {
             !memory.restoreNearestRow() && !memory.hasFocus
         ) memory.onRestoreMissing?.invoke()
     }
+}
+
+/**
+ * The safety net for a screen that has lost focus with nothing else taking it (the focused card was
+ * replaced while a list loaded, say). [focusGuard] tries to put focus back as soon as that happens; if it
+ * can't, the next arrow or OK key does it here instead of being lost, so Back is never needed to recover.
+ */
+object FocusRescue {
+    /** Set while the top screen has no focus: places focus somewhere sensible; true when it did. */
+    @Volatile internal var pending: (() -> Boolean)? = null
+
+    /** Home on a TV: focuses the current tab's sidebar item (the last resort for a page with nothing to focus). */
+    @Volatile internal var sidebar: (() -> Boolean)? = null
+
+    /** Called by the activity for a navigation or OK key press; true when focus was placed (the key is used up). */
+    fun onNavigationKey(): Boolean {
+        val rescue = pending ?: return false
+        val placed = runCatching { rescue() }.getOrDefault(false)
+        if (placed) pending = null
+        return placed
+    }
+}
+
+/**
+ * Watches a whole screen's focus on a TV. When the screen loses focus while its window still has it (no
+ * dialog or popup took it), it puts focus back with [recover] after the frame in which focus could still be
+ * moving, then again each time a keyed control joins the screen, for a few seconds. [onKey] is the
+ * stronger fallback used only when the viewer presses a key (the sidebar, for Home). Event-driven: it
+ * never polls frames.
+ */
+@Composable
+fun Modifier.focusGuard(active: Boolean, label: () -> String, recover: () -> Boolean, onKey: (() -> Boolean)? = null): Modifier {
+    val tv = rememberIsTv()
+    var has by remember { mutableStateOf(false) }
+    var hadFocus by remember { mutableStateOf(false) }
+    var lastKeyBefore by remember { mutableStateOf<String?>(null) }
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val memory = LocalFocusMemory.current
+    val latestRecover by rememberUpdatedState(recover)
+    val latestOnKey by rememberUpdatedState(onKey)
+    val latestLabel by rememberUpdatedState(label)
+    val rescue = remember {
+        {
+            latestRecover() || (latestOnKey?.invoke() == true)
+        }
+    }
+    LaunchedEffect(tv, active, has, window.isWindowFocused) {
+        if (!tv || !active || has || !window.isWindowFocused) {
+            if (FocusRescue.pending === rescue) FocusRescue.pending = null
+            return@LaunchedEffect
+        }
+        // Focus can be on its way between two controls for a frame or two.
+        withFrameNanos { }
+        delay(120)
+        if (has || !window.isWindowFocused) return@LaunchedEffect
+        FocusRescue.pending = rescue
+        // A screen still opening places its own first focus (InitialFocus, FocusRestorer); only a screen that
+        // had focus and lost it is put right here. Until then the next key press is the safety net.
+        if (!hadFocus) return@LaunchedEffect
+        val input = NavigationInput.version
+        val placed = kotlinx.coroutines.withTimeoutOrNull(4_000) {
+            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+                withFrameNanos { }
+                has || NavigationInput.version != input || latestRecover()
+            }
+        }
+        if (has) {
+            AppLog.d("Focus", "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); restored to ${memory.lastKey ?: "a control"}")
+        } else if (placed == null) {
+            AppLog.d("Focus", "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); nothing to restore yet, the next key will place it")
+        }
+    }
+    return this
+        .onFocusChanged {
+            if (has && !it.hasFocus) lastKeyBefore = memory.lastKey
+            has = it.hasFocus
+            if (it.hasFocus) hadFocus = true
+            if (it.hasFocus && FocusRescue.pending === rescue) FocusRescue.pending = null
+        }
+        .focusGroup()
 }
 
 /** [value], but a change only shows up after it has stayed the same for [ms] (at once when [immediate] says so). */

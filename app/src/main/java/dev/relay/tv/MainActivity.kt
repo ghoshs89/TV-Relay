@@ -48,6 +48,7 @@ import dev.relay.tv.data.AppLog
 import dev.relay.tv.tv.WatchNext
 import dev.relay.tv.ui.ExitDialog
 import dev.relay.tv.ui.FocusRestorer
+import dev.relay.tv.ui.focusGuard
 import dev.relay.tv.ui.HomeScreen
 import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.LocalFocusEnabled
@@ -151,6 +152,14 @@ class MainActivity : ComponentActivity() {
         // Only directions, OK and Back count as the viewer moving on (volume, mute and media keys don't).
         if (event.action == android.view.KeyEvent.ACTION_DOWN && dev.relay.tv.ui.NavKeyFilter.movesNavigation(event.keyCode)) {
             dev.relay.tv.ui.NavigationInput.onKeyDown()
+            // Nothing on the screen has focus (its card was replaced, say): this press puts focus back
+            // instead of going nowhere. Back keeps its own meaning.
+            if (event.repeatCount == 0 && event.keyCode != android.view.KeyEvent.KEYCODE_BACK &&
+                dev.relay.tv.ui.FocusRescue.onNavigationKey()
+            ) {
+                dev.relay.tv.data.AppLog.d("Focus", "A key press found nothing focused; focus placed again")
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -266,7 +275,13 @@ fun AppRoot(navigation: RelayNavigationModel) {
         }
     }
 
-    CompositionLocalProvider(LocalNav provides nav) {
+    CompositionLocalProvider(
+        LocalNav provides nav,
+        dev.relay.tv.ui.LocalOpenSettings provides {
+            nav.reset(Route.Home)
+            dev.relay.tv.ui.Dest.SETTINGS.open(app.ui)
+        },
+    ) {
         // Phones draw edge to edge on Android 15: keep content clear of the status and gesture bars.
         // TVs report no insets, so nothing moves there.
         Box(Modifier.fillMaxSize().relayTestTags().background(Palette.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -499,7 +514,17 @@ private fun Entry(
     val top = current == null || current.id == entry.id
     BackHandler(enabled = top && nav.stack.size > 1) { nav.pop(ui.focus, ui.activeFocus()) }
     CompositionLocalProvider(LocalFocusEnabled provides top, LocalFocusMemory provides memory) {
-        Box(Modifier.fillMaxSize().background(Palette.bg)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Palette.bg)
+                .focusGuard(
+                    active = top,
+                    label = { if (home) "tab ${ui.tab}" else (nav.stack.lastOrNull()?.let { it::class.simpleName } ?: "screen") },
+                    recover = { if (home) ui.activeFocus().restoreOrFirst() else memory.restoreOrFirst() },
+                    onKey = if (home) ({ dev.relay.tv.ui.FocusRescue.sidebar?.invoke() == true }) else null,
+                ),
+        ) {
             if (!home) FocusRestorer()
             content()
         }

@@ -460,6 +460,50 @@ class TvNavigationTest {
         }
     }
 
+    /**
+     * A film on the remote: Up opens the options with something focused (Switch source on a grown-up profile),
+     * Down opens the controls, and Up/Down move between the controls and the buttons above them.
+     */
+    @Test fun filmArrowKeysOpenOptionsAndMoveThroughTheControls() {
+        signIn()
+        instrumentation.runOnMainSync {
+            app.pendingPlay = PlayRequest(
+                profile.id, listOf(PlayItem("movie:100001", "movie", "Test movie", streamId = "100001", ext = "ts")), 0,
+            )
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use {
+            Thread.sleep(6_000)
+            device.pressDPadUp()
+            var key: String? = null
+            repeat(20) { if (key?.startsWith("opt:") != true) { Thread.sleep(150); key = NativeFocus.key } }
+            android.util.Log.i("RelayTest", "Player: after Up, focus $key")
+            if (key?.startsWith("opt:") != true) throw AssertionError("Player: Up must open the options with a control focused (focus: $key; showing: ${onScreen()})")
+            if (key != "opt:sources") throw AssertionError("Player: the options must open on Switch source (focus: $key)")
+            device.pressBack()
+            Thread.sleep(800)
+            device.pressDPadDown()
+            Thread.sleep(1_200)
+            fun focusedText(): String? {
+                NativeFocus.refresh()
+                return device.findObject(By.focused(true))?.let { o -> runCatching { o.text ?: o.contentDescription }.getOrNull() ?: o.resourceName }
+            }
+            val onControls = device.findObject(By.focused(true))
+            if (onControls == null) throw AssertionError("Player: Down must open the controls with a control focused; showing: ${onScreen()}")
+            val first = focusedText()
+            android.util.Log.i("RelayTest", "Player: after Down, focus '$first'")
+            device.pressDPadUp()
+            Thread.sleep(500)
+            // Up may stop on the seek bar first; a second press reaches the buttons above the controls.
+            if (focusedText()?.contains("Audio") != true) { device.pressDPadUp(); Thread.sleep(500) }
+            val top = focusedText()
+            if (top?.contains("Audio") != true) throw AssertionError("Player: Up from the controls must reach Audio · Info (focus: '$top')")
+            device.pressDPadDown()
+            Thread.sleep(500)
+            val back = focusedText()
+            if (back == null || back.contains("Audio")) throw AssertionError("Player: Down from Audio · Info must return to the controls (focus: '$back')")
+        }
+    }
+
     @Test fun homeRowsAlignToTopWithoutPreviousRowPeeking() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -602,6 +646,57 @@ class TvNavigationTest {
                 throw AssertionError("Movies: Up #3 from row 0 must reach pinned chips (focus: ${NativeFocus.key})")
             }
         }
+    }
+
+    /**
+     * The viewer's own path between tabs: Left into the sidebar, Up/Down to a tab, OK. Each time focus must end
+     * up inside the page and stay there through a few more presses, never on nothing (which used to need Back).
+     */
+    @Test fun choosingEachTabFromTheSidebarLeavesFocusInThePage() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            awaitContentFocus("Home at start-up", 8_000)
+            val order = listOf("Search", "Home", "Live TV", "Movies", "Series", "My list", "Downloads", "Settings")
+            for (label in listOf("Live TV", "Movies", "Series", "My list", "Search", "Settings", "Home", "Live TV")) {
+                // Into the sidebar: Left until one of its items has focus.
+                repeat(8) {
+                    if (sidebarFocus(order) == null) { device.pressDPadLeft(); Thread.sleep(300) }
+                }
+                val at = sidebarFocus(order) ?: throw AssertionError("$label: Left must reach the sidebar (focus: ${NativeFocus.key}; showing: ${onScreen()})")
+                val steps = order.indexOf(label) - order.indexOf(at)
+                repeat(kotlin.math.abs(steps)) {
+                    if (steps > 0) device.pressDPadDown() else device.pressDPadUp()
+                    Thread.sleep(250)
+                }
+                if (sidebarFocus(order) != label) throw AssertionError("$label: the sidebar must reach it (on ${sidebarFocus(order)})")
+                device.pressDPadCenter()
+                awaitContentFocus(label, 8_000)
+                // Lists that finish loading after the switch must not take focus away with them.
+                device.pressDPadDown(); Thread.sleep(500)
+                device.pressDPadUp(); Thread.sleep(500)
+                Thread.sleep(1_500)
+                val k = NativeFocus.key
+                if (k == null) throw AssertionError("$label: focus was lost a moment after the switch; showing: ${onScreen()}")
+            }
+        }
+    }
+
+    /** The sidebar item that has focus, by its label, or null when focus is elsewhere. */
+    private fun sidebarFocus(order: List<String>): String? {
+        NativeFocus.refresh()
+        return order.firstOrNull { device.findObject(By.desc(it).focused(true)) != null }
+    }
+
+    /** Waits until something in the page (not the sidebar, not nothing) has focus. */
+    private fun awaitContentFocus(name: String, ms: Long) {
+        val order = listOf("Search", "Home", "Live TV", "Movies", "Series", "My list", "Downloads", "Settings")
+        val deadline = SystemClock.elapsedRealtime() + ms
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (NativeFocus.key != null && sidebarFocus(order) == null) return
+            Thread.sleep(150)
+        }
+        throw AssertionError("$name: focus must land in the page (focus: ${NativeFocus.key}, sidebar: ${sidebarFocus(order)}); showing: ${onScreen()}")
     }
 
     @Test fun startsInHomeContentWithTheSidebarCollapsed() {

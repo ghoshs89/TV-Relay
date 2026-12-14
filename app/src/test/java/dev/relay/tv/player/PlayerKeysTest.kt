@@ -26,7 +26,7 @@ class PlayerKeysTest {
         assertEquals(Action.PlayPause, PlayerKeys.route(film, Key.CENTER))
         assertEquals(Action.PassThrough, PlayerKeys.route(film, Key.CENTER, repeat = 1))
         assertEquals(Action.Controls, PlayerKeys.route(film, Key.DOWN))
-        assertEquals(Action.TopBar, PlayerKeys.route(film, Key.UP))
+        assertEquals(Action.Options, PlayerKeys.route(film, Key.UP))
         assertEquals(Action.Options, PlayerKeys.route(film, Key.MENU))
         assertEquals(Action.Stats, PlayerKeys.route(film, Key.INFO))
         assertEquals(Action.PassThrough, PlayerKeys.route(film, Key.MENU, repeat = 2))

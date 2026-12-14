@@ -280,16 +280,31 @@ fun HomeScreen() {
                 focusContentTick++
             }
         }
+        DisposableEffect(requesters) {
+            FocusRescue.sidebar = {
+                runCatching { requesters.getValue(Dest.active(ui)).requestFocus() }.isSuccess
+            }
+            onDispose { FocusRescue.sidebar = null }
+        }
         LaunchedEffect(focusContentTick) {
             if (focusContentTick == 0 || !onTop) return@LaunchedEffect
             val input = NavigationInput.version
-            val placed = withTimeoutOrNull(2_500) {
+            // A page can take a few seconds to fill (Live TV's lists are built off the screen thread), so this
+            // waits for its controls, moving in as soon as one can take focus.
+            val placed = withTimeoutOrNull(5_000) {
                 snapshotFlow { ui.activeFocus().registrationVersion }.first {
                     androidx.compose.runtime.withFrameNanos { }
                     NavigationInput.version != input || ui.activeFocus().restoreOrFirst()
                 }
             }
-            if (placed == null && NavigationInput.version == input) runCatching { requesters.getValue(Dest.active(ui)).requestFocus() }
+            when {
+                NavigationInput.version != input -> Unit
+                placed == null -> {
+                    dev.relay.tv.data.AppLog.d("Focus", "Tab ${ui.tab}: nothing to focus yet; focus stays on its sidebar item")
+                    runCatching { requesters.getValue(Dest.active(ui)).requestFocus() }
+                }
+                else -> dev.relay.tv.data.AppLog.d("Focus", "Tab ${ui.tab}: focus moved into ${ui.activeFocus().lastKey}")
+            }
         }
         var lastTab by remember { mutableStateOf(ui.tab) }
         LaunchedEffect(ui.tab, onTop, blockedKid) {

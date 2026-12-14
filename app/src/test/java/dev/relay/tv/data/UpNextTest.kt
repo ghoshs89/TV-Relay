@@ -22,6 +22,28 @@ class UpNextTest {
         assertTrue(ContinueItem.build(history + resumed, emptyList(), mapOf("continue:series:7" to 26L)).isEmpty())
     }
 
+    /** Seven episodes finished, then autoplay opened the eighth and the viewer left after 4 s. */
+    @Test fun anEpisodeJustStartedAfterAFinishedOneStaysInContinueWatching() {
+        val eps = (1..8).map { ep("e$it", 1, it) }
+        val history = (1..7).map { h("ep:e$it", 9, 1000_000, it * 10L) } + h("ep:e8", 9, 4_000, 75)
+        // Newest first, as the store keeps it.
+        val newestFirst = history.reversed()
+        val row = ContinueItem.build(newestFirst, emptyList(), emptyMap())
+        assertEquals(listOf("ep:e8"), row.map { it.entry.key })
+        // Up next has nothing to add (the episode is already offered), so the rows never repeat each other.
+        val next = UpNext.build(newestFirst, { eps }, emptyMap())
+        assertTrue(next.isEmpty())
+        assertEquals(listOf("ep:e8"), ContinueItem.build(newestFirst, next.map { ContinueItem(h("ep:${it.episode.id}", 9, 0, 0), it) }, emptyMap()).map { it.entry.key })
+        // Removing it from the row keeps it away until it is played again.
+        assertTrue(ContinueItem.build(newestFirst, emptyList(), mapOf("continue:series:9" to 76L)).isEmpty())
+    }
+
+    @Test fun aBriefLookAtAnEpisodeWithNothingFinishedBeforeItIsNotOffered() {
+        val history = listOf(h("ep:b", 9, 4_000, 20), h("ep:a", 9, 200_000, 10))
+        assertEquals(listOf("ep:a"), ContinueItem.build(history, emptyList(), emptyMap()).map { it.entry.key })
+        assertTrue(ContinueItem.build(listOf(h("ep:a", 9, 4_000, 10)), emptyList(), emptyMap()).isEmpty())
+    }
+
     @Test fun remainingTime() {
         assertEquals("1h 34m left", ContinueItem.remaining(6_000_000, 360_000))
         assertEquals("22m left", ContinueItem.remaining(1_380_000, 60_000))

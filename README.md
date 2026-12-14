@@ -25,7 +25,7 @@ The screenshots and instructions below follow **Relay 2.0** (the current stable 
 
 ## Episode sources
 
-With TorBox or a stream add-on configured, open a series, choose a season, then hold OK (or press Menu) on the episode you want and choose **Choose source**. On a phone each episode also has a **Sources** button.
+Open a series, choose a season, then hold OK (or press Menu) on the episode you want and choose **Choose source**; the page's own **Sources** button is for the episode you would play next. On a phone each episode also has a **Sources** button. Without a TorBox key or stream add-on on that screen, Sources says so and offers to open Settings → Library & guide, where each TV and phone keeps its own.
 
 During movie or episode playback, open the player options and choose **Switch source**. Relay keeps the episode queue, playback position and pause state. If the new copy fails before it is ready, Relay tries the previous copy again.
 
@@ -219,9 +219,8 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 | Play/Pause | Pause or resume playback |
 | Left / Right, Rewind / Fast-Forward | Back / forward by the sizes set in Settings → Playback & subtitles (10 s and 30 s to begin with). Presses add up: a bar at the bottom shows the total ("+1 min 30 s") and where it lands, without opening the controls |
 | OK | Pause or resume, with a short "Paused" / "Playing" bar |
-| Down | Show the player controls: audio, subtitles and speed |
-| Up | The top bar of the controls |
-| Menu (controls hidden) | **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
+| Down | Show the player controls on Play/Pause. With the controls up, Up and Down move between them and the buttons above (Audio · Info, Play on TV) |
+| Up or Menu (controls hidden) | The options, opening on **Switch source** (grown-up profiles), then **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
 | Info | Stats for nerds on or off: resolution and frame rate, codecs, HDR, decoders (hardware or software), audio format and language, bitrate, connection speed, seconds buffered, dropped frames, and where it plays from (host only). It stays on for the rest of the session |
 | Back | Hide the controls; otherwise a large prompt says *Press Back again to leave the player* and a second Back within about two seconds leaves it. Your position is saved. |
 | While loading | The film's poster (or the episode's picture) fills the screen with the title until the picture starts, also when switching episodes or falling back to another copy |

@@ -184,8 +184,9 @@ object StatsLines {
 }
 
 /**
- * The player's options: the stream's audio tracks to choose from, and Stats for nerds. Opened with Menu (or Up
- * while the controls are hidden) on a TV, and the "Audio · Info" button on a phone.
+ * The player's options: Switch source (where this profile can), the stream's audio and subtitle tracks, and
+ * Stats for nerds. Opened with Up or Menu (controls hidden) on a TV, and the "Audio · Info" button. It opens
+ * on Switch source when that is offered, else on the first track.
  */
 @Composable
 fun PlayerOptionsPanel(
@@ -211,13 +212,13 @@ fun PlayerOptionsPanel(
     InitialFocus(first)
     // A plain, scrolling column: a stream has few tracks, and on a phone in landscape the buttons must stay reachable.
     TvDialog(onDismiss, width = 620.dp) {
-        if (onChooseSource != null) PillButton("Switch source", onChooseSource, key = "opt:sources")
+        if (onChooseSource != null) PillButton("Switch source", onChooseSource, key = "opt:sources", focusRequester = first)
         Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
         else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             audio.forEachIndexed { i, o ->
-                Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0) first else null) { f ->
+                Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0 && onChooseSource == null) first else null) { f ->
                     Row(
                         Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -239,7 +240,7 @@ fun PlayerOptionsPanel(
                 Modifier.fillMaxWidth(),
                 key = "opt:sub:off",
                 shape = RoundedCornerShape(8.dp),
-                focusRequester = if (audio.isEmpty()) first else null,
+                focusRequester = if (audio.isEmpty() && onChooseSource == null) first else null,
             ) { f ->
                 Row(
                     Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),

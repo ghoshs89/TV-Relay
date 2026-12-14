@@ -113,6 +113,36 @@ internal fun currentSourcePolicy(): SourcePolicy {
     )
 }
 
+/**
+ * Whether Sources buttons show at all: on every grown-up profile. Without a TorBox key or an add-on on this
+ * screen they open a note saying how to set them up, instead of the buttons silently disappearing.
+ */
+fun sourcesOffered(): Boolean = RelayApp.instance.session.profile?.kids == false
+
+/** Opens Settings on Home (from a detail page). Null where there is no navigation (the player). */
+val LocalOpenSettings = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Shown in place of the sources list when this screen has no TorBox key and no stream add-on. */
+@Composable
+internal fun SourcesNotSetUpDialog(onClose: () -> Unit) {
+    val openSettings = LocalOpenSettings.current
+    val first = remember { FocusRequester() }
+    TvDialog(onClose, width = 560.dp) {
+        InitialFocus(first)
+        Text("Sources aren't set up on this screen", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Add your TorBox key or a stream add-on in Settings → Library & guide. Each TV and phone keeps its own.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+        if (openSettings != null) {
+            ListRow("Open Settings", { onClose(); openSettings() }, key = "srcsetup:settings", focusRequester = first)
+            ListRow("Close", onClose, key = "srcsetup:close")
+        } else {
+            ListRow("Close", onClose, key = "srcsetup:close", focusRequester = first)
+        }
+    }
+}
+
 /** Whether this profile looks for other copies at all (non-kids profile with a TorBox key or an enabled stream add-on). */
 fun sourcesEnabled(): Boolean = RelayApp.instance.let { app ->
     if (app.session.profile?.kids != false) return@let false
@@ -209,6 +239,10 @@ fun SourcesSheet(
     onSourcePicked: ((Source, String, Map<String, String>, String) -> Unit)? = null,
 ) {
     if (!state.open) return
+    if (!sourcesEnabled()) {
+        SourcesNotSetUpDialog { state.open = false; onClose() }
+        return
+    }
     val app = RelayApp.instance
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()

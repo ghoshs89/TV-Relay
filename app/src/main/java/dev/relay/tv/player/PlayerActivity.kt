@@ -87,7 +87,6 @@ import dev.relay.tv.ui.RelayTheme
 import dev.relay.tv.ui.SourcesSheet
 import dev.relay.tv.ui.iptvSource
 import dev.relay.tv.ui.rememberSources
-import dev.relay.tv.ui.sourcesEnabled
 import dev.relay.tv.data.SourcesLookup
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -113,6 +112,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var seekHudText: TextView
     private lateinit var seekHudBar: android.widget.ProgressBar
     private val seekRun = PlayerKeys.SeekRun()
+
+    /** Media3's controls are on screen, fading in included (isControllerFullyVisible is false until it ends). */
+    private var controllerShown = false
     private val hideSeekHud = Runnable {
         if (::seekHud.isInitialized) seekHud.visibility = View.GONE
         seekRun.end()
@@ -765,6 +767,7 @@ class PlayerActivity : ComponentActivity() {
         }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
+                controllerShown = visibility == View.VISIBLE
                 // The full controls replace the seek bar.
                 if (visibility == View.VISIBLE && ::seekHud.isInitialized) {
                     handler.removeCallbacks(hideSeekHud)
@@ -1912,19 +1915,10 @@ class PlayerActivity : ComponentActivity() {
     private fun showControlsOn(id: Int) {
         view.showController()
         handler.post {
+            linkTopButtons()
             val target = view.findViewById<View>(id)?.takeIf { it.isShown }
                 ?: transportIds.firstNotNullOfOrNull { tid -> view.findViewById<View>(tid)?.takeIf { it.isShown } }
             target?.requestFocus()
-        }
-    }
-
-    /** Opens the controls with focus on the first top-bar button (Audio · Info). */
-    private fun showTopBar() {
-        view.showController()
-        handler.post {
-            linkTopButtons()
-            listOf(optionsButton, playOnTvButton, favButton, channelsButton)
-                .firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
         }
     }
 
@@ -1972,7 +1966,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun canSwitchSource(item: PlayItem?): Boolean =
         item != null && !req.live && (item.kind == "movie" || item.kind == "episode") &&
-            req.profileId == app.session.profileId && sourcesEnabled() &&
+            req.profileId == app.session.profileId && dev.relay.tv.ui.sourcesOffered() &&
             app.catalog.restrictions(app.session.restrict(app.store.settings)).allows(item)
 
     @androidx.compose.runtime.Composable
@@ -2408,6 +2402,10 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Keys ----------
 
+    private val NAV_KEYS = setOf(
+        PlayerKeys.Key.UP, PlayerKeys.Key.DOWN, PlayerKeys.Key.LEFT, PlayerKeys.Key.RIGHT, PlayerKeys.Key.CENTER,
+    )
+
     // Lint calls super.dispatchKeyEvent "restricted" (a known false alarm for ComponentActivity);
     // overriding it and calling super is how every Activity handles keys.
     @SuppressLint("RestrictedApi")
@@ -2431,9 +2429,16 @@ class PlayerActivity : ComponentActivity() {
         if (event.action != KeyEvent.ACTION_DOWN) {
             return if (transport) true else super.dispatchKeyEvent(event)
         }
+        val controlsUp = view.isControllerFullyVisible || controllerShown
+        // The controls are up but no shown control has focus (Media3 opened them on its own, or the focused
+        // button went away): the arrow or OK press puts focus on Play/Pause instead of going nowhere.
+        if (controlsUp && key in NAV_KEYS && event.repeatCount == 0 && currentFocus?.isShown != true) {
+            showControlsOn(androidx.media3.ui.R.id.exo_play_pause)
+            return true
+        }
         val state = PlayerKeys.State(
             live = req.live,
-            controlsVisible = view.isControllerFullyVisible,
+            controlsVisible = controlsUp,
             timeshift = req.live && timeshift != null,
             behindLive = req.live && timeshift != null && (!player.playWhenReady || tsBehindSec() > 3),
             upNextShown = ::upNext.isInitialized && upNext.shown,
@@ -2464,7 +2469,6 @@ class PlayerActivity : ComponentActivity() {
             PlayerKeys.Action.ChannelList -> { openChannelOverlay(); true }
             PlayerKeys.Action.Digit -> { digitPressed(event.keyCode - KeyEvent.KEYCODE_0); true }
             PlayerKeys.Action.Controls -> { showControlsOn(androidx.media3.ui.R.id.exo_play_pause); true }
-            PlayerKeys.Action.TopBar -> { showTopBar(); true }
         }
         if (handled) return true
         return super.dispatchKeyEvent(event)

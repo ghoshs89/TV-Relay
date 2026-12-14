@@ -10,7 +10,7 @@ import android.view.KeyEvent
  * - Left / Right with the controls hidden seek by the skip sizes and show the seek bar ([Action.Seek]);
  *   pressing again (or holding) keeps adding to the same seek, and focus never moves into the controls.
  * - OK plays or pauses and briefly shows where the film is. Down opens the controls on Play/Pause.
- *   Up opens the top bar (Audio · Info and the other buttons). Menu opens the options.
+ *   Up and Menu open the options (Switch source, audio, subtitles, Stats for nerds), as before 2.0.305.
  *
  * Live TV:
  * - Up and CH+ tune to the next channel; Down and CH- to the previous one.
@@ -26,7 +26,7 @@ object PlayerKeys {
 
     data class State(
         val live: Boolean,
-        /** Media3's controls are fully shown (focus is on its buttons). */
+        /** Media3's controls are shown or fading in (focus belongs to its buttons). */
         val controlsVisible: Boolean,
         /** The live pause buffer is recording. */
         val timeshift: Boolean = false,
@@ -42,8 +42,6 @@ object PlayerKeys {
         data object ChannelList : Action
         /** Opens Media3's controls with focus on Play/Pause. */
         data object Controls : Action
-        /** Opens the controls with focus on the first top-bar button. */
-        data object TopBar : Action
         /** Plays or pauses, then shows where playback is. */
         data object PlayPause : Action
         /** Live with a pause buffer: plays or pauses, and opens the controls. */
@@ -136,7 +134,7 @@ object PlayerKeys {
             Key.RIGHT -> Action.Seek(forward = true)
             Key.CENTER -> if (repeat == 0) Action.PlayPause else Action.PassThrough
             Key.DOWN -> if (repeat == 0 && !s.upNextShown) Action.Controls else Action.PassThrough
-            Key.UP -> if (repeat == 0 && !s.upNextShown) Action.TopBar else Action.PassThrough
+            Key.UP -> if (repeat == 0 && !s.upNextShown) Action.Options else Action.PassThrough
             else -> Action.PassThrough
         }
     }

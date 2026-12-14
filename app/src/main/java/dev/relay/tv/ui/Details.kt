@@ -300,7 +300,7 @@ fun MovieDetailScreen(m: Movie) {
                     }
                     Spacer(Modifier.height(if (compact || portrait) 14.dp else 20.dp))
                     if (portrait) {
-                        val showSources = sourcesEnabled()
+                        val showSources = sourcesOffered()
                         if (showSources && narrow) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PillButton(
@@ -376,7 +376,7 @@ fun MovieDetailScreen(m: Movie) {
                                 { playMovie(resumeAt) },
                                 icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play",
                             )
-                            if (sourcesEnabled()) SourcesButton(sources, "md:sources")
+                            if (sourcesOffered()) SourcesButton(sources, "md:sources")
                             if (resumable) {
                                 PillButton("Start over", { playMovie(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "md:restart")
                             }
@@ -718,7 +718,7 @@ fun SeriesDetailScreen(s: Series) {
                     pid, ek, !eWatched, true, sTmdb, e.season, e.number, dev.relay.tv.data.MarkActions.episodeEntry(s, e),
                 )
             },
-            onSources = if (sourcesEnabled() && detailsDone) ({ episodeSourceId = e.id }) else null,
+            onSources = if (sourcesOffered() && detailsDone) ({ episodeSourceId = e.id }) else null,
             onRate = { thumbFor = ek to "${displayTitle(s.name)} S${e.season} E${e.number}" },
             onPlayOnTv = if (playOnTv) ({ sendEpisode = e to (if (h?.inProgress == true) h.position else 0L) }) else null,
             onDownload = if (canDownload) ({ downloadEpisode(e) }) else null,
@@ -795,7 +795,7 @@ fun SeriesDetailScreen(s: Series) {
                     }
                     Spacer(Modifier.height(if (compact || portrait) 12.dp else 18.dp))
                     if (portrait) {
-                        val showSources = sourcesEnabled()
+                        val showSources = sourcesOffered()
                         if (nextEp != null) {
                             val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
                             else "Play S${nextEp.season} E${nextEp.number}"
@@ -874,7 +874,7 @@ fun SeriesDetailScreen(s: Series) {
                                     label, { playNextEpisode(nextResume) },
                                     icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play",
                                 )
-                                if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
+                                if (sourcesOffered()) SourcesButton(sources, "sd:sources")
                                 if (nextResume > 0) {
                                     PillButton("Start over", { playNextEpisode(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "sd:restart")
                                 }
@@ -986,7 +986,7 @@ fun SeriesDetailScreen(s: Series) {
                             // TV: the card is the only stop (hold OK or press Menu for Sources, Watched and
                             // Download), so Down from an episode reaches the cast in one press.
                             if (!episodeCardOnly) {
-                                if (sourcesEnabled() && detailsDone) {
+                                if (sourcesOffered() && detailsDone) {
                                     PillButton("Sources", { episodeSourceId = e.id },
                                         modifier = Modifier.testTag("episode-sources:${e.number}"),
                                         key = "ep:sources:${e.id}", compact = true)

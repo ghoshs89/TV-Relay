@@ -270,6 +270,11 @@ class RelayApp : Application(), ImageLoaderFactory {
                 "whole-guide search ${s.fullGuideSearch}, external guide ${if (s.xmltvUrl.isBlank()) "no" else "yes"}, " +
                 "live format ${s.liveExt}, hidden categories ${s.hiddenCats.size}, setup done ${s.setupDone}",
         )
+        appendLine(
+            "Sources: TorBox key ${if (s.torboxKey.isNotBlank()) "set" else "not set"}, add-ons ${s.addonUrls.size}" +
+                (if (s.disabledAddonIds.isNotEmpty()) " (${s.disabledAddonIds.size} off)" else "") +
+                ", offered on this profile ${dev.relay.tv.ui.sourcesOffered()}, usable ${dev.relay.tv.ui.sourcesEnabled()}",
+        )
         appendLine("Profiles: ${store.profiles.size} (${store.profiles.count { it.kids }} kids); current ${if (session.profile?.kids == true) "kids" else "grown-up"}")
         val acc = store.account
         val hosts = acc?.hosts.orEmpty()

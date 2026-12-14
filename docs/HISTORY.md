@@ -1,5 +1,18 @@
 # Relay: what the plans did, and what they found out
 
+## Plan 11: fixes after 2.0.305 on a real TV
+
+Reported from an onn 4K Pro with its log and backup.
+
+| Report | Cause | Now |
+|---|---|---|
+| A series dropped out of Continue watching | Its last episode finished, autoplay opened the next one and the viewer left after a few seconds. Continue watching ignored that episode (under 30 s) and Up next saw an unfinished latest episode, so the series was in neither row | An episode opened straight after a finished one stays in Continue watching, from the start ([`ContinueItem.startedAfterFinished`](../app/src/main/java/dev/relay/tv/data/ContinueWatching.kt)) |
+| Focus gone after switching tabs until Back | Plan 10's event-driven restore placed focus once; when the focused card was replaced later (a list finishing loading) nothing put it back | [`focusGuard`](../app/src/main/java/dev/relay/tv/ui/Components.kt) on every screen restores focus when it is lost with nothing else taking it, and `FocusRescue` makes the next arrow or OK place focus instead of going nowhere. The tab switch waits up to 5 s for a slow page. `D/Focus` lines are back with detailed logging |
+| No way to change the source | Every Sources entry hid when the screen had no TorBox key or add-on; in the player Switch source had moved behind the top bar | Sources shows on every grown-up profile and explains when nothing is set up; the log header says what this screen has. Up opens the player options on Switch source again |
+| Up/Down in the player opened the wrong panel or did nothing | Up opened a top bar; controls opened with Down weren't linked to it; keys were re-routed while the controls faded in, and controls Media3 showed by itself had no focus | Up and Menu open the options; the top buttons are linked whenever the controls show; "controls up" includes the fade-in; an arrow with the controls up but nothing focused focuses Play/Pause |
+
+New device tests: choosing each tab from the sidebar with the remote keeps focus in the page, and a film's Up/Down open the options and move between the controls and the buttons above them.
+
 ## Plan 10: TV and phone navigation overhaul (prerelease after 2.0.297)
 
 Plan 10 was checked against `797eb82` first; nearly every claim held. Decisions confirmed with the owner: the live remote map below, a collapsed sidebar at start-up with a two-step Back, a phone top bar with a profile sheet plus a tablet rail, and the full P2 rewrite.
