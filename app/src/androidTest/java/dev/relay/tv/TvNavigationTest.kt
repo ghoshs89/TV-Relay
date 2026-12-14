@@ -680,10 +680,15 @@ class TvNavigationTest {
                 // To the top (the profile), then down to the tab.
                 repeat(10) { device.pressDPadUp(); Thread.sleep(150) }
                 repeat(order.indexOf(label) + 1) { device.pressDPadDown(); Thread.sleep(250) }
+                Thread.sleep(300)
+                val chosen = focusedLabel()
+                android.util.Log.i("RelayTest", "Tabs: on '$chosen' in the sidebar for $label")
                 device.pressDPadCenter()
                 val deadline = SystemClock.elapsedRealtime() + 3_000
                 while (SystemClock.elapsedRealtime() < deadline && app.ui.tab != tabs.getValue(label)) Thread.sleep(100)
-                if (app.ui.tab != tabs.getValue(label)) throw AssertionError("$label: OK in the sidebar must open it (tab ${app.ui.tab})")
+                if (app.ui.tab != tabs.getValue(label)) {
+                    throw AssertionError("$label: OK in the sidebar must open it (tab ${app.ui.tab}, sidebar was on '$chosen', now '${focusedLabel()}'); showing: ${onScreen()}")
+                }
                 awaitContentFocus(label, 8_000)
                 // Lists that finish loading after the switch must not take focus away with them.
                 device.pressDPadDown(); Thread.sleep(500)
@@ -692,6 +697,16 @@ class TvNavigationTest {
                 if (NativeFocus.key == null) throw AssertionError("$label: focus was lost a moment after the switch; showing: ${onScreen()}")
             }
         }
+    }
+
+    /** The focused control's description or text, with what is inside it (the sidebar's items carry their label). */
+    private fun focusedLabel(): String? {
+        NativeFocus.refresh()
+        val o = device.findObject(By.focused(true)) ?: return null
+        return runCatching {
+            listOfNotNull(o.contentDescription, o.text).plus(o.children.flatMap { c -> listOfNotNull(c.contentDescription, c.text) })
+                .joinToString(" / ")
+        }.getOrNull()
     }
 
     /** The sidebar is open (it has focus): its labels show (only then are they text on screen). */
