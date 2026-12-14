@@ -51,7 +51,7 @@ object NativeFocus {
             .ifEmpty { listOfNotNull(automation.rootInActiveWindow) }
         for (root in roots) {
             val node = deepestFocused(root) ?: continue
-            // Relay's keys look like "prefix:value"; an inner layout tag (channel_row_main) is not one.
+            // Relay's keys look like "prefix:value"; a layout tag such as "channel_row_fav" is not one.
             keyAround(node)?.let { return it }
             idOf(node)?.let { return it }
             // A focused host view (nothing inside Compose focused) covers most of the window: never look

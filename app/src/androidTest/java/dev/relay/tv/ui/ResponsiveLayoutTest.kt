@@ -201,7 +201,7 @@ class ResponsiveLayoutTest {
                 }
                 if (found.isFailure) {
                     val titleNodes = compose.onAllNodesWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNodes()
-                    val mainNodes = compose.onAllNodesWithTag("channel_row_main", useUnmergedTree = true).fetchSemanticsNodes()
+                    val mainNodes = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("channel row") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("ch:") == true }, useUnmergedTree = true).fetchSemanticsNodes()
                     throw AssertionError(
                         "Timed out waiting for channel_row_title for case=$c: " +
                             "titleNodes=${titleNodes.map { it.boundsInRoot }}, " +
@@ -211,7 +211,7 @@ class ResponsiveLayoutTest {
                 }
 
                 val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
-                val mainBounds = compose.onNodeWithTag("channel_row_main", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val mainBounds = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("channel row") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("ch:") == true }, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
                 val favBounds = compose.onNodeWithTag("channel_row_fav", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertTrue(
                     "$label: fav height (${favBounds.height}) must match main (${mainBounds.height})",

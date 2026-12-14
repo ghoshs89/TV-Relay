@@ -757,7 +757,7 @@ internal fun ChannelRowContent(
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         Focusable(
             onClick,
-            Modifier.weight(1f).fillMaxHeight().heightIn(min = 66.dp).testTag("channel_row_main"),
+            Modifier.weight(1f).fillMaxHeight().heightIn(min = 66.dp), // tagged with its key, "ch:<id>"
             key = "ch:${ch.id}",
             shape = RoundedCornerShape(8.dp),
             focusRequester = focusRequester,
