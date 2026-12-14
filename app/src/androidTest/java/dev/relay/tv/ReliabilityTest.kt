@@ -214,7 +214,7 @@ class ReliabilityTest {
                 }
                 if (buffer) {
                     scenario.onActivity { activity -> findPlayerView(activity.window.decorView)?.hideController() }
-                    sendPlayerKey(scenario, KeyEvent.KEYCODE_DPAD_DOWN)
+                    sendPlayerKey(scenario, KeyEvent.KEYCODE_DPAD_UP)
                     awaitPlayer(scenario, "MPEG-TS channel should use the pause buffer") {
                         it.isPlaying && it.currentMediaItem?.mediaId == ts.key &&
                             it.currentMediaItem?.localConfiguration?.uri?.scheme == "relayts"
@@ -254,7 +254,7 @@ class ReliabilityTest {
         ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
             awaitPlayer(scenario, "The launch channel should play") { it.isPlaying }
             scenario.onActivity { findPlayerView(it.window.decorView)?.hideController() }
-            sendPlayerKey(scenario, KeyEvent.KEYCODE_DPAD_DOWN)
+            sendPlayerKey(scenario, KeyEvent.KEYCODE_DPAD_UP)
             awaitPlayer(scenario, "The second channel should play") {
                 it.isPlaying && it.currentMediaItem?.mediaId == second.key
             }

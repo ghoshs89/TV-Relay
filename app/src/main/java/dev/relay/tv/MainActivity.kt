@@ -144,7 +144,10 @@ class MainActivity : ComponentActivity() {
     /** Drops what is left of a long press that already acted (see [LongPressGuard]). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) return true
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) dev.relay.tv.ui.NavigationInput.onKeyDown()
+        // Only directions, OK and Back count as the viewer moving on (volume, mute and media keys don't).
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && dev.relay.tv.ui.NavKeyFilter.movesNavigation(event.keyCode)) {
+            dev.relay.tv.ui.NavigationInput.onKeyDown()
+        }
         return super.dispatchKeyEvent(event)
     }
 

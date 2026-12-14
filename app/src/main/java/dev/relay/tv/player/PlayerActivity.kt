@@ -108,6 +108,15 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private lateinit var view: PlayerView
     private lateinit var overlay: TextView
+    /** The seek bar shown while Left/Right seek with the controls hidden. Never takes focus. */
+    private lateinit var seekHud: LinearLayout
+    private lateinit var seekHudText: TextView
+    private lateinit var seekHudBar: android.widget.ProgressBar
+    private val seekRun = PlayerKeys.SeekRun()
+    private val hideSeekHud = Runnable {
+        if (::seekHud.isInitialized) seekHud.visibility = View.GONE
+        seekRun.end()
+    }
     private lateinit var pauseTitle: TextView
     private var pausedItemKey: String? = null
     private var pausedAtSec: Long? = null
@@ -755,6 +764,11 @@ class PlayerActivity : ComponentActivity() {
         }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
+                // The full controls replace the seek bar.
+                if (visibility == View.VISIBLE && ::seekHud.isInitialized) {
+                    handler.removeCallbacks(hideSeekHud)
+                    hideSeekHud.run()
+                }
                 channelsButton.visibility = if (req.live && visibility == View.VISIBLE) View.VISIBLE else View.GONE
                 favButton.visibility = channelsButton.visibility
                 if (favButton.visibility == View.VISIBLE) favButton.text = Favourites.buttonLabel(isFavourite())
@@ -792,6 +806,35 @@ class PlayerActivity : ComponentActivity() {
 
         val root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        seekHudText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = if (isTv) 20f else 16f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        seekHudBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(TOP_FOCUSED)
+        }
+        seekHud = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = false
+            setPadding(tvPx(36), tvPx(20), tvPx(36), tvPx(24))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xDD0B1220.toInt())
+                cornerRadius = tvPx(12).toFloat()
+            }
+            addView(seekHudText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(seekHudBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tvPx(16)).apply { topMargin = tvPx(12) })
+            visibility = View.GONE
+        }
+        root.addView(
+            seekHud,
+            FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.6f).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = tvPx(96) },
+        )
         val topLabels = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(pauseTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1794,6 +1837,11 @@ class PlayerActivity : ComponentActivity() {
             closeOptions()
             return
         }
+        if (::seekHud.isInitialized && seekHud.visibility == View.VISIBLE) {
+            handler.removeCallbacks(hideSeekHud)
+            hideSeekHud.run()
+            return
+        }
         // The controls close before the Up next card, so leaving during the last 30 s takes the usual presses.
         if (view.isControllerFullyVisible) {
             view.hideController()
@@ -1833,19 +1881,77 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Up from Media3's controls goes to the first visible top button; Down from a top button goes back. */
+    /** Media3's controls, in the order Down from the top bar should try them. */
+    private val transportIds = listOf(
+        androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_progress,
+        androidx.media3.ui.R.id.exo_ffwd, androidx.media3.ui.R.id.exo_rew,
+        androidx.media3.ui.R.id.exo_next, androidx.media3.ui.R.id.exo_prev,
+        androidx.media3.ui.R.id.exo_subtitle, androidx.media3.ui.R.id.exo_settings,
+    )
+
+    /**
+     * Links the top bar and Media3's controls for the remote: Left and Right move along the visible top
+     * buttons (and stop at the ends), Up from any control reaches the last of them, and Down from a top
+     * button goes to the first transport control that is actually shown, not always Play/Pause.
+     */
     private fun linkTopButtons() {
         val visible = listOf(optionsButton, playOnTvButton, favButton, channelsButton).filter { it.visibility == View.VISIBLE }
+        visible.forEachIndexed { i, b ->
+            b.nextFocusLeftId = (visible.getOrNull(i - 1) ?: b).id
+            b.nextFocusRightId = (visible.getOrNull(i + 1) ?: b).id
+        }
         val up = visible.lastOrNull()?.id ?: View.NO_ID
-        val controls = listOf(
-            androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_progress,
-            androidx.media3.ui.R.id.exo_subtitle, androidx.media3.ui.R.id.exo_settings,
-            androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_next,
-            androidx.media3.ui.R.id.exo_rew, androidx.media3.ui.R.id.exo_ffwd,
-        ).mapNotNull { view.findViewById<View>(it) }
+        val controls = transportIds.mapNotNull { view.findViewById<View>(it) }
         controls.forEach { it.nextFocusUpId = up }
-        val down = view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.id ?: View.NO_ID
+        val down = controls.firstOrNull { it.visibility == View.VISIBLE && it.isShown }?.id ?: View.NO_ID
         visible.forEach { it.nextFocusDownId = down }
+    }
+
+    /** Opens the controls with focus on [id] (or the first transport control that is shown). */
+    private fun showControlsOn(id: Int) {
+        view.showController()
+        handler.post {
+            val target = view.findViewById<View>(id)?.takeIf { it.isShown }
+                ?: transportIds.firstNotNullOfOrNull { tid -> view.findViewById<View>(tid)?.takeIf { it.isShown } }
+            target?.requestFocus()
+        }
+    }
+
+    /** Opens the controls with focus on the first top-bar button (Audio · Info). */
+    private fun showTopBar() {
+        view.showController()
+        handler.post {
+            linkTopButtons()
+            listOf(optionsButton, playOnTvButton, favButton, channelsButton)
+                .firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+        }
+    }
+
+    /** One step of a seek with the controls hidden; quick steps add up and the seek bar shows the total. */
+    private fun seekBy(forward: Boolean) {
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        val step = (if (forward) skipForwardSec else -skipBackSec) * 1_000L
+        val target = seekRun.step(player.currentPosition, duration, step, SystemClock.elapsedRealtime())
+        player.seekTo(target)
+        showSeekHud(PlayerKeys.SeekRun.label(seekRun.deltaMs), target, duration)
+    }
+
+    /** Shows where playback is after OK played or paused (the seek bar, without a seek). */
+    private fun showPlaybackHud(label: String) {
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        seekRun.end()
+        showSeekHud(label, player.currentPosition, duration)
+    }
+
+    private fun showSeekHud(head: String, positionMs: Long, durationMs: Long) {
+        if (!::seekHud.isInitialized) return
+        val clock = PlayerKeys.SeekRun.Companion::clock
+        seekHudText.text = if (durationMs > 0) "$head    ${clock(positionMs)} / ${clock(durationMs)}" else "$head    ${clock(positionMs)}"
+        seekHudBar.visibility = if (durationMs > 0) View.VISIBLE else View.GONE
+        if (durationMs > 0) seekHudBar.progress = (positionMs * 1000 / durationMs).toInt().coerceIn(0, 1000)
+        seekHud.visibility = View.VISIBLE
+        handler.removeCallbacks(hideSeekHud)
+        handler.postDelayed(hideSeekHud, 1_500)
     }
 
     private fun currentChannelId(): Int? = req.items.getOrNull(liveIndex)?.streamId?.toIntOrNull()
@@ -2317,110 +2423,49 @@ class PlayerActivity : ComponentActivity() {
             // The overlay handles navigation; Back is routed through onBack().
             return super.dispatchKeyEvent(event)
         }
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            when (event.keyCode) {
-                // The remote's Info key: Stats for nerds on and off.
-                KeyEvent.KEYCODE_INFO -> {
-                    toggleStats(); return true
-                }
-                // Menu: audio tracks and Stats for nerds.
-                KeyEvent.KEYCODE_MENU -> {
-                    view.hideController()
-                    openOptions(); return true
-                }
-                // Up on a film or episode, with the controls hidden, opens the same options.
-                KeyEvent.KEYCODE_DPAD_UP -> if (!req.live && !view.isControllerFullyVisible && !(::upNext.isInitialized && upNext.shown)) {
-                    openOptions(); return true
-                }
+        val key = PlayerKeys.keyOf(event.keyCode)
+        // Play/pause keys on some remotes reach the activity with no focused control: they are always ours,
+        // the key going up included, so nothing else acts on them.
+        val transport = key == PlayerKeys.Key.PLAY || key == PlayerKeys.Key.PAUSE || key == PlayerKeys.Key.PLAY_PAUSE
+        if (event.action != KeyEvent.ACTION_DOWN) {
+            return if (transport) true else super.dispatchKeyEvent(event)
+        }
+        val state = PlayerKeys.State(
+            live = req.live,
+            controlsVisible = view.isControllerFullyVisible,
+            timeshift = req.live && timeshift != null,
+            behindLive = req.live && timeshift != null && (!player.playWhenReady || tsBehindSec() > 3),
+            upNextShown = ::upNext.isInitialized && upNext.shown,
+            reminderShown = reminder.shown != null,
+        )
+        val handled = when (val action = PlayerKeys.route(state, key, event.repeatCount)) {
+            PlayerKeys.Action.PassThrough -> false
+            PlayerKeys.Action.Stats -> { toggleStats(); true }
+            PlayerKeys.Action.Options -> { view.hideController(); openOptions(); true }
+            PlayerKeys.Action.WatchReminder -> { reminder.shown?.let { reminder.watch(it) }; true }
+            PlayerKeys.Action.PlayUpNext -> { upNextPlayNow(); true }
+            PlayerKeys.Action.Play -> { player.play(); true }
+            PlayerKeys.Action.Pause -> { player.pause(); true }
+            PlayerKeys.Action.PlayPause -> {
+                player.playWhenReady = !player.playWhenReady
+                if (!req.live) showPlaybackHud(if (player.playWhenReady) "Playing" else "Paused")
+                true
             }
-        }
-        val r = reminder.shown
-        if (r != null && event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)
-        ) {
-            reminder.watch(r)
-            return true
-        }
-        if (::upNext.isInitialized && upNext.shown && !view.isControllerFullyVisible && event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)
-        ) {
-            upNextPlayNow()
-            return true
-        }
-        // The transport buttons on some remotes are delivered to the activity without a focused control.
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    when (event.keyCode) {
-                        KeyEvent.KEYCODE_MEDIA_PLAY -> player.play()
-                        KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
-                        else -> player.playWhenReady = !player.playWhenReady
-                    }
-                }
-                return true
+            PlayerKeys.Action.PlayPauseWithControls -> {
+                player.playWhenReady = !player.playWhenReady
+                view.showController()
+                true
             }
+            is PlayerKeys.Action.Seek -> { seekBy(action.forward); true }
+            is PlayerKeys.Action.BufferSeek -> { tsSeek(if (action.forward) skipForwardSec else -skipBackSec); true }
+            PlayerKeys.Action.NextChannel -> { switchLive(liveIndex + 1); true }
+            PlayerKeys.Action.PreviousChannel -> { switchLive(liveIndex - 1); true }
+            PlayerKeys.Action.ChannelList -> { openChannelOverlay(); true }
+            PlayerKeys.Action.Digit -> { digitPressed(event.keyCode - KeyEvent.KEYCODE_0); true }
+            PlayerKeys.Action.Controls -> { showControlsOn(androidx.media3.ui.R.id.exo_play_pause); true }
+            PlayerKeys.Action.TopBar -> { showTopBar(); true }
         }
-        if (event.action == KeyEvent.ACTION_DOWN && req.live && timeshift != null) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                    tsSeek(-skipBackSec); return true
-                }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    tsSeek(skipForwardSec); return true
-                }
-            }
-            // While paused or behind live, Left/Right rewind and skip instead of opening menus.
-            val shifted = !player.playWhenReady || tsBehindSec() > 3
-            if (shifted && !view.isControllerFullyVisible) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        tsSeek(-skipBackSec); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        tsSeek(skipForwardSec); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!player.playWhenReady) {
-                        player.play(); return true
-                    }
-                }
-            }
-        }
-        if (event.action == KeyEvent.ACTION_DOWN && !view.isControllerFullyVisible) {
-            if (req.live) {
-                val code = event.keyCode
-                if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
-                    digitPressed(code - KeyEvent.KEYCODE_0)
-                    return true
-                }
-                when (code) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                        switchLive(liveIndex - 1); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                        switchLive(liveIndex + 1); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        openChannelOverlay(); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MENU -> {
-                        // Live controls (audio and subtitle tracks) live under the controller.
-                        view.showController(); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        openChannelOverlay(); return true
-                    }
-                }
-            } else {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        player.seekBack(); view.showController(); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        player.seekForward(); view.showController(); return true
-                    }
-                }
-            }
-        }
+        if (handled) return true
         return super.dispatchKeyEvent(event)
     }
 
