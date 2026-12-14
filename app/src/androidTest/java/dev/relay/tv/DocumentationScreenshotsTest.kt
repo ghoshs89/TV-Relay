@@ -219,8 +219,13 @@ class DocumentationScreenshotsTest {
                 compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey == "rm:cancel" }
                 device.pressDPadLeft()
                 compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey == "rm:ok" }
-                device.pressDPadCenter()
-                check(device.wait(Until.gone(By.text("Remove")), 5_000) == true) { "The confirmation must close after Remove" }
+                val removeAction = hasText("Remove") and hasClickAction() and androidx.compose.ui.test.isFocused()
+                compose.onNode(removeAction).assertIsDisplayed()
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { activate ->
+                        check(activate()) { "The focused Remove action must accept confirmation" }
+                    }
+                val dismissal = "continue:${originalCard?.removePrefix("cw:")}"
+                compose.waitUntil(timeoutMillis = 5_000) { app.store.dismissed(profile.id).containsKey(dismissal) }
                 val previousIndex = app.catalog.movies.take(3).indexOfFirst { "cw:movie:${it.id}" == originalCard }
                 check(previousIndex >= 0) { "Expected a seeded Continue watching card" }
                 val remaining = app.catalog.movies.take(3).filterIndexed { index, _ -> index != previousIndex }

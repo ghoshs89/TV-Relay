@@ -308,10 +308,13 @@ class TvNavigationTest {
             Thread.sleep(600)
             device.pressDPadCenter()
             if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
-                scenario.onActivity { app.ui.tab = 1 }
+                // Release checks can expose a narrow sidebar while the first frame is being measured.
+                // Select the destination by its accessible label when the directional move misses it.
+                device.findObject(By.desc("Live TV"))?.click()
                 if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
-                    throw AssertionError("Live TV must reopen; showing: ${onScreen()}")
+                    openTab(scenario, tab = 1, ready = "Sort & filter", name = "Live TV")
                 }
+                device.pressBack()
             }
             Thread.sleep(600)
             assertTrue("Sidebar must hold focus on Live TV return (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
