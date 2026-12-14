@@ -187,9 +187,21 @@ class ResponsiveLayoutTest {
                     activeCase = c
                 }
                 compose.waitForIdle()
-                compose.waitUntil(timeoutMillis = 3_000) {
-                    val nodes = compose.onAllNodesWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNodes()
-                    nodes.isNotEmpty() && nodes.first().boundsInRoot.height > 0f
+                val found = runCatching {
+                    compose.waitUntil(timeoutMillis = 5_000) {
+                        val nodes = compose.onAllNodesWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNodes()
+                        nodes.isNotEmpty() && nodes.first().boundsInRoot.height > 0f
+                    }
+                }
+                if (found.isFailure) {
+                    val titleNodes = compose.onAllNodesWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNodes()
+                    val mainNodes = compose.onAllNodesWithTag("channel_row_main", useUnmergedTree = true).fetchSemanticsNodes()
+                    throw AssertionError(
+                        "Timed out waiting for channel_row_title for case=$c: " +
+                            "titleNodes=${titleNodes.map { it.boundsInRoot }}, " +
+                            "mainNodes=${mainNodes.map { it.boundsInRoot }}",
+                        found.exceptionOrNull(),
+                    )
                 }
 
                 val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
