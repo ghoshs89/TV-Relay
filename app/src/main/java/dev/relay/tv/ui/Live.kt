@@ -784,18 +784,19 @@ internal fun ChannelRowContent(
                             fontSize = Type.label,
                         )
                         else -> {
-                            Row(Modifier.testTag("channel_row_epg"), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    cur?.title ?: "Nothing on now", Modifier.weight(1f, fill = false),
-                                    color = Palette.text.copy(alpha = 0.8f), fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                if (tv && next != null) {
-                                    Text(
-                                        "   Next: ${next.title}", color = Palette.dim, fontSize = Type.label,
-                                        modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            val epgText = if (tv && next != null) {
+                                "${cur?.title ?: "Nothing on now"}   Next: ${next.title}"
+                            } else {
+                                cur?.title ?: "Nothing on now"
                             }
+                            Text(
+                                epgText,
+                                Modifier.testTag("channel_row_epg"),
+                                color = Palette.text.copy(alpha = 0.8f),
+                                fontSize = Type.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (cur != null) {
                                 val nowSec = System.currentTimeMillis() / 1000
                                 val p = ((nowSec - cur.start).toFloat() / (cur.end - cur.start).coerceAtLeast(1)).coerceIn(0f, 1f)
