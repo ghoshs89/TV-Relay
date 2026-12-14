@@ -36,15 +36,23 @@ object NativeFocus {
      * window. Its key is its resource id, or that of the nearest tagged node inside it (Compose can report
      * focus on the layout node around the tagged one). The service's flags are left as UI Automator set them.
      */
-    private fun readAccessibility(): String? {
+    /** Drops UI Automation's cached node tree, so the next lookup sees the screen as it is now (API 34+). */
+    fun refresh() {
         val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
         if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { automation.clearCache() }
+    }
+
+    private fun readAccessibility(): String? {
+        val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        refresh()
         val windows = runCatching { automation.windows }.getOrDefault(emptyList())
         val roots = (windows.filter { it.isFocused } + windows.filter { it.isActive && !it.isFocused })
             .mapNotNull { it.root }
             .ifEmpty { listOfNotNull(automation.rootInActiveWindow) }
         for (root in roots) {
             val node = deepestFocused(root) ?: continue
+            // Relay's keys look like "prefix:value"; an inner layout tag (channel_row_main) is not one.
+            keyAround(node)?.let { return it }
             idOf(node)?.let { return it }
             // A focused host view (nothing inside Compose focused) covers most of the window: never look
             // inside it, or any tagged control on screen would be reported.
@@ -66,6 +74,19 @@ object NativeFocus {
         return null
     }
 
+    private fun isKey(id: String?) = id != null && ':' in id
+
+    /** The nearest key on [node] or one of its first few ancestors. */
+    private fun keyAround(node: android.view.accessibility.AccessibilityNodeInfo): String? {
+        var n: android.view.accessibility.AccessibilityNodeInfo? = node
+        repeat(4) {
+            val id = n?.let(::idOf)
+            if (isKey(id)) return id
+            n = n?.parent ?: return null
+        }
+        return null
+    }
+
     private fun idOf(node: android.view.accessibility.AccessibilityNodeInfo): String? =
         node.viewIdResourceName?.substringAfterLast(":id/")?.takeIf { it.isNotEmpty() }
 
@@ -82,13 +103,16 @@ object NativeFocus {
     private fun taggedInside(node: android.view.accessibility.AccessibilityNodeInfo): String? {
         val queue = ArrayDeque(listOf(node))
         var seen = 0
+        var other: String? = null
         while (queue.isNotEmpty() && seen < 40) {
             val n = queue.removeFirst()
             seen++
-            idOf(n)?.let { return it }
+            val id = idOf(n)
+            if (isKey(id)) return id
+            if (other == null) other = id
             for (i in 0 until n.childCount) n.getChild(i)?.let(queue::addLast)
         }
-        return null
+        return other
     }
 
     /** The id of the title the Home hero describes, from its "hero:<id>" tag. */

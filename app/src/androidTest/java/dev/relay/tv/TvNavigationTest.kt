@@ -65,7 +65,7 @@ class TvNavigationTest {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             // Home first, so the tab switch below isn't undone by start-up.
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             check(scenario, tab = 1, ready = "Sort & filter", chipPrefix = "tb:", listPrefix = "ch:", name = "Live TV")
             check(scenario, tab = 2, ready = "Filter ▾", chipPrefix = "sp:", listPrefix = "mv:", name = "Movies")
@@ -80,7 +80,7 @@ class TvNavigationTest {
             if (opened == null) {
                 scenario.onActivity { app.ui.tab = tab }
                 Thread.sleep(400)
-                opened = device.wait(Until.findObject(By.textContains(ready)), 8_000)
+                opened = waitFor((By.textContains(ready)), 8_000)
             }
         }
         if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
@@ -171,7 +171,7 @@ class TvNavigationTest {
             throw AssertionError("$name: See all must focus a grid poster (focus: ${NativeFocus.key}, activeLast: ${app.ui.activeFocus().lastKey}); showing: ${onScreen()}")
         }
         step(name, "See all opened")
-        if (device.wait(Until.findObject(By.text("‹  Back")), 5_000) == null) {
+        if (waitFor((By.text("‹  Back")), 5_000) == null) {
             throw AssertionError("$name: See all must show Back chip (focus: ${NativeFocus.key}); showing: ${onScreen()}")
         }
         device.pressDPadUp()
@@ -198,14 +198,14 @@ class TvNavigationTest {
         Thread.sleep(600)
         step(name, "Opened detail from See all")
         device.pressBack()
-        if (device.wait(Until.findObject(By.text("‹  Back")), 5_000) == null) {
+        if (waitFor((By.text("‹  Back")), 5_000) == null) {
             throw AssertionError("$name: Back from detail must return directly to See all grid (focus: ${NativeFocus.key}); showing: ${onScreen()}")
         }
         val restored = SystemClock.elapsedRealtime() + 3_000
         while (NativeFocus.key != originalCard && SystemClock.elapsedRealtime() < restored) Thread.sleep(50)
         assertEquals("Back from details must restore the exact poster", originalCard, NativeFocus.key)
         device.pressBack()
-        if (device.wait(Until.gone(By.text("‹  Back")), 10_000) != true || device.wait(Until.findObject(By.text("Filter ▾")), 5_000) == null) {
+        if (waitGone((By.text("‹  Back")), 10_000) != true || waitFor((By.text("Filter ▾")), 5_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
         }
         repeat(20) {
@@ -219,13 +219,13 @@ class TvNavigationTest {
     @Test fun dialogsLiveTopBarAndPerTabFocus() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             var opened: androidx.test.uiautomator.UiObject2? = null
             repeat(3) {
                 if (opened == null) {
                     scenario.onActivity { app.ui.tab = 1 }
-                    opened = device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000)
+                    opened = waitFor((By.textContains("Sort & filter")), 8_000)
                 }
             }
             if (opened == null) throw AssertionError("Live TV must open; showing: ${onScreen()}")
@@ -255,12 +255,12 @@ class TvNavigationTest {
             }
             if (NativeFocus.key != "tb:filters") throw AssertionError("Must reach tb:filters (focus: ${NativeFocus.key})")
             device.pressDPadCenter()
-            if (device.wait(Until.findObject(By.text("Sort")), 5_000) == null) {
+            if (waitFor((By.text("Sort")), 5_000) == null) {
                 throw AssertionError("Sort & filter dialog must open; showing: ${onScreen()}")
             }
             Thread.sleep(400)
             device.pressBack()
-            if (device.wait(Until.gone(By.text("Streams")), 5_000) != true) {
+            if (waitGone((By.text("Streams")), 5_000) != true) {
                 throw AssertionError("Back must close Sort & filter dialog")
             }
             repeat(20) {
@@ -299,7 +299,7 @@ class TvNavigationTest {
             assertEquals("Back from content must switch to Home", 0, app.ui.tab)
             repeat(2) { device.pressDPadDown(); Thread.sleep(250) }
             device.pressDPadCenter()
-            if (device.wait(Until.findObject(By.textContains("Filter ▾")), 8_000) == null) {
+            if (waitFor((By.textContains("Filter ▾")), 8_000) == null) {
                 throw AssertionError("Movies must open; showing: ${onScreen()}")
             }
             repeat(25) {
@@ -317,9 +317,9 @@ class TvNavigationTest {
             device.pressDPadDown()
             Thread.sleep(300)
             device.pressDPadCenter()
-            if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
+            if (waitFor((By.textContains("Sort & filter")), 8_000) == null) {
                 device.findObject(By.desc("Live TV"))?.click()
-                if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
+                if (waitFor((By.textContains("Sort & filter")), 8_000) == null) {
                     openTab(scenario, tab = 1, ready = "Sort & filter", name = "Live TV")
                 }
             }
@@ -348,7 +348,7 @@ class TvNavigationTest {
             if (opened == null) {
                 scenario.onActivity { app.ui.tab = tab }
                 Thread.sleep(400)
-                opened = device.wait(Until.findObject(By.textContains(ready)), 8_000)
+                opened = waitFor((By.textContains(ready)), 8_000)
             }
         }
         if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
@@ -359,7 +359,7 @@ class TvNavigationTest {
     @Test fun metadataArrivingKeepsFocusOnThePoster() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             openTab(scenario, tab = 2, ready = "Filter ▾", name = "Movies")
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
@@ -388,7 +388,7 @@ class TvNavigationTest {
     @Test fun upFromTheGuideReachesTheChips() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             scenario.onActivity { app.ui.liveGrid = true }
             openTab(scenario, tab = 1, ready = "Sort & filter", name = "Guide")
@@ -413,7 +413,7 @@ class TvNavigationTest {
             app.store.setFavs(profile.id, picks.map { dev.relay.tv.data.FavItem("movie", it.id, it.name, it.poster) })
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             openTab(scenario, tab = dev.relay.tv.ui.Tabs.MY_LIST, ready = "My list", name = "My list")
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
@@ -463,7 +463,7 @@ class TvNavigationTest {
     @Test fun homeRowsAlignToTopWithoutPreviousRowPeeking() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
             Thread.sleep(400)
@@ -528,10 +528,10 @@ class TvNavigationTest {
                 if (!moviesOpened) {
                     scenario.onActivity { app.ui.tab = 2 }
                     Thread.sleep(400)
-                    moviesOpened = device.wait(Until.findObject(By.text("Filter ▾")), 8_000) != null
+                    moviesOpened = waitFor((By.text("Filter ▾")), 8_000) != null
                 }
             }
-            if (!moviesOpened || device.wait(Until.findObject(By.text("Recently added")), 15_000) == null) {
+            if (!moviesOpened || waitFor((By.text("Recently added")), 15_000) == null) {
                 throw AssertionError("Movies must open before row alignment check; showing: ${onScreen()}")
             }
             Thread.sleep(1_200)
@@ -607,7 +607,7 @@ class TvNavigationTest {
     @Test fun startsInHomeContentWithTheSidebarCollapsed() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use {
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             val deadline = SystemClock.elapsedRealtime() + 6_000
             while (SystemClock.elapsedRealtime() < deadline && (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY)) Thread.sleep(100)
             val key = NativeFocus.key
@@ -620,7 +620,7 @@ class TvNavigationTest {
     @Test fun switchingToUnvisitedTabDoesNotReopenSidebar() {
         signIn()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(1_500)
             // Enter Home content so Home's FocusMemory records a non-null key, leaving Live TV / Movies / Settings unvisited (lastKey == null).
             repeat(6) {
@@ -667,7 +667,7 @@ class TvNavigationTest {
         instrumentation.runOnMainSync { app.store.record(profile.id, entry) }
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) {
+                if (waitFor((By.desc("Live TV")), 30_000) == null) {
                     throw AssertionError("Home must open; showing: ${onScreen()}")
                 }
                 Thread.sleep(1_500)
@@ -681,7 +681,7 @@ class TvNavigationTest {
                 instrumentation.sendKeySync(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
                 Thread.sleep(timeoutMs + 250L)
 
-                if (device.wait(Until.findObject(By.text("Resume")), 3_000) == null) {
+                if (waitFor((By.text("Resume")), 3_000) == null) {
                     throw AssertionError("Long-pressing OK on Continue Watching must open options dialog; showing: ${onScreen()}")
                 }
 
@@ -705,7 +705,7 @@ class TvNavigationTest {
 
                 // Back closes dialog and restores focus to the cw:... card.
                 device.pressBack()
-                if (device.wait(Until.gone(By.text("Resume")), 5_000) != true) {
+                if (waitGone((By.text("Resume")), 5_000) != true) {
                     throw AssertionError("Back must close Continue Watching options dialog")
                 }
                 repeat(20) {
@@ -717,7 +717,7 @@ class TvNavigationTest {
                 val downTime2 = SystemClock.uptimeMillis()
                 instrumentation.sendKeySync(KeyEvent(downTime2, downTime2, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
                 Thread.sleep(timeoutMs + 250L)
-                if (device.wait(Until.findObject(By.text("Resume")), 3_000) == null) {
+                if (waitFor((By.text("Resume")), 3_000) == null) {
                     throw AssertionError("Second long-press on Continue Watching must open options dialog")
                 }
                 instrumentation.sendKeySync(
@@ -769,6 +769,27 @@ class TvNavigationTest {
         }
         informative.forEach { android.util.Log.i("RelayTest", it) }
         if (informative.size < 15) raw.forEach { android.util.Log.i("RelayTest", "RAW $it") }
+    }
+
+    /** Like device.wait(Until.findObject(..)), but drops UI Automation's cached tree on every poll. */
+    private fun waitFor(selector: androidx.test.uiautomator.BySelector, timeoutMs: Long): androidx.test.uiautomator.UiObject2? {
+        val end = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            NativeFocus.refresh()
+            device.findObject(selector)?.let { return it }
+            if (android.os.SystemClock.uptimeMillis() >= end) return null
+            Thread.sleep(250)
+        }
+    }
+
+    private fun waitGone(selector: androidx.test.uiautomator.BySelector, timeoutMs: Long): Boolean {
+        val end = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            NativeFocus.refresh()
+            if (!device.hasObject(selector)) return true
+            if (android.os.SystemClock.uptimeMillis() >= end) return false
+            Thread.sleep(250)
+        }
     }
 
     private fun onScreen(): List<String> {
