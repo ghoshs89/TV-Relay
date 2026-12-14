@@ -27,7 +27,7 @@ import glob, xml.etree.ElementTree as ET
 for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
     root = ET.parse(p).getroot()
     for tc in root.findall("testcase"):
-        f = tc.find("failure")
+        f = tc.find("failure") or tc.find("error")
         if f is not None:
             msg = (f.text or f.get("message") or "").strip().splitlines()[:6]
             print(f"::error::{tc.get(\"classname\")}.{tc.get(\"name\")}: " + " | ".join(msg))
