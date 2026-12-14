@@ -1029,9 +1029,11 @@ fun TvDialog(
     width: Dp = 560.dp,
     scrollContent: Boolean = true,
     restoreOnClose: () -> Boolean = { true },
+    onConfirmKey: (() -> Boolean)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shouldRestore by rememberUpdatedState(restoreOnClose)
+    val confirmKey by rememberUpdatedState(onConfirmKey)
     val parentMemory = LocalFocusMemory.current
     DisposableEffect(parentMemory) {
         val opener = parentMemory.lastKey
@@ -1061,6 +1063,9 @@ fun TvDialog(
                             }
                             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                                 seenFreshDown = true
+                            }
+                            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && confirmKey?.invoke() == true) {
+                                return true
                             }
                         }
                         return base.dispatchKeyEvent(event)

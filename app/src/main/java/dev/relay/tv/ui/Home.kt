@@ -523,19 +523,27 @@ fun HomeTab() {
     removal?.let { r ->
         val first = remember { FocusRequester() }
         val confirmed = remember(r) { booleanArrayOf(false) }
-        TvDialog({ removal = null }, restoreOnClose = { !confirmed[0] }) {
+        val confirm = {
+            confirmed[0] = rememberedTv
+            r.run()
+            if (rememberedTv && removalAnchor == null) pendingRowRemoval = removalMemory.lastRow as? String
+            removal = null
+        }
+        TvDialog(
+            { removal = null },
+            restoreOnClose = { !confirmed[0] },
+            onConfirmKey = {
+                if (rememberedTv && FocusProbe.lastKey == "rm:ok") {
+                    confirm()
+                    true
+                } else false
+            },
+        ) {
             InitialFocus(first)
             Text(r.action, fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(r.title, fontSize = Type.bodyLarge, color = Palette.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(r.confirm, {
-                    confirmed[0] = rememberedTv
-                    r.run()
-                    if (rememberedTv) {
-                        if (removalAnchor == null) pendingRowRemoval = removalMemory.lastRow as? String
-                    }
-                    removal = null
-                }, danger = true, key = "rm:ok")
+                PillButton(r.confirm, confirm, danger = true, key = "rm:ok")
                 PillButton("Cancel", { removal = null }, focusRequester = first, key = "rm:cancel")
             }
         }
@@ -667,7 +675,8 @@ fun HomeTab() {
                 ?: src.label.takeIf { it.isNotBlank() }
             lbl?.let { "Last source: $it" }
         }
-        TvDialog({ selected = null }, restoreOnClose = { removal == null }) {
+        val openingRemoval = remember(item.key) { booleanArrayOf(false) }
+        TvDialog({ selected = null }, restoreOnClose = { !openingRemoval[0] }) {
             InitialFocus(first, item.key)
             Text(e.title, color = Palette.text, fontSize = Type.title)
             e.subtitle?.let { Text(it, color = Palette.dim) }
@@ -698,6 +707,7 @@ fun HomeTab() {
             }
             if (item.next != null && !combine) {
                 ListRow("Remove from Up next", {
+                    openingRemoval[0] = true
                     selected = null
                     removal = Removal("Remove from Up next", e.title) {
                         val next = item.next
@@ -707,6 +717,7 @@ fun HomeTab() {
                 }, textColor = Palette.dim)
             } else {
                 ListRow("Remove from Continue watching", {
+                    openingRemoval[0] = true
                     selected = null
                     removal = Removal("Remove from Continue watching", e.title) {
                         restoreAfterRemoval("cw", HomeLayout.CONTINUE, combined.indexOf(item), setOf(item.key))
