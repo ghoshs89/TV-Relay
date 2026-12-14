@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -376,7 +378,13 @@ private fun GuideRow(
             }
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+        var viewportPx by remember { mutableIntStateOf(0) }
+        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { viewportPx = it.width }) {
+            // Programmes more than a screen away can't take focus, so a geometric search can't jump far along
+            // the row; the neighbours on each side stay focusable so Left and Right still scroll the guide.
+            val viewMin = if (pxPerMin > 0f && viewportPx > 0) viewportPx / pxPerMin else Float.MAX_VALUE
+            fun near(startMin: Float, endMin: Float): Boolean =
+                endMin >= shown.value - viewMin && startMin <= shown.value + 2 * viewMin
             Box(
                 Modifier
                     .wrapContentWidth(Alignment.Start, unbounded = true)
@@ -396,7 +404,16 @@ private fun GuideRow(
                             }
                         }
                     }
-                    list == null -> Text("Loading…", color = Palette.dim, fontSize = Type.label, modifier = Modifier.offset(x = nowX + 8.dp, y = 20.dp))
+                    // Focusable, so a row still loading doesn't make Up and Down skip it; OK watches the channel.
+                    list == null -> {
+                        val s = ((now - windowStart) / 60f).coerceAtLeast(0f)
+                        val w = 180f
+                        Focusable(onWatch, Modifier.offset(x = (s * DP_PER_MIN).dp).width((w * DP_PER_MIN).dp).fillMaxHeight(), key = "gload:${ch.id}", shape = RoundedCornerShape(6.dp), scaleOnFocus = 1f, onFocused = { onReveal(s, s + w) }) { f ->
+                            Box(Modifier.fillMaxSize().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                                Text("Loading…", color = Palette.dim, fontSize = Type.label, maxLines = 1)
+                            }
+                        }
+                    }
                     list.isEmpty() -> {
                         val s = ((now - windowStart) / 60f).coerceAtLeast(0f)
                         val w = 180f
@@ -423,6 +440,7 @@ private fun GuideRow(
                                     }
                                 },
                                 modifier = Modifier
+                                    .focusProperties { canFocus = near(s, en) }
                                     .offset(x = (s * DP_PER_MIN).dp)
                                     .width(((en - s) * DP_PER_MIN).dp - 3.dp)
                                     .fillMaxHeight(),

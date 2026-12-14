@@ -942,6 +942,10 @@ fun SeriesDetailScreen(s: Series) {
                     Spacer(Modifier.height(12.dp))
                 }
                 val eps = (season ?: seasonKeys.firstOrNull())?.let { seasons[it] }.orEmpty()
+                val episodeCardOnly = rememberIsTv()
+                if (episodeCardOnly && eps.isNotEmpty()) {
+                    Text("Hold OK on an episode for sources, watched and download", Modifier.padding(horizontal = side), color = Palette.dim, fontSize = Type.caption)
+                }
                 LazyRow(
                     modifier = Modifier.testTag("episode-row"),
                     contentPadding = PaddingValues(horizontal = side, vertical = 8.dp),
@@ -979,12 +983,16 @@ fun SeriesDetailScreen(s: Series) {
                                 },
                                 progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
                             )
-                            if (sourcesEnabled() && detailsDone) {
-                                PillButton("Sources", { episodeSourceId = e.id },
-                                    modifier = Modifier.testTag("episode-sources:${e.number}"),
-                                    key = "ep:sources:${e.id}", compact = true)
+                            // TV: the card is the only stop (hold OK or press Menu for Sources, Watched and
+                            // Download), so Down from an episode reaches the cast in one press.
+                            if (!episodeCardOnly) {
+                                if (sourcesEnabled() && detailsDone) {
+                                    PillButton("Sources", { episodeSourceId = e.id },
+                                        modifier = Modifier.testTag("episode-sources:${e.number}"),
+                                        key = "ep:sources:${e.id}", compact = true)
+                                }
+                                PillButton("Episode options", { episodeMenu = e }, key = "ep:options:${e.id}", compact = true)
                             }
-                            PillButton("Episode options", { episodeMenu = e }, key = "ep:options:${e.id}", compact = true)
                         }
                     }
                 }

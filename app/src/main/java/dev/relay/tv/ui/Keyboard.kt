@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package dev.relay.tv.ui
 
 import android.app.Activity
@@ -28,6 +30,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -103,7 +107,13 @@ fun RelayKeyboard(
     fun type(s: String) = change(current + s)
 
     Column(
-        modifier.onPreviewKeyEvent { e ->
+        modifier
+            // Left from the first column stays on the keyboard (it used to fall out into the sidebar mid-word).
+            .focusProperties {
+                exit = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Left) FocusRequester.Cancel else FocusRequester.Default }
+            }
+            .focusGroup()
+            .onPreviewKeyEvent { e ->
             // Typing on a hardware keyboard or the remote's digits goes straight in.
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (e.key == Key.Backspace || e.key == Key.Delete) {

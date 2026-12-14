@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
@@ -124,20 +125,21 @@ fun SearchTab() {
 
     val r = results
     val resultRows: LazyListScope.() -> Unit = {
-        if (searching) item { Text("Searching…", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
+        // Stable keys, and a rail only when it has results, so focus and scroll don't shift as rails come and go.
+        if (searching) item(key = "s:searching") { Text("Searching…", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
         if (ui.query.isNotBlank() && !searching && r.onTv.isEmpty() && r.channels.isEmpty() && r.movies.isEmpty() && r.series.isEmpty()) {
-            item { Text("No matches for \"${ui.query}\"", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
+            item(key = "s:none") { Text("No matches for \"${ui.query}\"", Modifier.padding(horizontal = searchPadding), color = Palette.dim) }
         }
         if (ui.query.isBlank()) {
-            item {
+            item(key = "s:hint") {
                 Text(
                     "Start typing: results appear as you go.", Modifier.padding(horizontal = searchPadding, vertical = 8.dp),
                     color = Palette.dim,
                 )
             }
         }
-        item {
-            Rail("On TV", r.onTv) { (ch, e) ->
+        if (r.onTv.isNotEmpty()) item(key = "rail:ontv") {
+            Rail("On TV", r.onTv, key = { (ch, e) -> "${ch.id}:${e.start}" }) { (ch, e) ->
                 ProgrammeCard(ch, e) {
                     val nowSec = System.currentTimeMillis() / 1000
                     if (e.start <= nowSec) {
@@ -148,16 +150,16 @@ fun SearchTab() {
                 }
             }
         }
-        item {
-            Rail("Channels", r.channels) { ch ->
+        if (r.channels.isNotEmpty()) item(key = "rail:channels") {
+            Rail("Channels", r.channels, key = { it.id }) { ch ->
                 ChannelTile(
                     ch, { Playback.live(ctx, r.channels, r.channels.indexOf(ch)) },
                     key = "s:ch:${ch.id}", nowPlaying = catalog.nowPlaying(ch.id),
                 )
             }
         }
-        item {
-            Rail("Movies", r.movies) { m ->
+        if (r.movies.isNotEmpty()) item(key = "rail:movies") {
+            Rail("Movies", r.movies, key = { it.id }) { m ->
                 val rt = posterScore("m", m.id)
                 PosterCard(
                     m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "s:mv:${m.id}", subtitle = m.year,
@@ -165,8 +167,8 @@ fun SearchTab() {
                 )
             }
         }
-        item {
-            Rail("Series", r.series) { s ->
+        if (r.series.isNotEmpty()) item(key = "rail:series") {
+            Rail("Series", r.series, key = { it.id }) { s ->
                 val rt = posterScore("s", s.id)
                 PosterCard(
                     s.name, s.cover, { nav.push(Route.SeriesDetail(s)) }, key = "s:sr:${s.id}", subtitle = s.year,
@@ -194,7 +196,12 @@ fun SearchTab() {
                 RelayKeyboard(
                     value = ui.query,
                     onValueChange = { ui.query = it },
-                    onDone = { focusManager.moveFocus(FocusDirection.Right) },
+                    // Results: the first result itself, not whatever lies to the right of the key.
+                    onDone = {
+                        if (!focusMemory.focusFirstMatching { it.startsWith("s:") && it != "search:input" }) {
+                            focusManager.moveFocus(FocusDirection.Right)
+                        }
+                    },
                     firstKey = entry,
                     keyHeight = 40.dp,
                     doneLabel = "Results",
@@ -220,15 +227,20 @@ fun SearchTab() {
             state = searchList,
             contentPadding = PaddingValues(top = 12.dp, bottom = if (tv) 180.dp else 48.dp),
         ) {
-            item {
-                Row(Modifier.padding(horizontal = searchPadding, vertical = 12.dp)) {
+            item(key = "s:field") {
+                Row(Modifier.padding(horizontal = searchPadding, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TvTextField(
                         ui.query, { ui.query = it }, "Search channels, movies and series",
-                        Modifier.fillMaxWidth().widthIn(max = 680.dp), imeAction = ImeAction.Search,
+                        Modifier.weight(1f, fill = false).widthIn(max = 680.dp), imeAction = ImeAction.Search,
                         focusRequester = entry, autoOpen = false,
                         // Keyboard closes on the search key; focus jumps to the first result.
                         onDone = { focusManager.moveFocus(FocusDirection.Down) },
                     )
+                    // Clear, inline, while there is something to clear.
+                    if (ui.query.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        PillButton("✕", { ui.query = ""; runCatching { entry.requestFocus() } }, key = "search:clear", compact = true)
+                    }
                 }
             }
             resultRows()

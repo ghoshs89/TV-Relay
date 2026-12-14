@@ -279,7 +279,16 @@ class TvNavigationTest {
 
             // Part 2 (two-step Back): Back from the list goes to the sidebar on Home. Choosing Movies there
             // switches tab and moves focus into Movies at once; Back returns to the sidebar on Home, and
-            // choosing Live TV puts focus back on the channel it was on.
+            // choosing Live TV puts focus back on the channel it was on. From the channel list, Back first goes
+            // up to the top bar.
+            device.pressBack()
+            repeat(15) {
+                if (NativeFocus.key?.startsWith("tb:") != true) Thread.sleep(100)
+            }
+            if (NativeFocus.key?.startsWith("tb:") != true) {
+                throw AssertionError("Back from the channel list must go to the top bar first (focus: ${NativeFocus.key})")
+            }
+            val leftFrom = NativeFocus.key
             device.pressBack()
             repeat(15) {
                 if (NativeFocus.key != NativeFocus.NO_KEY) Thread.sleep(100)
@@ -313,10 +322,10 @@ class TvNavigationTest {
                 }
             }
             repeat(30) {
-                if (NativeFocus.key != liveKey) Thread.sleep(100)
+                if (NativeFocus.key != leftFrom) Thread.sleep(100)
             }
-            if (NativeFocus.key != liveKey) {
-                throw AssertionError("Choosing Live TV again must restore $liveKey (focus: ${NativeFocus.key})")
+            if (NativeFocus.key != leftFrom) {
+                throw AssertionError("Choosing Live TV again must restore $leftFrom, where focus was when leaving (focus: ${NativeFocus.key})")
             }
         }
     }

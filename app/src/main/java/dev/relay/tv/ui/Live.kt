@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -286,6 +287,24 @@ fun LiveTab() {
     val inSubCat = (cat != UiState.FAV && cat != UiState.HISTORY && cat != UiState.ALL) || activeKind != null
 
     androidx.activity.compose.BackHandler(enabled = LocalFocusEnabled.current && ui.liveGrid) { ui.liveGrid = false }
+    // TV: Back from deep in the channel list goes to the top bar first (on the current chip); the next Back
+    // goes to the sidebar on Home.
+    var inChannelList by remember { mutableStateOf(false) }
+    val liveMemory = LocalFocusMemory.current
+    val currentChip = when {
+        activeKind != null -> null
+        cat == UiState.FAV -> "tb:fav"
+        cat == UiState.HISTORY -> "tb:hist"
+        cat == UiState.ALL -> "tb:all"
+        else -> null
+    }
+    androidx.activity.compose.BackHandler(enabled = LocalFocusEnabled.current && isTv && !ui.liveGrid && inChannelList) {
+        scope.launch { ui.liveChList.scrollToItem(0) }
+        val chip = currentChip
+        if (!(chip != null && liveMemory.focusFirstMatching { it == chip }) && !liveMemory.focusFirstMatching { it.startsWith("tb:") }) {
+            inChannelList = false
+        }
+    }
     val channelRequesters = remember { HashMap<Int, FocusRequester>() }
     val letters = shown?.letters.orEmpty()
     val showLetters = sort == 2 && letters.isNotEmpty() && !ui.liveGrid
@@ -433,7 +452,8 @@ fun LiveTab() {
             } else {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
-                        Modifier.weight(1f).fillMaxHeight().fadeEdges().onPreviewKeyEvent(upFromFirstRow),
+                        Modifier.weight(1f).fillMaxHeight().fadeEdges().onPreviewKeyEvent(upFromFirstRow)
+                            .onFocusChanged { inChannelList = it.hasFocus },
                         state = ui.liveChList,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 8.dp),

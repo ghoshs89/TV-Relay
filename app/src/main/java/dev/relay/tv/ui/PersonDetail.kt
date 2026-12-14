@@ -53,7 +53,11 @@ fun PersonDetailScreen(person: Tmdb.Person) {
     }
 
     val backFocus = remember { FocusRequester() }
-    InitialFocus(backFocus, onlyIfNoMemory = true)
+    // The first title of the filmography (what a viewer came for), not Back; Back while nothing has loaded.
+    if (LocalFocusMemory.current.lastKey == null) {
+        FocusOnOpen(skip = { !(it.startsWith("pm:") || it.startsWith("ps:")) })
+        InitialFocus(backFocus, onlyIfNoMemory = true, key = "fallback")
+    }
     val side = if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
     val info = matches?.credits
     val photo = info?.photo ?: person.photo

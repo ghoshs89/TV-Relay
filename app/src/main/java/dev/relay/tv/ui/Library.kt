@@ -765,9 +765,12 @@ private fun <T> Browser(
     val downToGrid: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || stale) false
         else {
-            val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
-            val target = first?.let { cardRequesters[it] }
-            target != null && runCatching { target.requestFocus() }.isSuccess && focusedCard[0] == first
+            // The first visible card that is attached: right after a scroll or a filter change the first
+            // index can still be composing, and falling through let geometry pick something else.
+            gridState.layoutInfo.visibleItemsInfo.any { info ->
+                val target = cardRequesters[info.index]
+                target != null && runCatching { target.requestFocus() }.isSuccess && focusedCard[0] == info.index
+            }
         }
     }
     val upToChips: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
