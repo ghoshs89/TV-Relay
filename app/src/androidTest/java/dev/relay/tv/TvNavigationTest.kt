@@ -666,48 +666,50 @@ class TvNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             awaitContentFocus("Home at start-up", 8_000)
+            // The sidebar from the top: the profile, then these, in this order.
             val order = listOf("Search", "Home", "Live TV", "Movies", "Series", "My list", "Downloads", "Settings")
+            val tabs = mapOf(
+                "Search" to dev.relay.tv.ui.Tabs.SEARCH, "Home" to dev.relay.tv.ui.Tabs.HOME, "Live TV" to dev.relay.tv.ui.Tabs.LIVE,
+                "Movies" to dev.relay.tv.ui.Tabs.MOVIES, "Series" to dev.relay.tv.ui.Tabs.SERIES,
+                "My list" to dev.relay.tv.ui.Tabs.MY_LIST, "Settings" to dev.relay.tv.ui.Tabs.SETTINGS,
+            )
             for (label in listOf("Live TV", "Movies", "Series", "My list", "Search", "Settings", "Home", "Live TV")) {
-                // Into the sidebar: Left until one of its items has focus.
-                repeat(8) {
-                    if (sidebarFocus(order) == null) { device.pressDPadLeft(); Thread.sleep(300) }
-                }
-                val at = sidebarFocus(order) ?: throw AssertionError("$label: Left must reach the sidebar (focus: ${NativeFocus.key}; showing: ${onScreen()})")
-                val steps = order.indexOf(label) - order.indexOf(at)
-                repeat(kotlin.math.abs(steps)) {
-                    if (steps > 0) device.pressDPadDown() else device.pressDPadUp()
-                    Thread.sleep(250)
-                }
-                if (sidebarFocus(order) != label) throw AssertionError("$label: the sidebar must reach it (on ${sidebarFocus(order)})")
+                // Into the sidebar: Left until it opens (its labels show only then).
+                repeat(8) { if (!sidebarOpen()) { device.pressDPadLeft(); Thread.sleep(300) } }
+                if (!sidebarOpen()) throw AssertionError("$label: Left must reach the sidebar (focus: ${NativeFocus.key}; showing: ${onScreen()})")
+                // To the top (the profile), then down to the tab.
+                repeat(10) { device.pressDPadUp(); Thread.sleep(150) }
+                repeat(order.indexOf(label) + 1) { device.pressDPadDown(); Thread.sleep(250) }
                 device.pressDPadCenter()
+                val deadline = SystemClock.elapsedRealtime() + 3_000
+                while (SystemClock.elapsedRealtime() < deadline && app.ui.tab != tabs.getValue(label)) Thread.sleep(100)
+                if (app.ui.tab != tabs.getValue(label)) throw AssertionError("$label: OK in the sidebar must open it (tab ${app.ui.tab})")
                 awaitContentFocus(label, 8_000)
                 // Lists that finish loading after the switch must not take focus away with them.
                 device.pressDPadDown(); Thread.sleep(500)
                 device.pressDPadUp(); Thread.sleep(500)
                 Thread.sleep(1_500)
-                val k = NativeFocus.key
-                if (k == null) throw AssertionError("$label: focus was lost a moment after the switch; showing: ${onScreen()}")
+                if (NativeFocus.key == null) throw AssertionError("$label: focus was lost a moment after the switch; showing: ${onScreen()}")
             }
         }
     }
 
-    /** The sidebar item that has focus, by its label, or null when focus is elsewhere. */
-    private fun sidebarFocus(order: List<String>): String? {
+    /** The sidebar is open (it has focus): its labels show (only then are they text on screen). */
+    private fun sidebarOpen(): Boolean {
         NativeFocus.refresh()
-        return order.firstOrNull { device.findObject(By.desc(it).focused(true)) != null }
+        return listOf("Downloads", "Live TV", "My list").all { device.findObject(By.text(it)) != null }
     }
 
     /** Waits until something in the page (not the sidebar, not nothing) has focus. */
     private fun awaitContentFocus(name: String, ms: Long) {
-        val order = listOf("Search", "Home", "Live TV", "Movies", "Series", "My list", "Downloads", "Settings")
         val deadline = SystemClock.elapsedRealtime() + ms
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (NativeFocus.key != null && sidebarFocus(order) == null) return
+            if (NativeFocus.key != null && !sidebarOpen()) return
             Thread.sleep(150)
         }
         var compose = ""
         instrumentation.runOnMainSync { compose = app.ui.activeFocus().describe() }
-        throw AssertionError("$name: focus must land in the page (focus: ${NativeFocus.key}, sidebar: ${sidebarFocus(order)}, Compose: $compose); showing: ${onScreen()}")
+        throw AssertionError("$name: focus must land in the page (focus: ${NativeFocus.key}, sidebar open: ${sidebarOpen()}, Compose: $compose); showing: ${onScreen()}")
     }
 
     @Test fun startsInHomeContentWithTheSidebarCollapsed() {
