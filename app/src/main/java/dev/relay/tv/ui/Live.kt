@@ -323,8 +323,11 @@ fun LiveTab() {
                 Modifier
                     .fillMaxWidth()
                     .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || ui.liveGrid || channels.isEmpty()) false
-                        else if (showLetters) letters.firstOrNull()?.let { (l, _) -> liveMemory.focusFirstMatching { it == "az:$l" } } == true
+                        if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown || channels.isEmpty()) false
+                        else if (ui.liveGrid) {
+                            val first = channels.getOrNull(ui.guideList.firstVisibleItemIndex)
+                            isTv && first != null && liveMemory.focusFirstMatching { it == "gch:${first.id}" }
+                        } else if (showLetters) letters.firstOrNull()?.let { (l, _) -> liveMemory.focusFirstMatching { it == "az:$l" } } == true
                         else {
                             val target = channelRequesters[ui.liveChList.firstVisibleItemIndex] ?: channelRequesters.values.firstOrNull()
                             target != null && runCatching { target.requestFocus() }.isSuccess
