@@ -2171,7 +2171,6 @@ class PlayerActivity : ComponentActivity() {
             activeExternalSubtitle = sub
             activeSubtitleConfig = config
             subtitlesDisabled = false
-            val mi = mediaItem(item, hostAttempt, config)
             val b = player.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -2183,8 +2182,10 @@ class PlayerActivity : ComponentActivity() {
                 b.setPreferredAudioLanguages(*TrackPrefs.preferring(audioLang, trackPrefs.audioOrder()).toTypedArray())
             }
             player.trackSelectionParameters = b.build()
-            player.replaceMediaItem(idx, mi)
-            player.seekTo(idx, pos)
+            val updatedItems = req.items.mapIndexed { i, it ->
+                mediaItem(it, if (i == idx) hostAttempt else 0, if (i == idx) config else null)
+            }
+            player.setMediaItems(updatedItems, idx, pos)
             player.playWhenReady = playing
             player.prepare()
             AppLog.i("Player", "External subtitle loaded: ${sub.label}")

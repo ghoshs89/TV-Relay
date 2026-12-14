@@ -739,7 +739,6 @@ internal fun ChannelRowContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight()
                     .heightIn(min = 66.dp)
                     .background(if (f) Palette.surface2 else Palette.surface)
                     .padding(horizontal = 12.dp, vertical = 6.dp),

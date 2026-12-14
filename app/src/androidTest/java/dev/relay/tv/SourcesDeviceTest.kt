@@ -15,9 +15,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -501,7 +503,8 @@ class SourcesDeviceTest {
 
             compose.onNodeWithText("All").performClick()
             compose.waitForIdle()
-            compose.onNodeWithText("RECOMMENDED").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("sources_list").performScrollToIndex(0)
+            compose.onNodeWithText("RECOMMENDED").assertIsDisplayed()
         }
     }
 

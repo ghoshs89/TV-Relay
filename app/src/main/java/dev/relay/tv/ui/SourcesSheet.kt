@@ -264,7 +264,7 @@ fun SourcesSheet(
         } else if (!short) {
             state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp).testTag("sources_list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
