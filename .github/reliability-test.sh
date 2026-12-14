@@ -23,16 +23,19 @@ done
 curl -fsS http://localhost:8099/player_api.php > /dev/null
 
 if ! ./gradlew :app:connectedDebugAndroidTest --no-daemon; then
-  python3 -c '
+  python3 - <<'PY' || true
 import glob, xml.etree.ElementTree as ET
 for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
     root = ET.parse(p).getroot()
     for tc in root.findall("testcase"):
-        f = tc.find("failure") or tc.find("error")
+        f = tc.find("failure")
+        if f is None:
+            f = tc.find("error")
         if f is not None:
             msg = (f.text or f.get("message") or "").strip().splitlines()[:6]
-            print(f"::error::{tc.get(\"classname\")}.{tc.get(\"name\")}: " + " | ".join(msg))
-' || true
+            text = f"{tc.get('classname')}.{tc.get('name')}: " + " | ".join(msg)
+            print("::error::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+PY
   adb logcat -d -v brief | grep -E 'Relay/(Player|Timeshift|Focus|Epg)' | tail -120 || true
   crash=$(adb logcat -d -b crash 2>/dev/null | grep -E 'FATAL EXCEPTION|Process:|java\.|kotlin\.' | head -8 | tr '\n' ' ' || true)
   [ -n "$crash" ] && echo "::error::androidTest crash: ${crash:0:300}"
