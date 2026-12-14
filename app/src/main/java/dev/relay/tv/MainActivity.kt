@@ -68,6 +68,7 @@ import dev.relay.tv.ui.SplashScreen
 import dev.relay.tv.ui.TvDialog
 import dev.relay.tv.ui.Type
 import dev.relay.tv.ui.UiState
+import dev.relay.tv.ui.relayTestTags
 import dev.relay.tv.ui.rememberParentGate
 import kotlinx.coroutines.launch
 
@@ -230,7 +231,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
     CompositionLocalProvider(LocalNav provides nav) {
         // Phones draw edge to edge on Android 15: keep content clear of the status and gesture bars.
         // TVs report no insets, so nothing moves there.
-        Box(Modifier.fillMaxSize().background(Palette.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().relayTestTags().background(Palette.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val top = nav.stack.lastIndex
             nav.stack.forEachIndexed { i, route ->
                 // Home and the immediate parent route stay composed underneath detail pages so scroll and focus survive "back".

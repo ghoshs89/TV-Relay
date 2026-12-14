@@ -201,7 +201,7 @@ class DocumentationScreenshotsTest {
                 waitFor("Continue watching")
                 waitFor("left", substring = true)
                 focusOn("left", substring = true)
-                val originalCard = dev.relay.tv.ui.FocusProbe.lastKey
+                val originalCard = NativeFocus.key
                 capture(folder, "home", settleMs = 300)
                 // A remote that never repeats should open the menu before release.
                 val down = android.os.SystemClock.uptimeMillis()
@@ -216,9 +216,9 @@ class DocumentationScreenshotsTest {
                     send(android.view.KeyEvent.ACTION_UP)
                 }
                 compose.onNodeWithText("Remove from Continue watching").performScrollTo().performClick()
-                compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey == "rm:cancel" }
+                compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key == "rm:cancel" }
                 device.pressDPadLeft()
-                compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey == "rm:ok" }
+                compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key == "rm:ok" }
                 val removeAction = hasText("Remove") and hasClickAction() and androidx.compose.ui.test.isFocused()
                 compose.onNode(removeAction).assertIsDisplayed()
                     .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { activate ->
@@ -231,10 +231,10 @@ class DocumentationScreenshotsTest {
                 val remaining = app.catalog.movies.take(3).filterIndexed { index, _ -> index != previousIndex }
                 val expected = "cw:movie:${remaining[previousIndex.coerceAtMost(remaining.lastIndex)].id}"
                 val deadline = android.os.SystemClock.elapsedRealtime() + 5_000L
-                while (dev.relay.tv.ui.FocusProbe.lastKey != expected && android.os.SystemClock.elapsedRealtime() < deadline) {
+                while (NativeFocus.key != expected && android.os.SystemClock.elapsedRealtime() < deadline) {
                     Thread.sleep(50)
                 }
-                assertEquals("Removal must land on the neighboring Continue watching card", expected, dev.relay.tv.ui.FocusProbe.lastKey)
+                assertEquals("Removal must land on the neighboring Continue watching card", expected, NativeFocus.key)
                 assertTrue("A visible control must hold focus after removal", device.hasObject(By.focused(true)))
                 capture(folder, "home-after-removal", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 1 }
@@ -344,31 +344,31 @@ class DocumentationScreenshotsTest {
                 }
             }
             Thread.sleep(1_500)
-            val first = dev.relay.tv.ui.FocusProbe.lastKey
-            if (first != null && first != dev.relay.tv.ui.FocusProbe.NO_KEY && focusedOnPage()) {
+            val first = NativeFocus.key
+            if (first != null && first != NativeFocus.NO_KEY && focusedOnPage()) {
                 Thread.sleep(1_500)
-                if (dev.relay.tv.ui.FocusProbe.lastKey == first && focusedOnPage()) {
+                if (NativeFocus.key == first && focusedOnPage()) {
                     step("focused \"$label\" ($first) after ${attempt + 1} tries")
                     return
                 }
             }
-            if (dev.relay.tv.ui.FocusProbe.lastKey == dev.relay.tv.ui.FocusProbe.NO_KEY || !focusedOnPage()) {
+            if (NativeFocus.key == NativeFocus.NO_KEY || !focusedOnPage()) {
                 leaveSidebar()
             }
         }
-        throw AssertionError("focusOn(\"$label\") did not hold on page (probe: ${dev.relay.tv.ui.FocusProbe.lastKey}, focusedOnPage: ${focusedOnPage()})")
+        throw AssertionError("focusOn(\"$label\") did not hold on page (probe: ${NativeFocus.key}, focusedOnPage: ${focusedOnPage()})")
     }
 
     /** Moves focus out of the expanded sidebar into the page with the remote's keys (the fallback). */
     private fun leaveSidebar() {
         repeat(3) {
-            // Left reaches the sidebar's current item (FocusProbe then has no key); Right goes into the page.
+            // Left reaches the sidebar's current item (no key then); Right goes into the page.
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
             Thread.sleep(400)
             device.pressDPadRight()
             Thread.sleep(1_000)
-            val key = dev.relay.tv.ui.FocusProbe.lastKey
-            if (key != null && key != dev.relay.tv.ui.FocusProbe.NO_KEY) {
+            val key = NativeFocus.key
+            if (key != null && key != NativeFocus.NO_KEY) {
                 Thread.sleep(600)
                 return
             }
@@ -528,7 +528,7 @@ class DocumentationScreenshotsTest {
         }
         waitFor("For teens (13–17)")
         device.pressDPadRight() // Move focus out of the expanded sidebar so the row labels stay visible.
-        compose.waitUntil(timeoutMillis = 5_000) { dev.relay.tv.ui.FocusProbe.lastKey != dev.relay.tv.ui.FocusProbe.NO_KEY }
+        compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key != NativeFocus.NO_KEY }
         for (group in KidsAge.GROUPS.asReversed()) {
             compose.onNodeWithTag("browse-rows").performScrollToKey("row:age:${group.id}")
             waitFor(group.label)

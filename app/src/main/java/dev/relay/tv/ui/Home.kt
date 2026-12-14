@@ -532,12 +532,6 @@ fun HomeTab() {
         TvDialog(
             { removal = null },
             restoreOnClose = { !confirmed[0] },
-            onConfirmKey = {
-                if (rememberedTv && FocusProbe.lastKey == "rm:ok") {
-                    confirm()
-                    true
-                } else false
-            },
         ) {
             InitialFocus(first)
             Text(r.action, fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)

@@ -42,9 +42,7 @@ class FocusMemoryTest {
 
     @Test
     fun fallbackPrefixAndRestoreAreSafeWhenEmptyOrUnattached() {
-        val prevProbe = FocusProbe.lastKey
-        try {
-            FocusProbe.lastKey = "tb:filters"
+        run {
             val memory = FocusMemory()
             assertNull(memory.fallbackPrefix)
             assertFalse(memory.restore())
@@ -59,21 +57,15 @@ class FocusMemoryTest {
             assertFalse(memory.restoreFallbackPrefix())
             assertFalse(memory.restoreOrFirst())
             assertEquals("mv:recent:", memory.fallbackPrefix)
-            assertEquals("tb:filters", FocusProbe.lastKey)
 
             memory.unregister("mv:recent:1", unattached)
             assertFalse(memory.restoreOrFirst())
-            assertEquals("tb:filters", FocusProbe.lastKey)
-        } finally {
-            FocusProbe.lastKey = prevProbe
         }
     }
 
     @Test
     fun consumeRestoreIsOneShotPerTickAndFocusFirstMatchingIsSafe() {
-        val prevProbe = FocusProbe.lastKey
-        try {
-            FocusProbe.lastKey = "tb:filters"
+        run {
             val memory = FocusMemory()
             assertFalse(memory.consumeRestore())
 
@@ -88,9 +80,6 @@ class FocusMemoryTest {
             val unattached = androidx.compose.ui.focus.FocusRequester()
             memory.register("mv:recent:1", unattached)
             assertFalse(memory.focusFirstMatching { it.startsWith("mv:recent:") })
-            assertEquals("tb:filters", FocusProbe.lastKey)
-        } finally {
-            FocusProbe.lastKey = prevProbe
         }
     }
 }

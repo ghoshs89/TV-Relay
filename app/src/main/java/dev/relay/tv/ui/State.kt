@@ -258,20 +258,14 @@ class FocusMemory {
             focusedKey = key
             lastKey = key
             lastRow = targetRows[key]
-            FocusProbe.lastKey = key
         } else if (focusedKey == key) {
             focusedKey = null
-            if (FocusProbe.lastKey == key) FocusProbe.lastKey = null
         }
     }
 
     private fun request(key: String, requester: FocusRequester): Boolean {
         runCatching { requester.requestFocus() }
-        if (focusedKey != key) return false
-        // Compose can retain the focused node while a dialog owns the Android window.
-        // Once the host window is active, report that existing focus even without a new callback.
-        FocusProbe.lastKey = key
-        return true
+        return focusedKey == key
     }
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
@@ -300,10 +294,7 @@ class FocusMemory {
         if (requesters[key] === requester) {
             requesters.remove(key)
             targetRows.remove(key)
-            if (focusedKey == key) {
-                focusedKey = null
-                if (FocusProbe.lastKey == key) FocusProbe.lastKey = null
-            }
+            if (focusedKey == key) focusedKey = null
             registrationVersion++
         }
     }

@@ -18,7 +18,6 @@ import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
 import dev.relay.tv.data.WatchEntry
 import dev.relay.tv.player.PlayerActivity
-import dev.relay.tv.ui.FocusProbe
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -87,47 +86,47 @@ class TvNavigationTest {
         // Into the sidebar, then Right.
         repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
         Thread.sleep(500)
-        assertTrue("$name: Left must reach the sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+        assertTrue("$name: Left must reach the sidebar (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
         device.pressDPadRight()
         Thread.sleep(1_000)
         step(name, "Right")
-        val entered = FocusProbe.lastKey
-        if (entered == null || entered == FocusProbe.NO_KEY) {
+        val entered = NativeFocus.key
+        if (entered == null || entered == NativeFocus.NO_KEY) {
             throw AssertionError("$name: Right from the sidebar must move into the screen (focus: $entered; showing: ${onScreen()})")
         }
         // Up to the top chips (and no further: Up from there goes to the sidebar), then Down until the list.
-        var atChips = FocusProbe.lastKey?.startsWith(chipPrefix) == true
+        var atChips = NativeFocus.key?.startsWith(chipPrefix) == true
         repeat(8) {
             if (!atChips) {
                 device.pressDPadUp()
                 Thread.sleep(300)
                 step(name, "Up")
-                atChips = FocusProbe.lastKey?.startsWith(chipPrefix) == true
+                atChips = NativeFocus.key?.startsWith(chipPrefix) == true
             }
         }
-        if (!atChips) throw AssertionError("$name: Up must reach the top chips (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
+        if (!atChips) throw AssertionError("$name: Up must reach the top chips (focus: ${NativeFocus.key}; showing: ${onScreen()})")
         var reached = false
         repeat(8) {
             if (!reached) {
                 device.pressDPadDown()
                 Thread.sleep(400)
                 step(name, "Down")
-                reached = FocusProbe.lastKey?.startsWith(listPrefix) == true
+                reached = NativeFocus.key?.startsWith(listPrefix) == true
             }
         }
-        if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${FocusProbe.lastKey}; showing: ${onScreen()})")
+        if (!reached) throw AssertionError("$name: Down from the chips must reach the list (focus: ${NativeFocus.key}; showing: ${onScreen()})")
         if (listPrefix == "ch:") {
             // The star at the end of a channel row: Right from the row, and Left back.
             device.pressDPadRight(); Thread.sleep(400); step(name, "Right to the star")
-            if (FocusProbe.lastKey?.startsWith("chfav:") != true) throw AssertionError("$name: Right from a row must reach its star (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key?.startsWith("chfav:") != true) throw AssertionError("$name: Right from a row must reach its star (focus: ${NativeFocus.key})")
             device.pressDPadLeft(); Thread.sleep(400)
         }
         // And Up from the list goes back to the chips, not into the sidebar.
         device.pressDPadUp()
         Thread.sleep(400)
         step(name, "Up from the list")
-        val back = FocusProbe.lastKey
-        if (back == null || back == FocusProbe.NO_KEY || back.startsWith(listPrefix) && name != "Live TV") {
+        val back = NativeFocus.key
+        if (back == null || back == NativeFocus.NO_KEY || back.startsWith(listPrefix) && name != "Live TV") {
             throw AssertionError("$name: Up from the list must go back towards the chips (focus: $back)")
         }
         if (listPrefix != "ch:") {
@@ -136,10 +135,10 @@ class TvNavigationTest {
                 if (!backInList) {
                     device.pressDPadDown()
                     Thread.sleep(300)
-                    backInList = FocusProbe.lastKey?.startsWith(listPrefix) == true
+                    backInList = NativeFocus.key?.startsWith(listPrefix) == true
                 }
             }
-            if (!backInList) throw AssertionError("$name: Down back from chips must enter list before See all (focus: ${FocusProbe.lastKey})")
+            if (!backInList) throw AssertionError("$name: Down back from chips must enter list before See all (focus: ${NativeFocus.key})")
             seeAll(name, listPrefix)
         }
     }
@@ -151,67 +150,67 @@ class TvNavigationTest {
             if (!at) {
                 device.pressDPadRight()
                 Thread.sleep(200)
-                at = FocusProbe.lastKey?.startsWith("seeall:") == true
+                at = NativeFocus.key?.startsWith("seeall:") == true
             }
         }
         step(name, "Right along the row")
-        if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${FocusProbe.lastKey})")
-        val seeAllOrigin = FocusProbe.lastKey
+        if (!at) throw AssertionError("$name: Right along a row must reach See all (focus: ${NativeFocus.key})")
+        val seeAllOrigin = NativeFocus.key
         device.pressDPadCenter()
         // Wait for poster focus (which collapses the sidebar), then check ‹  Back is unobstructed.
-        var inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
+        var inGrid = NativeFocus.key?.startsWith(listPrefix) == true
         repeat(50) {
             if (!inGrid) {
                 Thread.sleep(200)
-                inGrid = FocusProbe.lastKey?.startsWith(listPrefix) == true
+                inGrid = NativeFocus.key?.startsWith(listPrefix) == true
             }
         }
         if (!inGrid) {
-            throw AssertionError("$name: See all must focus a grid poster (focus: ${FocusProbe.lastKey}, activeLast: ${app.ui.activeFocus().lastKey}); showing: ${onScreen()}")
+            throw AssertionError("$name: See all must focus a grid poster (focus: ${NativeFocus.key}, activeLast: ${app.ui.activeFocus().lastKey}); showing: ${onScreen()}")
         }
         step(name, "See all opened")
         if (device.wait(Until.findObject(By.text("‹  Back")), 5_000) == null) {
-            throw AssertionError("$name: See all must show Back chip (focus: ${FocusProbe.lastKey}); showing: ${onScreen()}")
+            throw AssertionError("$name: See all must show Back chip (focus: ${NativeFocus.key}); showing: ${onScreen()}")
         }
         device.pressDPadUp()
         Thread.sleep(400)
         step(name, "Up from See all grid row 0")
-        if (FocusProbe.lastKey?.startsWith("sp:") != true) {
-            throw AssertionError("$name: Up from See all row 0 must reach top chips (focus: ${FocusProbe.lastKey})")
+        if (NativeFocus.key?.startsWith("sp:") != true) {
+            throw AssertionError("$name: Up from See all row 0 must reach top chips (focus: ${NativeFocus.key})")
         }
         device.pressDPadDown()
         Thread.sleep(400)
         step(name, "Down from See all top chips")
-        if (FocusProbe.lastKey?.startsWith(listPrefix) != true) {
-            throw AssertionError("$name: Down from See all top chips must enter the grid (focus: ${FocusProbe.lastKey})")
+        if (NativeFocus.key?.startsWith(listPrefix) != true) {
+            throw AssertionError("$name: Down from See all top chips must enter the grid (focus: ${NativeFocus.key})")
         }
         // Opening a title from See all and pressing Back must pop Details without closing See all underneath.
-        val originalCard = FocusProbe.lastKey
+        val originalCard = NativeFocus.key
         val titleId = originalCard?.substringAfterLast(':')?.toIntOrNull()
         if (titleId != null) {
             val deadline = SystemClock.elapsedRealtime() + 3_000
-            while (FocusProbe.bannerTitleId != titleId && SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
-            assertEquals("The hero must describe the selected poster", titleId, FocusProbe.bannerTitleId)
+            while (NativeFocus.heroTitleId() != titleId && SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
+            assertEquals("The hero must describe the selected poster", titleId, NativeFocus.heroTitleId())
         }
         device.pressDPadCenter()
         Thread.sleep(600)
         step(name, "Opened detail from See all")
         device.pressBack()
         if (device.wait(Until.findObject(By.text("‹  Back")), 5_000) == null) {
-            throw AssertionError("$name: Back from detail must return directly to See all grid (focus: ${FocusProbe.lastKey}); showing: ${onScreen()}")
+            throw AssertionError("$name: Back from detail must return directly to See all grid (focus: ${NativeFocus.key}); showing: ${onScreen()}")
         }
         val restored = SystemClock.elapsedRealtime() + 3_000
-        while (FocusProbe.lastKey != originalCard && SystemClock.elapsedRealtime() < restored) Thread.sleep(50)
-        assertEquals("Back from details must restore the exact poster", originalCard, FocusProbe.lastKey)
+        while (NativeFocus.key != originalCard && SystemClock.elapsedRealtime() < restored) Thread.sleep(50)
+        assertEquals("Back from details must restore the exact poster", originalCard, NativeFocus.key)
         device.pressBack()
         if (device.wait(Until.gone(By.text("‹  Back")), 10_000) != true || device.wait(Until.findObject(By.text("Filter ▾")), 5_000) == null) {
             throw AssertionError("$name: Back from the grid must return to the rows; showing: ${onScreen()}")
         }
         repeat(20) {
-            if (FocusProbe.lastKey != seeAllOrigin) Thread.sleep(100)
+            if (NativeFocus.key != seeAllOrigin) Thread.sleep(100)
         }
-        if (FocusProbe.lastKey != seeAllOrigin) {
-            throw AssertionError("$name: Back from See all must restore focus to $seeAllOrigin (focus: ${FocusProbe.lastKey})")
+        if (NativeFocus.key != seeAllOrigin) {
+            throw AssertionError("$name: Back from See all must restore focus to $seeAllOrigin (focus: ${NativeFocus.key})")
         }
     }
 
@@ -232,27 +231,27 @@ class TvNavigationTest {
             // Part 1: enter content, reach Sort & filter chip, verify dialog close restores tb:filters, then Down reaches channel list.
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
             Thread.sleep(300)
-            assertTrue("Live TV: Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Live TV: Left must reach sidebar (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadRight(); Thread.sleep(500)
             repeat(6) {
-                if (FocusProbe.lastKey?.startsWith("tb:") != true) {
+                if (NativeFocus.key?.startsWith("tb:") != true) {
                     device.pressDPadUp(); Thread.sleep(250)
                 }
             }
-            if (FocusProbe.lastKey?.startsWith("tb:") != true) {
-                throw AssertionError("Up must reach Live TV top bar (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key?.startsWith("tb:") != true) {
+                throw AssertionError("Up must reach Live TV top bar (focus: ${NativeFocus.key})")
             }
             repeat(7) {
-                if (FocusProbe.lastKey != "tb:fav") {
+                if (NativeFocus.key != "tb:fav") {
                     device.pressDPadLeft(); Thread.sleep(200)
                 }
             }
             repeat(7) {
-                if (FocusProbe.lastKey != "tb:filters") {
+                if (NativeFocus.key != "tb:filters") {
                     device.pressDPadRight(); Thread.sleep(200)
                 }
             }
-            if (FocusProbe.lastKey != "tb:filters") throw AssertionError("Must reach tb:filters (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key != "tb:filters") throw AssertionError("Must reach tb:filters (focus: ${NativeFocus.key})")
             device.pressDPadCenter()
             if (device.wait(Until.findObject(By.text("Sort")), 5_000) == null) {
                 throw AssertionError("Sort & filter dialog must open; showing: ${onScreen()}")
@@ -263,17 +262,17 @@ class TvNavigationTest {
                 throw AssertionError("Back must close Sort & filter dialog")
             }
             repeat(20) {
-                if (FocusProbe.lastKey != "tb:filters") Thread.sleep(100)
+                if (NativeFocus.key != "tb:filters") Thread.sleep(100)
             }
-            if (FocusProbe.lastKey != "tb:filters") {
-                throw AssertionError("Closing Sort & filter dialog must restore focus to tb:filters (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key != "tb:filters") {
+                throw AssertionError("Closing Sort & filter dialog must restore focus to tb:filters (focus: ${NativeFocus.key})")
             }
             Thread.sleep(200)
             device.pressDPadDown()
             repeat(15) {
-                if (FocusProbe.lastKey?.startsWith("ch:") != true) Thread.sleep(100)
+                if (NativeFocus.key?.startsWith("ch:") != true) Thread.sleep(100)
             }
-            val liveKey = FocusProbe.lastKey
+            val liveKey = NativeFocus.key
             if (liveKey?.startsWith("ch:") != true) {
                 throw AssertionError("Down from Live TV top bar must reach channel list (focus: $liveKey)")
             }
@@ -281,9 +280,9 @@ class TvNavigationTest {
             // Part 2: switch to Movies via Back -> Down -> Center, enter Movies, then switch back via Back -> Up -> Center and verify Live TV focus restores.
             device.pressBack()
             repeat(15) {
-                if (FocusProbe.lastKey != FocusProbe.NO_KEY) Thread.sleep(100)
+                if (NativeFocus.key != NativeFocus.NO_KEY) Thread.sleep(100)
             }
-            assertTrue("Back must reach sidebar before Movies switch (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Back must reach sidebar before Movies switch (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadDown()
             Thread.sleep(250)
             device.pressDPadCenter()
@@ -293,17 +292,17 @@ class TvNavigationTest {
             Thread.sleep(600)
             device.pressDPadRight()
             repeat(15) {
-                if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) Thread.sleep(100)
+                if (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY) Thread.sleep(100)
             }
-            if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
-                throw AssertionError("Movies must focus into content (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY) {
+                throw AssertionError("Movies must focus into content (focus: ${NativeFocus.key})")
             }
 
             device.pressBack()
             repeat(15) {
-                if (FocusProbe.lastKey != FocusProbe.NO_KEY) Thread.sleep(100)
+                if (NativeFocus.key != NativeFocus.NO_KEY) Thread.sleep(100)
             }
-            assertTrue("Back must reach sidebar before returning to Live TV (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Back must reach sidebar before returning to Live TV (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadUp()
             Thread.sleep(600)
             device.pressDPadCenter()
@@ -317,13 +316,13 @@ class TvNavigationTest {
                 device.pressBack()
             }
             Thread.sleep(600)
-            assertTrue("Sidebar must hold focus on Live TV return (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Sidebar must hold focus on Live TV return (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadRight()
             repeat(15) {
-                if (FocusProbe.lastKey != liveKey) Thread.sleep(100)
+                if (NativeFocus.key != liveKey) Thread.sleep(100)
             }
-            if (FocusProbe.lastKey != liveKey) {
-                throw AssertionError("Right from sidebar after tab switch must restore $liveKey (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key != liveKey) {
+                throw AssertionError("Right from sidebar after tab switch must restore $liveKey (focus: ${NativeFocus.key})")
             }
         }
     }
@@ -331,11 +330,11 @@ class TvNavigationTest {
     /** Presses [press] until the focus key passes [done] (at most [times] presses); the last key seen. */
     private fun pressUntil(times: Int, press: () -> Unit, done: (String?) -> Boolean): String? {
         repeat(times) {
-            if (done(FocusProbe.lastKey)) return FocusProbe.lastKey
+            if (done(NativeFocus.key)) return NativeFocus.key
             press()
             Thread.sleep(350)
         }
-        return FocusProbe.lastKey
+        return NativeFocus.key
     }
 
     private fun openTab(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, name: String) {
@@ -372,7 +371,7 @@ class TvNavigationTest {
                     }
                 }
                 Thread.sleep(1_200)
-                val now = FocusProbe.lastKey
+                val now = NativeFocus.key
                 if (now?.startsWith("mv:") != true) {
                     throw AssertionError("Movies: focus must stay on a poster after a metadata update (round $round, focus: $now; showing: ${onScreen()})")
                 }
@@ -396,7 +395,7 @@ class TvNavigationTest {
                 throw AssertionError("Guide: Down must reach the guide (focus: $inGrid; showing: ${onScreen()})")
             }
             repeat(5) { device.pressDPadRight(); Thread.sleep(250) }
-            val top = pressUntil(12, { device.pressDPadUp() }) { it?.startsWith("tb:") == true || it == FocusProbe.NO_KEY }
+            val top = pressUntil(12, { device.pressDPadUp() }) { it?.startsWith("tb:") == true || it == NativeFocus.NO_KEY }
             if (top?.startsWith("tb:") != true) throw AssertionError("Guide: Up from a far-right programme must reach the top chips (focus: $top)")
         }
     }
@@ -420,7 +419,7 @@ class TvNavigationTest {
             repeat(2) { device.pressDPadRight(); Thread.sleep(200) }
             device.pressDPadUp()
             Thread.sleep(500)
-            val up = FocusProbe.lastKey
+            val up = NativeFocus.key
             if (up != "my:all") throw AssertionError("My list: Up from the first row must reach the active chip (focus: $up)")
         }
         instrumentation.runOnMainSync { app.store.setFavs(profile.id, emptyList()) }
@@ -463,20 +462,20 @@ class TvNavigationTest {
             Thread.sleep(2_000)
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
             Thread.sleep(400)
-            assertTrue("Home: Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Home: Left must reach sidebar (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadRight()
             Thread.sleep(800)
-            val initial = FocusProbe.lastKey
-            if (initial == null || initial == FocusProbe.NO_KEY) {
+            val initial = NativeFocus.key
+            if (initial == null || initial == NativeFocus.NO_KEY) {
                 throw AssertionError("Home: Right from sidebar must enter first row (focus: $initial; showing: ${onScreen()})")
             }
             var prev = initial
             repeat(2) { stepIndex ->
                 device.pressDPadDown()
                 Thread.sleep(900)
-                val next = FocusProbe.lastKey
+                val next = NativeFocus.key
                 step("Home", "Down #${stepIndex + 1} ($prev -> $next)")
-                if (next == null || next == FocusProbe.NO_KEY || next == prev) {
+                if (next == null || next == NativeFocus.NO_KEY || next == prev) {
                     throw AssertionError("Home: Down #${stepIndex + 1} must advance to next row (prev=$prev, next=$next)")
                 }
                 prev = next
@@ -507,12 +506,12 @@ class TvNavigationTest {
                 assertTrue("Home: previous row must stay clipped inside top inset so no titles peek ($summary)", prevVisualBottom <= 24)
             }
             repeat(2) { stepIndex ->
-                val beforeUp = FocusProbe.lastKey
+                val beforeUp = NativeFocus.key
                 device.pressDPadUp()
                 Thread.sleep(900)
-                val afterUp = FocusProbe.lastKey
+                val afterUp = NativeFocus.key
                 step("Home", "Up #${stepIndex + 1} ($beforeUp -> $afterUp)")
-                if (afterUp == null || afterUp == FocusProbe.NO_KEY || afterUp == beforeUp) {
+                if (afterUp == null || afterUp == NativeFocus.NO_KEY || afterUp == beforeUp) {
                     throw AssertionError("Home: Up #${stepIndex + 1} must move up to previous row without jumping to sidebar (before=$beforeUp, after=$afterUp)")
                 }
             }
@@ -533,14 +532,14 @@ class TvNavigationTest {
             Thread.sleep(1_200)
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
             Thread.sleep(300)
-            assertTrue("Movies: Left must reach sidebar (focus: ${FocusProbe.lastKey})", FocusProbe.lastKey == FocusProbe.NO_KEY)
+            assertTrue("Movies: Left must reach sidebar (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
             device.pressDPadRight()
             Thread.sleep(800)
-            if (FocusProbe.lastKey?.startsWith("sp:") == true) {
+            if (NativeFocus.key?.startsWith("sp:") == true) {
                 device.pressDPadDown()
                 Thread.sleep(700)
             }
-            var prevMv = FocusProbe.lastKey
+            var prevMv = NativeFocus.key
             if (prevMv == null || !prevMv.startsWith("mv:")) {
                 throw AssertionError("Movies: must enter first poster row before Down checks (focus: $prevMv; showing: ${onScreen()})")
             }
@@ -548,7 +547,7 @@ class TvNavigationTest {
             repeat(2) { stepIndex ->
                 device.pressDPadDown()
                 Thread.sleep(900)
-                val nextMv = FocusProbe.lastKey
+                val nextMv = NativeFocus.key
                 step("Movies", "Down #${stepIndex + 1} ($prevMv -> $nextMv)")
                 if (nextMv == null || !nextMv.startsWith("mv:") || mvRowId(nextMv) == mvRowId(prevMv)) {
                     throw AssertionError("Movies: Down #${stepIndex + 1} must advance to next row (prev=$prevMv, next=$nextMv)")
@@ -582,10 +581,10 @@ class TvNavigationTest {
             }
             assertTrue("Movies: pinned Filter ▾ chip must remain visible when scrolled down", device.findObject(By.text("Filter ▾")) != null)
             repeat(2) { stepIndex ->
-                val beforeUpMv = FocusProbe.lastKey
+                val beforeUpMv = NativeFocus.key
                 device.pressDPadUp()
                 Thread.sleep(900)
-                val afterUpMv = FocusProbe.lastKey
+                val afterUpMv = NativeFocus.key
                 step("Movies", "Up #${stepIndex + 1} ($beforeUpMv -> $afterUpMv)")
                 if (afterUpMv == null || !afterUpMv.startsWith("mv:") || mvRowId(afterUpMv) == mvRowId(beforeUpMv)) {
                     throw AssertionError("Movies: Up #${stepIndex + 1} must step back row-by-row (before=$beforeUpMv, after=$afterUpMv)")
@@ -594,8 +593,8 @@ class TvNavigationTest {
             device.pressDPadUp()
             Thread.sleep(700)
             step("Movies", "Up #3 to pinned chips")
-            if (FocusProbe.lastKey?.startsWith("sp:") != true) {
-                throw AssertionError("Movies: Up #3 from row 0 must reach pinned chips (focus: ${FocusProbe.lastKey})")
+            if (NativeFocus.key?.startsWith("sp:") != true) {
+                throw AssertionError("Movies: Up #3 from row 0 must reach pinned chips (focus: ${NativeFocus.key})")
             }
         }
     }
@@ -607,13 +606,13 @@ class TvNavigationTest {
             Thread.sleep(1_500)
             // Enter Home content so Home's FocusMemory records a non-null key, leaving Live TV / Movies / Settings unvisited (lastKey == null).
             repeat(6) {
-                if (FocusProbe.lastKey == null || FocusProbe.lastKey == FocusProbe.NO_KEY) {
+                if (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY) {
                     device.pressDPadRight()
                     Thread.sleep(500)
                 }
             }
-            val homeFocus = FocusProbe.lastKey
-            if (homeFocus == null || homeFocus == FocusProbe.NO_KEY) {
+            val homeFocus = NativeFocus.key
+            if (homeFocus == null || homeFocus == NativeFocus.NO_KEY) {
                 throw AssertionError("Home: Right from sidebar must enter Home content (focus: $homeFocus)")
             }
             step("Home", "Right into content ($homeFocus)")
@@ -622,8 +621,8 @@ class TvNavigationTest {
             // InitialFocus on TvSidebar must NOT re-fire; focus stays on the page and Left can later reach TvSidebar.
             for ((tab, marker) in listOf(1 to "Sort & filter", 2 to "Filter ▾", 5 to "About & diagnostics")) {
                 openTab(scenario, tab = tab, ready = marker, name = "Tab$tab")
-                val landed = pressUntil(8, { Thread.sleep(200) }) { k -> k != null && k != FocusProbe.NO_KEY }
-                if (landed == null || landed == FocusProbe.NO_KEY || device.findObject(By.text("My list")) != null) {
+                val landed = pressUntil(8, { Thread.sleep(200) }) { k -> k != null && k != NativeFocus.NO_KEY }
+                if (landed == null || landed == NativeFocus.NO_KEY || device.findObject(By.text("My list")) != null) {
                     throw AssertionError("Tab $tab: switching from content to unvisited tab must focus page and keep TvSidebar collapsed (focus=$landed; showing=${onScreen()})")
                 }
                 step("Tab$tab", "after switching from Home")
@@ -692,9 +691,9 @@ class TvNavigationTest {
                     throw AssertionError("Back must close Continue Watching options dialog")
                 }
                 repeat(20) {
-                    if (FocusProbe.lastKey != cwKey) Thread.sleep(100)
+                    if (NativeFocus.key != cwKey) Thread.sleep(100)
                 }
-                assertEquals("Back from options dialog must restore focus to $cwKey", cwKey, FocusProbe.lastKey)
+                assertEquals("Back from options dialog must restore focus to $cwKey", cwKey, NativeFocus.key)
 
                 // Hold OK again, release, then send a fresh short OK to confirm "Resume" launches PlayerActivity.
                 val downTime2 = SystemClock.uptimeMillis()
@@ -722,19 +721,19 @@ class TvNavigationTest {
         }
     }
 
-    private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${FocusProbe.lastKey}")
+    private fun step(name: String, key: String) = android.util.Log.i("RelayTest", "$name: after $key, focus ${NativeFocus.key}")
 
     /** The whole layout tree in the log (tag RelayTest), for a failure the texts alone don't explain. */
     private fun dumpTree() {
         android.util.Log.i(
             "RelayTest",
-            "STATE tab=${app.ui.tab} movieSeeAll=${app.ui.movieSeeAll} seriesSeeAll=${app.ui.seriesSeeAll} liveGrid=${app.ui.liveGrid} liveCat=${app.ui.liveCat} focus=${FocusProbe.lastKey} activeLast=${app.ui.activeFocus().lastKey} liveCh=${app.catalog.channels.size}",
+            "STATE tab=${app.ui.tab} movieSeeAll=${app.ui.movieSeeAll} seriesSeeAll=${app.ui.seriesSeeAll} liveGrid=${app.ui.liveGrid} liveCat=${app.ui.liveCat} focus=${NativeFocus.key} activeLast=${app.ui.activeFocus().lastKey} liveCh=${app.catalog.channels.size}",
         )
         val out = java.io.ByteArrayOutputStream()
         runCatching { device.dumpWindowHierarchy(out) }
         val xml = out.toString()
         val nodes = Regex("<node [^>]*>").findAll(xml).toList()
-        android.util.Log.i("RelayTest", "focus probe: ${FocusProbe.lastKey}; tree ${xml.length} chars, ${nodes.size} nodes")
+        android.util.Log.i("RelayTest", "focus probe: ${NativeFocus.key}; tree ${xml.length} chars, ${nodes.size} nodes")
         val informative = ArrayList<String>()
         val raw = ArrayList<String>()
         nodes.forEach { m ->

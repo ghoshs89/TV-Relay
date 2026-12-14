@@ -62,6 +62,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -100,12 +103,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.view.Window
-import androidx.annotation.RequiresApi
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -418,13 +418,6 @@ internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState
     }
 }
 
-/** The key of the last item that took focus (for the TV navigation test; [NO_KEY] for items without one, such as the sidebar). */
-object FocusProbe {
-    const val NO_KEY = "(no key)"
-    @Volatile var lastKey: String? = null
-    @Volatile internal var bannerTitleId: Int? = null
-}
-
 private fun isConfirmKeyCode(keyCode: Int): Boolean =
     keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
         keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
@@ -476,6 +469,9 @@ fun Focusable(
     val scale = remember { Animatable(1f) }
     var hadFocus by remember { mutableStateOf(false) }
     val press = if (onLongClick != null) remember(key) { OkPressTracker() } else null
+    // OK acts on its key-up, and only for a press that started here: a key-up or repeat left over from the
+    // control that opened this screen or dialog never acts (this replaced the dialog's window key hook).
+    val confirm = remember { ConfirmPress() }
     val pressScope = rememberCoroutineScope()
     val timer = remember(press) { JobRef() }
     if (press != null) DisposableEffect(press, enabled) {
@@ -501,13 +497,13 @@ fun Focusable(
 
     Box(
         modifier
+            // Tests find the focused control by this tag (exposed as its resource id), from native focus.
+            .then(if (key != null) Modifier.testTag(key) else Modifier)
             .focusRequester(requester)
             .onFocusChanged {
-                if (!it.isFocused) { timer.job?.cancel(); press?.cancel() }
-                if (enabled) {
-                    if (key != null) memory.onFocusChanged(key, it.isFocused)
-                    else if (it.isFocused) FocusProbe.lastKey = FocusProbe.NO_KEY
-                }
+                confirm.self = it.isFocused
+                if (!it.isFocused) { timer.job?.cancel(); press?.cancel(); confirm.fresh = false }
+                if (enabled && key != null) memory.onFocusChanged(key, it.isFocused)
             }
             .then(
                 if (rowAnchor == null) Modifier
@@ -542,8 +538,13 @@ fun Focusable(
                             if (!enabled) return@onPreviewKeyEvent false
                             val event = e.nativeKeyEvent
                             if (!isConfirmKeyCode(event.keyCode)) return@onPreviewKeyEvent false
-                            (e.type == KeyEventType.KeyDown && event.repeatCount > 0) ||
-                                (e.type == KeyEventType.KeyUp && event.isCanceled)
+                            if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) {
+                                return@onPreviewKeyEvent true
+                            }
+                            // A control inside this one has focus: the press is its own.
+                            if (!confirm.self) return@onPreviewKeyEvent false
+                            if (confirm.onKey(e.type == KeyEventType.KeyDown, event.repeatCount, event.isCanceled)) latestOnClick()
+                            true
                         }
                         .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = activate)
                 } else {
@@ -559,6 +560,9 @@ fun Focusable(
                                     }
                                     true
                                 }
+                                isConfirmKeyCode(code) && LongPressGuard.swallows(
+                                    code, e.nativeKeyEvent.action, e.nativeKeyEvent.repeatCount, e.nativeKeyEvent.isCanceled,
+                                ) -> true
                                 // OK is handled here, not by combinedClickable, which doesn't treat a held OK as a long press.
                                 isConfirmKeyCode(code) -> {
                                     val event = e.nativeKeyEvent
@@ -609,7 +613,13 @@ fun Focusable(
     }
 }
 
-/** Restores an active screen once its previously focused control is registered. */
+/**
+ * Restores an active screen once its previously focused control is on screen.
+ *
+ * Event driven: it tries when the window has focus and again each time a keyed control joins the
+ * screen (a lazy row composing its items), never on a frame-polling loop. A navigation key press
+ * abandons it, so it can't pull focus back after the viewer has moved.
+ */
 @Composable
 fun FocusRestorer() {
     val enabled = LocalFocusEnabled.current
@@ -624,28 +634,26 @@ fun FocusRestorer() {
         val nearestRows = memory.restoreRows
         val target = if (nearestRows.isEmpty()) memory.restoreKey ?: memory.lastKey else null
         if (target == null && memory.fallbackPrefix == null && nearestRows.isEmpty() && memory.onRestoreMissing == null) return@LaunchedEffect
-        val ready = kotlinx.coroutines.withTimeoutOrNull(2500) {
+        val moved = { NavigationInput.version != inputVersion || tick != memory.restoreTick }
+        val done = kotlinx.coroutines.withTimeoutOrNull(2500) {
             androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
-            withFrameNanos { }
-            if (target != null && !memory.hasTarget(target)) {
-                // Allow the parent route's existing scroll state to lay out before moving its list.
-                kotlinx.coroutines.withTimeoutOrNull(150) {
-                    androidx.compose.runtime.snapshotFlow { memory.hasRegisteredTarget(target) }.first { it }
+            var prepared = false
+            // Each registration change is one attempt, after the frame that attached it.
+            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+                withFrameNanos { }
+                if (moved()) return@first true
+                if (target != null && !memory.hasTarget(target) && !prepared) {
+                    prepared = true
+                    memory.prepareRestore?.invoke(target)
                 }
-                if (!memory.hasTarget(target)) memory.prepareRestore?.invoke(target)
-                androidx.compose.runtime.snapshotFlow { memory.hasRegisteredTarget(target) }.first { it }
+                memory.restore(target) || memory.restoreNearestRow() ||
+                    (target != null && !memory.hasTarget(target) && prepared && memory.restoreFallbackPrefix())
             }
         }
-        if (ready == null && !window.isWindowFocused) return@LaunchedEffect
-        // Registration can precede attachment. Allow a few frames for the same
-        // target, and abandon this request as soon as the viewer moves.
-        repeat(6) {
-            withFrameNanos { }
-            if (NavigationInput.version != inputVersion || !window.isWindowFocused ||
-                tick != memory.restoreTick) return@LaunchedEffect
-            if (memory.restore(target) || memory.restoreNearestRow()) return@LaunchedEffect
-        }
-        if (!memory.restoreFallbackPrefix() && !memory.restoreNearestRow() && !memory.hasFocus) memory.onRestoreMissing?.invoke()
+        if (moved() || !window.isWindowFocused) return@LaunchedEffect
+        if (done == null && !memory.restore(target) && !memory.restoreFallbackPrefix() &&
+            !memory.restoreNearestRow() && !memory.hasFocus
+        ) memory.onRestoreMissing?.invoke()
     }
 }
 
@@ -662,17 +670,21 @@ fun <T> rememberDebounced(value: T, ms: Long, immediate: (T) -> Boolean = { fals
     return out
 }
 
-/** Requests focus once the target is attached; retries briefly while lazy lists lay out. */
+/**
+ * Requests focus once the target is attached: after the first frame, then again each time a keyed control
+ * joins the screen (a lazy list laying out), for up to a second. Any navigation key press cancels it.
+ */
 @Composable
 fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Boolean = false, allowed: Boolean = true) {
     val memory = LocalFocusMemory.current
     val input = NavigationInput.version
     LaunchedEffect(key, allowed) {
         if (!allowed || onlyIfNoMemory && memory.lastKey != null) return@LaunchedEffect
-        repeat(6) {
-            withFrameNanos { }
-            if (NavigationInput.version != input) return@LaunchedEffect
-            if (runCatching { requester.requestFocus() }.isSuccess) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(1000) {
+            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+                withFrameNanos { }
+                NavigationInput.version != input || runCatching { requester.requestFocus() }.isSuccess
+            }
         }
     }
 }
@@ -1029,11 +1041,9 @@ fun TvDialog(
     width: Dp = 560.dp,
     scrollContent: Boolean = true,
     restoreOnClose: () -> Boolean = { true },
-    onConfirmKey: (() -> Boolean)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shouldRestore by rememberUpdatedState(restoreOnClose)
-    val confirmKey by rememberUpdatedState(onConfirmKey)
     val parentMemory = LocalFocusMemory.current
     DisposableEffect(parentMemory) {
         val opener = parentMemory.lastKey
@@ -1042,77 +1052,16 @@ fun TvDialog(
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        var seenFreshDown by remember { mutableStateOf(false) }
-        DisposableEffect(window) {
-            val base = window?.callback
-            if (window == null || base == null) {
-                onDispose {}
-            } else {
-                val wrapped = object : Window.Callback by base {
-                    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-                        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) {
-                            return true
-                        }
-                        if (isConfirmKeyCode(event.keyCode)) {
-                            if (!seenFreshDown &&
-                                ((event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) ||
-                                    event.action == android.view.KeyEvent.ACTION_UP)
-                            ) {
-                                return true
-                            }
-                            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                                seenFreshDown = true
-                            }
-                            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && confirmKey?.invoke() == true) {
-                                return true
-                            }
-                        }
-                        return base.dispatchKeyEvent(event)
-                    }
-
-                    @RequiresApi(24)
-                    override fun onProvideKeyboardShortcuts(
-                        data: List<android.view.KeyboardShortcutGroup>?,
-                        menu: android.view.Menu?,
-                        deviceId: Int,
-                    ) {
-                        base.onProvideKeyboardShortcuts(data, menu, deviceId)
-                    }
-
-                    @RequiresApi(26)
-                    override fun onPointerCaptureChanged(hasCapture: Boolean) {
-                        base.onPointerCaptureChanged(hasCapture)
-                    }
-                }
-                window.callback = wrapped
-                onDispose {
-                    if (window.callback === wrapped) window.callback = base
-                }
-            }
-        }
         val dialogMemory = remember { FocusMemory() }
         CompositionLocalProvider(LocalFocusEnabled provides true, LocalFocusMemory provides dialogMemory) {
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
+                    .relayTestTags()
                     .onPreviewKeyEvent { e ->
+                        // The rest of a long press that opened this dialog (fields and other non-Focusable controls).
                         val event = e.nativeKeyEvent
-                        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) {
-                            return@onPreviewKeyEvent true
-                        }
-                        if (isConfirmKeyCode(event.keyCode)) {
-                            if (!seenFreshDown &&
-                                ((event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) ||
-                                    event.action == android.view.KeyEvent.ACTION_UP)
-                            ) {
-                                return@onPreviewKeyEvent true
-                            }
-                            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                                seenFreshDown = true
-                            }
-                        }
-                        false
+                        LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1384,3 +1333,28 @@ fun Modifier.fadeEdges(top: Dp = 20.dp, bottom: Dp = 28.dp, over: () -> Color = 
             }
         }
     }
+
+
+/**
+ * OK on a focused control: acts on key-up, only for a press whose key-down this control saw.
+ * Pure, so it is covered by a JVM test.
+ */
+class ConfirmPress {
+    var self = false
+    var fresh = false
+
+    /** True when this event completes a click. */
+    fun onKey(down: Boolean, repeatCount: Int, canceled: Boolean): Boolean {
+        if (down) {
+            if (repeatCount == 0) fresh = true
+            return false
+        }
+        val click = fresh && !canceled
+        fresh = false
+        return click
+    }
+}
+
+/** Exposes test tags as resource ids, so UI Automator tests can read native focus by key. Each window root needs it. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.relayTestTags(): Modifier = semantics { testTagsAsResourceId = true }

@@ -24,13 +24,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import dev.relay.tv.BuildConfig
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Channel
 import dev.relay.tv.data.Langs
@@ -79,9 +78,6 @@ sealed interface HeroFocus {
  */
 @Composable
 fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true) {
-    if (BuildConfig.DEBUG) SideEffect {
-        FocusProbe.bannerTitleId = (focus as? HeroFocus.Title)?.ref?.id
-    }
     val app = RelayApp.instance
     val key = app.store.settings.tmdbKey
     var info by remember(focus) {
@@ -116,7 +112,9 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
         kotlinx.coroutines.delay(450)
         app.ratings.lookup(ratingsKey, (if (r.tv) "s:" else "m:") + r.id, r.tv, info?.id ?: r.tmdbId, r.name, r.year)
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+    // The device test reads which title the hero describes from this tag.
+    val heroTag = "hero:" + ((focus as? HeroFocus.Title)?.ref?.id ?: "none")
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height).testTag(heroTag)) {
         val portrait = maxWidth < 520.dp
         val picture = when (val f = focus) {
             is HeroFocus.Title -> if (featured && portrait) info?.poster ?: f.image ?: info?.backdrop else info?.backdrop ?: f.wide ?: f.image
