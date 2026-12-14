@@ -194,12 +194,11 @@ class Store(ctx: Context) {
 
     private val storagePrefs by lazy { appCtx.getSharedPreferences("relay_storage", Context.MODE_PRIVATE) }
 
-    var lastCleanedVersionCode: Int
+    val lastCleanedVersionCode: Int
         get() = storagePrefs.getInt("last_cleaned_version_code", 0)
-        set(value) { storagePrefs.edit().putInt("last_cleaned_version_code", value).apply() }
 
     fun setLastCleanedVersionCode(code: Int) {
-        lastCleanedVersionCode = code
+        storagePrefs.edit().putInt("last_cleaned_version_code", code).apply()
     }
 
     fun addonMeta(): Map<String, AddonMeta> = read<Map<String, AddonMeta>>("addon_meta", emptyMap())
