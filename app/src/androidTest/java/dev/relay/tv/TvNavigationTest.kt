@@ -34,8 +34,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class TvNavigationTest {
-    @get:org.junit.Rule val compose = androidx.compose.ui.test.junit4.createEmptyComposeRule()
-    init { NativeFocus.rule = compose }
+    // Driven by UI Automator only (a compose rule would hold the app's frames between its own waits).
+    init { NativeFocus.rule = null }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val app get() = RelayApp.instance
