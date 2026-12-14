@@ -2175,6 +2175,7 @@ class PlayerActivity : ComponentActivity() {
             val b = player.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setSelectUndeterminedTextLanguage(true)
             config.language?.let { lang ->
                 b.setPreferredTextLanguages(*TrackPrefs.preferring(lang, trackPrefs.textOrder()).toTypedArray())
             }

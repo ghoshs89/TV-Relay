@@ -178,8 +178,8 @@ class SourcesDeviceTest {
 
     @Test fun aGoneCopyFallsBackToTheIptvCopy() {
         configure()
-        playFrom("$provider/cdn/missing.ts") { player ->
-            // Played from the library's own address after the external one failed.
+        playFrom("$provider/cdn/missing.ts", tapPlayIptvOnFailure = true) { player ->
+            // Played from the library's own address after choosing Play IPTV copy on the failure panel.
             assertTrue(player.currentMediaItem?.localConfiguration?.uri.toString().contains("/movie/"))
         }
     }
@@ -200,7 +200,7 @@ class SourcesDeviceTest {
         }
 
         val missingHlsUrl = "$provider/addon-hls/missing.m3u8"
-        playFrom(missingHlsUrl, urlHeaders = mapOf(missingHlsUrl to authHeaders)) { player ->
+        playFrom(missingHlsUrl, urlHeaders = mapOf(missingHlsUrl to authHeaders), tapPlayIptvOnFailure = true) { player ->
             // FakeProvider rejects /movie/* with 403 if X-Relay-Auth is still attached on fallback.
             assertTrue(player.currentMediaItem?.localConfiguration?.uri.toString().contains("/movie/"))
         }
@@ -209,6 +209,7 @@ class SourcesDeviceTest {
     private fun playFrom(
         url: String,
         urlHeaders: Map<String, Map<String, String>> = emptyMap(),
+        tapPlayIptvOnFailure: Boolean = false,
         check: (androidx.media3.common.Player) -> Unit,
     ) {
         instrumentation.runOnMainSync {
@@ -221,6 +222,21 @@ class SourcesDeviceTest {
             app.pendingPlay = PlayRequest(adult.id, listOf(movie), 0)
         }
         ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            if (tapPlayIptvOnFailure) {
+                var tapped = false
+                for (attempt in 0 until 100) {
+                    scenario.onActivity { a ->
+                        val btn = findVisibleTextView(a.window.decorView, "Play IPTV copy")
+                        if (btn != null) {
+                            btn.performClick()
+                            tapped = true
+                        }
+                    }
+                    if (tapped) break
+                    Thread.sleep(200)
+                }
+                assertTrue("FailurePanel must offer Play IPTV copy", tapped)
+            }
             var playing = false
             for (attempt in 0 until 150) {
                 scenario.onActivity { a -> playing = findPlayerView(a.window.decorView)?.player?.isPlaying == true }
@@ -256,7 +272,7 @@ class SourcesDeviceTest {
             image = movie.poster,
             streamId = movie.id.toString(),
             ext = movie.ext,
-            position = 60_000L,
+            position = 20_000L,
             duration = 5_400_000L,
             updated = System.currentTimeMillis(),
             source = saved,
@@ -271,7 +287,7 @@ class SourcesDeviceTest {
                 "Movie must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
                 p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
             )
-            assertTrue("Movie must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 45_000L)
+            assertTrue("Movie must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 12_000L)
             a.finish()
         }
         assertTrue(moviePlayer)
@@ -289,7 +305,7 @@ class SourcesDeviceTest {
             streamId = ep.id,
             ext = ep.ext,
             seriesId = series.id,
-            position = 45_000L,
+            position = 20_000L,
             duration = 2_700_000L,
             updated = System.currentTimeMillis(),
             source = saved,
@@ -304,7 +320,7 @@ class SourcesDeviceTest {
                 "Episode must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
                 p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
             )
-            assertTrue("Episode must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 30_000L)
+            assertTrue("Episode must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 12_000L)
             a.finish()
         }
         assertTrue(epPlayer)
@@ -458,16 +474,16 @@ class SourcesDeviceTest {
                 }
             }
             compose.onNodeWithText("RECOMMENDED").assertIsDisplayed()
-            compose.onNodeWithText("4K").assertIsDisplayed()
-            compose.onNodeWithText("1080p").assertIsDisplayed()
+            compose.onAllNodesWithText("4K").onFirst().assertIsDisplayed()
+            compose.onAllNodesWithText("1080p").onFirst().assertIsDisplayed()
             compose.onNodeWithText("Ready only").assertIsDisplayed()
 
-            compose.onNodeWithText("4K").performClick()
+            compose.onAllNodesWithText("4K").onFirst().performClick()
             compose.waitForIdle()
             compose.onNodeWithText("Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO").assertExists()
             compose.onNodeWithText("Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO").assertDoesNotExist()
 
-            compose.onNodeWithText("1080p").performClick()
+            compose.onAllNodesWithText("1080p").onFirst().performClick()
             compose.waitForIdle()
             compose.onNodeWithText("Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO").assertExists()
             compose.onNodeWithText("Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO").assertDoesNotExist()
@@ -523,14 +539,16 @@ class SourcesDeviceTest {
 
             // Valid SRT subtitle must attach and select C.TRACK_TYPE_TEXT.
             compose.onNodeWithText("EN · Fake Subtitles").performClick()
-            compose.waitUntil(timeoutMillis = 10_000) {
-                var selected = false
+            var selected = false
+            for (attempt in 0 until 50) {
                 scenario.onActivity { a ->
                     val p = findPlayerView(a.window.decorView)?.player
                     selected = !a.optionsShownForTest && p?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == true
                 }
-                selected
+                if (selected) break
+                Thread.sleep(200)
             }
+            assertTrue("External SRT subtitle must close options and select C.TRACK_TYPE_TEXT", selected)
         }
     }
 

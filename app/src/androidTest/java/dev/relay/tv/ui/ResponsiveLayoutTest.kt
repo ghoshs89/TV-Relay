@@ -312,8 +312,12 @@ class ResponsiveLayoutTest {
 
     private fun assertNoTextHeightOverflow(node: SemanticsNode, context: String) {
         val own = textLayoutResult(node)
-        if (own != null) {
-            assertFalse("$context: text didOverflowHeight", own.didOverflowHeight)
+        if (own != null && own.lineCount > 0) {
+            val lastBottom = own.getLineBottom(own.lineCount - 1)
+            assertTrue(
+                "$context: last line bottom ($lastBottom) exceeds bounds height (${node.boundsInRoot.height})",
+                lastBottom <= node.boundsInRoot.height + 1f,
+            )
         }
         for (child in node.children) {
             assertNoTextHeightOverflow(child, context)
