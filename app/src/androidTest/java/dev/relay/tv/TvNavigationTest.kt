@@ -472,13 +472,15 @@ class TvNavigationTest {
             )
         }
         ActivityScenario.launch(PlayerActivity::class.java).use {
-            Thread.sleep(6_000)
-            // Media3 shows its controls when playback starts; the keys below are for the picture alone.
-            repeat(3) {
-                if (device.findObject(By.res(java.util.regex.Pattern.compile(".*:id/exo_play_pause"))) != null) {
-                    device.pressBack(); Thread.sleep(900)
-                }
+            Thread.sleep(4_000)
+            // Media3 shows its controls when playback starts; the keys below are for the picture alone, so wait
+            // for them to hide (they time out after a few seconds), with Back as a last resort.
+            val playPause = By.res(java.util.regex.Pattern.compile(".*:id/exo_play_pause"))
+            if (!waitGone(playPause, 10_000)) {
+                device.pressBack()
+                waitGone(playPause, 3_000)
             }
+            Thread.sleep(800)
             device.pressDPadUp()
             var key: String? = null
             repeat(20) { if (key?.startsWith("opt:") != true) { Thread.sleep(150); key = NativeFocus.key } }
