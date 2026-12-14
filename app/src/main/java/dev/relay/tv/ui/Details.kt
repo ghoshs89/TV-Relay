@@ -239,7 +239,7 @@ fun MovieDetailScreen(m: Movie) {
         playIptv = { Playback.movie(ctx, m, ext, resumeAt) },
         playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
         onSourcePicked = { chosen, url, headers, label ->
-            val imdbId = sources.query?.imdbId
+            val imdbId = sources.imdbId
             Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label, sourceChoice = chosen.toSavedSource(imdbId), imdbId = imdbId)
         },
     )
@@ -541,7 +541,7 @@ fun SeriesDetailScreen(s: Series) {
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, index, at, url, headers, label) },
             onClose = { episodeSourceId = null }, onlyChosen = true,
             onSourcePicked = { chosen, url, headers, label ->
-                val imdbId = chosenSources.query?.imdbId
+                val imdbId = chosenSources.imdbId
                 val saved = chosen.toSavedSource(imdbId)
                 Playback.episodesFromSource(
                     ctx, s, all, index, at, url, headers, label,
@@ -566,7 +566,7 @@ fun SeriesDetailScreen(s: Series) {
             playIptv = { Playback.episodes(ctx, s, all, nextIdx, nextResume) },
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, nextIdx, nextResume, url, headers, label) },
             onSourcePicked = { chosen, url, headers, label ->
-                val imdbId = sources.query?.imdbId
+                val imdbId = sources.imdbId
                 val saved = chosen.toSavedSource(imdbId)
                 Playback.episodesFromSource(
                     ctx, s, all, nextIdx, nextResume, url, headers, label,

@@ -69,6 +69,7 @@ class SourcesState {
     var report by mutableStateOf<SourcesLookup.Report?>(null)
     /** The title's running time, for the estimated bitrate in a copy's details. */
     var runtimeSec: Int? = null
+    var imdbId: String? by mutableStateOf(null)
 }
 
 private fun toSourceLangs(order: List<String>): List<String> = order.flatMap { code ->
@@ -140,6 +141,7 @@ fun rememberSources(key: Any?, runtimeSec: Int?, initiallyOpen: Boolean = false,
         state.loading = true
         try {
             val q = query() ?: return@LaunchedEffect
+            state.imdbId = q.imdbId
             val caps = withContext(Dispatchers.Default) { DeviceCapsProbe.caps(ctx) }
             state.caps = caps
             val (_, report) = app.sourcesLookup.findWithReport(
