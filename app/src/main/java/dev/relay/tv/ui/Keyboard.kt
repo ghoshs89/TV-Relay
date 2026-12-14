@@ -108,9 +108,12 @@ fun RelayKeyboard(
 
     Column(
         modifier
-            // Left from the first column stays on the keyboard (it used to fall out into the sidebar mid-word).
+            // While a word is being typed, Left from the first column stays on the keyboard (it used to fall out
+            // into the sidebar mid-word). With nothing typed it leads to the sidebar like every other page.
             .focusProperties {
-                exit = { dir -> if (dir == androidx.compose.ui.focus.FocusDirection.Left) FocusRequester.Cancel else FocusRequester.Default }
+                exit = { dir ->
+                    if (dir == androidx.compose.ui.focus.FocusDirection.Left && current.isNotBlank()) FocusRequester.Cancel else FocusRequester.Default
+                }
             }
             .focusGroup()
             .onPreviewKeyEvent { e ->
