@@ -11,6 +11,11 @@ Reported from an onn 4K Pro with its log and backup.
 | No way to change the source | Every Sources entry hid when the screen had no TorBox key or add-on; in the player Switch source had moved behind the top bar | Sources shows on every grown-up profile and explains when nothing is set up; the log header says what this screen has. Up opens the player options on Switch source again |
 | Up/Down in the player opened the wrong panel or did nothing | Up opened a top bar; controls opened with Down weren't linked to it; keys were re-routed while the controls faded in, and controls Media3 showed by itself had no focus | Up and Menu open the options; the top buttons are linked whenever the controls show; "controls up" includes the fade-in; an arrow with the controls up but nothing focused focuses Play/Pause |
 
+Found while making the new TV test pass, and fixed:
+- **Focus on a card nobody could see.** Home's recommendation rows arrive after start-up and are added above rows that may already hold focus, which pushed the focused card off screen. Restoring focus could also pick a card composed ahead of the list or remembered from before a restart, far down the page. Focus restore now only uses controls that are placed and mostly on screen. When the focused card is pushed out of sight and the viewer hasn't moved, focus goes to the first card on screen.
+- **Up/Down leaving the sidebar.** At the sidebar's ends they could drop focus into the page, so the next OK acted on a page control. Only Right leaves the sidebar now.
+- **Stuck on Search.** The on-screen keyboard kept Left inside it, so Back was the only way out. It now does that only while something is typed.
+
 New device tests: choosing each tab from the sidebar with the remote keeps focus in the page, and a film's Up/Down open the options and move between the controls and the buttons above them.
 
 ## Plan 10: TV and phone navigation overhaul (prerelease after 2.0.297)
