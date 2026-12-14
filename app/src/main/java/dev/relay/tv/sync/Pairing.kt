@@ -158,11 +158,19 @@ class PairGate(
 
     @Synchronized
     fun openBundle(sealed: ByteArray): PairBundle? {
+        val plain = openPayload(sealed) ?: return null
+        return try {
+            Pairing.decode(String(plain, Charsets.UTF_8))
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    @Synchronized
+    internal fun openPayload(sealed: ByteArray): ByteArray? {
         val ag = agreement ?: return null
-        if (clock() - agreedAt > BUNDLE_WINDOW_MS) return null
-        if (++tries > MAX_TRIES) return null
-        val plain = ag.open(sealed) ?: return null
-        return Pairing.decode(String(plain, Charsets.UTF_8))
+        if (clock() - agreedAt > BUNDLE_WINDOW_MS || ++tries > MAX_TRIES) return null
+        return ag.open(sealed)
     }
 
     @Synchronized

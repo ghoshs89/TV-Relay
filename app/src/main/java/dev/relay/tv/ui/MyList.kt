@@ -72,6 +72,13 @@ fun MyListTab() {
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val focusedIndex = remember { IntArray(1) { -1 } }
     val keyOf: (FavItem) -> String = { "my:${it.kind}:${it.id}" }
+    androidx.compose.runtime.DisposableEffect(memory, items, tv) {
+        if (tv) memory.prepareRestore = { key ->
+            val index = items.indexOfFirst { keyOf(it) == key }
+            if (index >= 0) gridState.scrollToItem(index)
+        }
+        onDispose { if (tv) memory.prepareRestore = null }
+    }
     Column(Modifier.fillMaxSize().padding(start = sideStart, end = sideEnd)) {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
@@ -133,12 +140,22 @@ fun MyListTab() {
 
     removing?.let { f ->
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
-        InitialFocus(first)
-        TvDialog({ removing = null }) {
+        val confirmed = remember(f) { booleanArrayOf(false) }
+        TvDialog({ removing = null }, restoreOnClose = { !confirmed[0] }) {
+            InitialFocus(first)
             Text("Remove from My list", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(f.name, fontSize = Type.bodyLarge, color = Palette.dim)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Remove", { store.toggleFav(pid, f); removing = null }, danger = true, key = "my:rm")
+                PillButton("Remove", {
+                    if (tv) {
+                        confirmed[0] = true
+                        val index = items.indexOf(f)
+                        val neighbor = items.getOrNull(index + 1) ?: items.getOrNull(index - 1)
+                        memory.scheduleRestore(neighbor?.let(keyOf) ?: "my:$filter", "my:$filter")
+                    }
+                    store.toggleFav(pid, f)
+                    removing = null
+                }, danger = true, key = "my:rm")
                 PillButton("Cancel", { removing = null }, focusRequester = first, key = "my:cancel")
             }
         }

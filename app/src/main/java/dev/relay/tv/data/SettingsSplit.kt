@@ -14,14 +14,15 @@ import kotlinx.serialization.json.encodeToJsonElement
 object SettingsSplit {
 
     val SHARED: Set<String> = linkedSetOf(
-        "tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "audioLang", "audioLangs", "subtitleLang", "autoNext", "hideAdult",
+        "audioLang", "audioLangs", "subtitleLang", "autoNext", "hideAdult",
         "xmltvUrl", "epgOffsetMin", "posterScores", "langOrder", "langFeatured", "hiddenCats",
         "pinnedVod", "pinnedSeries", "mergeVariants", "preferredVersions", "fullGuideSearch",
         "watchNext", "skipBackSec", "skipForwardSec", "askStillWatching", "setupDone", "mdbSyncProfile",
-        "disabledAddonIds", "sourcePlayPolicy",
+        "sourcePlayPolicy",
     )
 
     val PER_SCREEN: Set<String> = linkedSetOf(
+        "tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "disabledAddonIds",
         "rotateFeatured", "liveExt", "userAgent", "logUntil", "matchFrameRate",
         "audioOutput", "nightMode", "volumeBoostDb", "dolbyVision", "tunneling", "frameRateMode", "showStreamInfo", "audioDelayMs",
         "subSize", "subYellow", "subBox", "neutralTheme", "startOnLastChannel", "keyboard",

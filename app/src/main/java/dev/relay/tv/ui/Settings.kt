@@ -136,6 +136,7 @@ fun SettingsTab() {
     var backupNote by remember { mutableStateOf<String?>(null) }
     var companion by remember { mutableStateOf(false) }
     // The key rows first ask how the key will arrive; "Send from my phone" opens the phone page.
+    var phoneSources by remember { mutableStateOf(false) }
     var torboxOpen by remember { mutableStateOf(false) }
     var sourcePrefsOpen by remember { mutableStateOf(false) }
     var lipSync by remember { mutableStateOf(false) }
@@ -185,28 +186,82 @@ fun SettingsTab() {
         }
     }
 
-    // Phones: back up to / restore from a file through Android's file picker.
-    val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    var exportBackup by remember { mutableStateOf(false) }
+    var exportContents by remember { mutableStateOf<String?>(null) }
+    var lockedBackup by remember { mutableStateOf<String?>(null) }
+    var unlockedBackup by remember { mutableStateOf<dev.relay.tv.data.ProtectedBackup?>(null) }
+    fun restoreFile(text: String, credentials: dev.relay.tv.data.SourceCredentials? = null) {
         backupNote = try {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(store.exportJson(BuildConfig.VERSION_NAME).toByteArray()) }
-            AppLog.i("Backup", "Saved backup file")
-            "Backup saved."
+            val result = store.importJson(text, credentials = credentials)
+            app.catalog.applyCustom()
+            Palette.neutral = store.settings.neutralTheme
+            result.summary()
         } catch (e: Exception) {
-            "Couldn't save the backup: ${e.message}"
+            e.message ?: "Couldn't restore the backup."
+        }
+    }
+    val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val contents = exportContents
+        exportContents = null
+        if (uri == null || contents == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            backupNote = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(ctx.contentResolver.openOutputStream(uri)).use { it.write(contents.toByteArray()) }
+                }
+                "Backup saved."
+            } catch (_: Exception) {
+                "Couldn't save the backup."
+            }
         }
     }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        backupNote = try {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-            val r = store.importJson(text)
-            app.catalog.applyCustom()
-            Palette.neutral = store.settings.neutralTheme
-            AppLog.i("Backup", "Restored from file: ${r.profiles} profiles, ${r.favourites} favourites")
-            r.summary()
-        } catch (e: Exception) {
-            "Couldn't restore: ${e.message}"
+        scope.launch {
+            try {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(ctx.contentResolver.openInputStream(uri)).use { input ->
+                        val data = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (data.size() + count > 48 * 1024 * 1024) error("The backup file is too large.")
+                            data.write(buffer, 0, count)
+                        }
+                        data.toString(Charsets.UTF_8.name())
+                    }
+                }
+                if (dev.relay.tv.data.BackupProtection.isProtected(text)) lockedBackup = text else restoreFile(text)
+            } catch (e: Exception) {
+                backupNote = e.message ?: "Couldn't open the backup."
+            }
+        }
+    }
+
+    if (exportBackup) ExportBackupDialog(
+        onDismiss = { exportBackup = false },
+        onCreate = { contents, encrypted ->
+            exportBackup = false
+            exportContents = contents
+            try {
+                createDoc.launch(if (encrypted) "relay-backup.relay" else "relay-backup.json")
+            } catch (_: Exception) {
+                exportContents = null
+                backupNote = "No file picker on this device. Use Phone companion to download a standard backup."
+            }
+        },
+    )
+    lockedBackup?.let { contents ->
+        UnlockBackupDialog(contents, { lockedBackup = null }) {
+            lockedBackup = null
+            unlockedBackup = it
+        }
+    }
+    unlockedBackup?.let { backup ->
+        RestoreCredentialsDialog(backup.credentials, { unlockedBackup = null }) { selected ->
+            unlockedBackup = null
+            restoreFile(backup.backup, selected)
         }
     }
 
@@ -461,6 +516,11 @@ fun SettingsTab() {
                     }
                     if (s.ratingsKey.isNotBlank()) {
                         item {
+                        Setting("Set up sources with a phone", "Transfer add-ons and API keys over your local network", kidsLocked) {
+                            gate.run("Parent PIN to set up sources") { phoneSources = true }
+                        }
+                    }
+                    item {
                             val who = dev.relay.tv.data.MdbProfile.pick(store.profiles, s.mdbSyncProfile)
                                 ?.let { id -> store.profiles.firstOrNull { it.id == id }?.name }
                             Setting(
@@ -916,14 +976,8 @@ fun SettingsTab() {
                         }
                     }
                     item {
-                        Setting("Back up to a file", "Not including your login, PINs or API keys", kidsLocked) {
-                            gate.run("Parent PIN to export a backup") {
-                                try {
-                                    createDoc.launch("relay-backup.json")
-                                } catch (e: Exception) {
-                                    backupNote = "No file picker on this device. Use Phone companion instead."
-                                }
-                            }
+                        Setting("Back up to a file", "API keys and add-ons are excluded by default", kidsLocked) {
+                            gate.run("Parent PIN to export a backup") { exportBackup = true }
                         }
                     }
                     item {
@@ -1178,6 +1232,10 @@ fun SettingsTab() {
                 app.appScope.launch { app.sync.stop() }
             },
         )
+    }
+    if (phoneSources) {
+        if (rememberIsTv()) ReceiveSourcesDialog { phoneSources = false }
+        else SendSourcesDialog(onDismiss = { phoneSources = false })
     }
     if (torboxOpen) TorBoxDialog(onDismiss = { torboxOpen = false })
     if (sourcePrefsOpen) SourcePreferencesDialog(onDismiss = { sourcePrefsOpen = false })

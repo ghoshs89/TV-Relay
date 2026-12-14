@@ -15,7 +15,13 @@
 
 Relay plays the channels and titles your **Xtream Codes provider** supplies. You’ll need an Android 7.0 or newer device and your provider’s server URL, username, and password. After signing in, choose a profile and open Live TV, Movies, or Series.
 
-The screenshots and instructions below follow **Relay 2.0** (the current stable release). Updating directly from any `1.0.x` release brings **TorBox and add-on sources** (with Stremio and Nuvio import, **Episode sources**, and in-player **Switch source**), the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, the loading poster, and **compact compressed catalog & image storage** with rock-solid TV focus retention. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+The screenshots and instructions below follow **Relay 2.0** (the current stable release). Updating directly from any `1.0.x` release brings **TorBox and add-on sources** (with Stremio and Nuvio import, **Episode sources**, and in-player **Switch source**), the **MDBList ratings row and age certificate**, **Mark watched and Rate** thumbs (with optional MDBList sync), **offline downloads** (films, episodes, and whole seasons on USB/network storage on TVs or internal storage on phones), **portrait browsing on phones**, streamlined **Live TV & Movies/Series filters**, improved regional/Bengali suggestions, **Audio · Info**, **Stats for nerds**, the loading poster, and **compact compressed catalog & image storage** and TV focus restoration. Families updating from 1.0.144 are asked once to set each child's year of birth and Live TV channels. [Release notes](https://github.com/ghoshs89/TV-Relay/releases/latest) · [Kids profiles guide](https://github.com/ghoshs89/TV-Relay/wiki/Profiles-and-Parental-Controls)
+
+## Current prerelease
+
+- TV shelves keep the banner tied to the focused poster. Back restores the selected title where possible, and removing a Continue watching card moves focus to a remaining item.
+- To set up streaming and metadata sources from a phone, open **Settings → Library & guide → Set up sources with a phone** on the TV. Scan its QR code or open the same setting on your phone and select the TV. Compare the six digits before sending, then approve the changes on the TV.
+- Standard backups exclude API keys and configured add-on links. Opt in to a password-protected backup to include selected credentials. API keys and configured add-on links are stored per device in this prerelease.
 
 ## Episode sources
 
@@ -313,7 +319,7 @@ Screens still on 1.0.144 don't know the year of birth and keep their old kids ru
 <details>
 <summary><b>Backups and the phone companion</b></summary>
 
-A backup holds profiles, favourites, history, channel groups and renames, sort choices, per-series audio and subtitle choices, reminders and settings. It never contains your login, any PIN, or API keys.
+A backup holds profiles, favourites, history, channel groups and renames, sort choices, per-series audio and subtitle choices, reminders and settings. Standard exports exclude API keys and add-on links. With Android 8 or later, enable **Include API keys and add-on credentials** and set a password to include selected keys or links in an encrypted file. Login passwords, PINs and sync credentials are excluded from both formats.
 
 A restore validates the whole file before replacing your data. A damaged backup, including an invalid avatar colour, or a backup from a newer Relay shows an error. A successful restore replaces those items on the device. Export a backup first if you might want the current setup back. PINs already set on the device are kept, and Relay lists any profiles that need a PIN set again. Backups from older versions still restore, without their PINs.
 
@@ -321,7 +327,7 @@ A restore validates the whole file before replacing your data. A damaged backup,
 
 Treat backups as personal because they include viewing history. Phone companion backups omit the external guide address because it can contain a provider login.
 
-Open **Settings → Backup & phone → Phone companion** to manage the library, remove add-ons, download logs, or transfer a backup from a phone on the same Wi-Fi. A restore needs confirmation on the TV. The page closes with the TV dialog. Enter provider credentials, API keys, add-on installation URLs and sync tokens directly in Relay.
+Open **Settings → Backup & phone → Phone companion** to manage the library, remove add-ons, download logs, or transfer a backup from a phone on the same Wi-Fi. A restore needs confirmation on the TV. The page closes with the TV dialog. To save credentials on your phone, choose **Prepare encrypted backup** on the TV, then download the prepared file from the phone page. Enter the password on the TV when restoring an encrypted backup.
 
 Both the phone companion page and the Play on TV receiver answer only requests addressed to the TV's own address and port, and reject cross-site browser posts, so a web page open on another device can't reach them.
 
@@ -391,12 +397,13 @@ If the screens cannot discover each other, copy the pairing link on the screen t
 | A kids profile's year of birth, approved titles and allowed Live TV channels | Kept as one item per profile (since 1.0.188); the later change wins, and a screen still on 1.0.144 can't erase it |
 | Kids' viewing time today, and "Allow 30 more minutes" | Added up across screens, so 60 minutes a day means 60 minutes in the whole house |
 | Your provider login | The later change wins. Changing servers on one screen reloads the library on the others |
-| TMDB and MDBList keys, audio and subtitle languages, language order and Home languages, hidden and pinned categories, show each channel once, guide address and offset, search the whole guide, scores on posters, hide adult titles, Continue watching on the TV home screen, play next episode, jump sizes, "Are you still watching?" and whether setup is done | The later change wins, one setting at a time. Changing the audio language on one screen and the hidden categories on another keeps both |
+| Audio and subtitle languages, language order and Home languages, hidden and pinned categories, show each channel once, guide address and offset, search the whole guide, scores on posters, hide adult titles, Continue watching on the TV home screen, play next episode, jump sizes, "Are you still watching?" and whether setup is done | The later change wins, one setting at a time. Changing the audio language on one screen and the hidden categories on another keeps both |
 | Channel groups, renames, chosen channel versions, sort choices, audio and subtitle choice per series, reminders | The later change wins, per item |
 
 | Stays on each screen | Why |
 |---|---|
 | Lip-sync, refresh-rate matching, audio output, night mode, volume boost, Dolby Vision, hardware tunneling, stream info, subtitle size, colour and background, theme, keyboard, pause buffer, start screen, start on last channel, sleep timer, live stream format, user agent, update channel, anonymous usage stats, detailed logs | They depend on the TV and the screen |
+| API keys and add-on links in the prerelease | Use phone setup or an encrypted backup to transfer selected settings |
 | The playlist itself, images, logs, last channel, scroll positions | Each screen downloads and keeps its own |
 | Downloads: the files, the queue and where they are saved | They live on one device's storage |
 

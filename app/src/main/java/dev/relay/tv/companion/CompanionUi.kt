@@ -135,12 +135,20 @@ fun CompanionDialog(onDismiss: () -> Unit) {
     var url by remember { mutableStateOf<String?>(null) }
     var backup by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+    var protectedDownload by remember { mutableStateOf<String?>(null) }
+    var unlocked by remember { mutableStateOf<dev.relay.tv.data.ProtectedBackup?>(null) }
     var restoring by remember { mutableStateOf(false) }
     val close = remember { FocusRequester() }
     InitialFocus(close)
     DisposableEffect(Unit) {
         var open = true
-        val server = CompanionServer(onRestoreRequested = { if (open && !restoring) backup = it })
+        val server = CompanionServer(
+            onRestoreRequested = { if (open && !restoring && backup == null && unlocked == null) backup = it },
+            takeProtectedBackup = {
+                if (!open) null else protectedDownload.also { protectedDownload = null }
+            },
+        )
         url = runCatching { server.start() }.getOrNull()
         onDispose {
             open = false
@@ -150,7 +158,12 @@ fun CompanionDialog(onDismiss: () -> Unit) {
     TvDialog(onDismiss, width = 640.dp) {
         Text("Phone companion", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         CompanionPanel(url, "Scan with your phone", "On the same Wi-Fi, manage your library, download logs or transfer a backup.")
-        if (backup != null) {
+        PillButton("Prepare encrypted backup", { preparing = true })
+        if (protectedDownload != null) {
+            Text("Encrypted backup ready. Open the phone page and choose Download prepared encrypted backup.", color = Palette.accent)
+        }
+        val currentBackup = backup
+        if (currentBackup != null && !dev.relay.tv.data.BackupProtection.isProtected(currentBackup)) {
             Text("Restore the backup sent from your phone? It replaces this screen's profiles, history and settings. If sync is on, restored data will sync.", color = Palette.dim, fontSize = Type.small)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton("Restore backup", {
@@ -177,5 +190,33 @@ fun CompanionDialog(onDismiss: () -> Unit) {
         }
         status?.let { Text(it, color = Palette.accent, fontSize = Type.small) }
         PillButton("Close", onDismiss, focusRequester = close)
+    }
+
+    if (preparing) dev.relay.tv.ui.ExportBackupDialog(
+        onDismiss = { preparing = false },
+        onCreate = { text, _ ->
+            protectedDownload = text
+            preparing = false
+        },
+        requireEncryption = true,
+    )
+    backup?.takeIf(dev.relay.tv.data.BackupProtection::isProtected)?.let { text ->
+        dev.relay.tv.ui.UnlockBackupDialog(text, { backup = null }) {
+            backup = null
+            unlocked = it
+        }
+    }
+    unlocked?.let { value ->
+        dev.relay.tv.ui.RestoreCredentialsDialog(value.credentials, { unlocked = null }) { selected ->
+            unlocked = null
+            status = try {
+                val result = app.store.importJson(value.backup, fromPhone = true, credentials = selected)
+                app.catalog.applyCustom()
+                Palette.neutral = app.store.settings.neutralTheme
+                result.summary()
+            } catch (e: Exception) {
+                e.message ?: "Couldn't restore the backup."
+            }
+        }
     }
 }

@@ -79,6 +79,7 @@ class RelayApp : Application(), ImageLoaderFactory {
     var pendingResume by mutableStateOf<Pair<String, String>?>(null)
 
     /** A stremio:// or add-on install link received by MainActivity; never logged raw. */
+    val pendingSourcesSetup = MutableStateFlow<dev.relay.tv.sync.WaitingScreen?>(null)
     val pendingAddonInstall = MutableStateFlow<String?>(null)
 
     override fun onCreate() {

@@ -332,7 +332,7 @@ private fun GuideRow(
         if (memory.lastKey == "$programmePrefix${previous.start}" && window.expired(previous)) {
             val current = entries?.firstOrNull { it.start <= now && now < it.end && window.shows(it) }
             memory.lastKey = current?.let { "$programmePrefix${it.start}" } ?: "gch:${ch.id}"
-            memory.restoreTick++
+            memory.scheduleRestore()
         }
     }
     val (tag, title) = remember(ch.name) { splitChannelName(ch.name) }

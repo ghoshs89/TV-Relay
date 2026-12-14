@@ -149,6 +149,21 @@ class PairingTest {
         assertEquals(token, got.token)
     }
 
+    @Test fun sourceCredentialsUseTheSameEncryptedWindow() {
+        var now = 100L
+        val receiver = PairGate(clock = { now })
+        val phone = PairSession.create()
+        val response = receiver.hello(phone.publicText)!!
+        val agreement = phone.agree(response.replyPublicKey)!!
+        assertEquals(response.code, agreement.code)
+        val payload = """{"torbox":"test-token"}""".toByteArray()
+        val sealed = agreement.seal(payload)
+        assertFalse(sealed.decodeToString().contains("test-token"))
+        assertArrayEquals(payload, receiver.openPayload(sealed))
+        now += PairGate.BUNDLE_WINDOW_MS + 1
+        assertNull(receiver.openPayload(sealed))
+    }
+
     @Test fun pairGateRefusesConcurrentHelloWhileCodeIsOnScreen() {
         var now = 1_000L
         val gate = PairGate(clock = { now })

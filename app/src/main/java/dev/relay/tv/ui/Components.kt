@@ -422,6 +422,7 @@ internal fun Modifier.tvRowListKeyNav(enabled: Boolean, listState: LazyListState
 object FocusProbe {
     const val NO_KEY = "(no key)"
     @Volatile var lastKey: String? = null
+    @Volatile internal var bannerTitleId: Int? = null
 }
 
 private fun isConfirmKeyCode(keyCode: Int): Boolean =
@@ -480,7 +481,6 @@ fun Focusable(
     LaunchedEffect(focused) {
         if (focused) {
             hadFocus = true
-            latestOnFocused()
         }
         if (focused || hadFocus) scale.animateTo(if (focused) scaleOnFocus else 1f)
     }
@@ -488,8 +488,8 @@ fun Focusable(
     // Only items that can take focus are offered to Right from the sidebar and to focus restoring:
     // a card dimmed while its list is replaced must not swallow the move.
     if (key != null && enabled) {
-        DisposableEffect(memory, key, requester) {
-            memory.register(key, requester)
+        DisposableEffect(memory, key, requester, rowKey) {
+            memory.register(key, requester, rowKey)
             onDispose { memory.unregister(key, requester) }
         }
     }
@@ -502,6 +502,7 @@ fun Focusable(
                 if (enabled) {
                     if (key != null) memory.onFocusChanged(key, it.isFocused)
                     else if (it.isFocused) FocusProbe.lastKey = FocusProbe.NO_KEY
+                    if (it.isFocused) latestOnFocused()
                 }
             }
             .then(
@@ -614,10 +615,12 @@ fun FocusRestorer() {
     val tick = memory.restoreTick
     val inputVersion = NavigationInput.version
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
-    LaunchedEffect(memory, tick, enabled, remote, window) {
+    LaunchedEffect(memory, tick, enabled, remote, window, inputVersion) {
         if (!enabled || !remote || !memory.consumeRestore()) return@LaunchedEffect
-        val target = memory.lastKey
-        if (target == null && memory.fallbackPrefix == null) return@LaunchedEffect
+        val nearestRows = memory.restoreRows
+        val target = if (nearestRows.isEmpty()) memory.restoreKey ?: memory.lastKey else null
+        if (target != null && !memory.hasTarget(target)) memory.prepareRestore?.invoke(target)
+        if (target == null && memory.fallbackPrefix == null && nearestRows.isEmpty() && memory.onRestoreMissing == null) return@LaunchedEffect
         val ready = kotlinx.coroutines.withTimeoutOrNull(1500) {
             androidx.compose.runtime.snapshotFlow {
                 memory.registrationVersion
@@ -630,10 +633,10 @@ fun FocusRestorer() {
         repeat(6) {
             withFrameNanos { }
             if (NavigationInput.version != inputVersion || !window.isWindowFocused ||
-                target != memory.lastKey) return@LaunchedEffect
-            if (memory.restore()) return@LaunchedEffect
+                tick != memory.restoreTick) return@LaunchedEffect
+            if (memory.restore(target) || memory.restoreNearestRow()) return@LaunchedEffect
         }
-        if (!memory.hasFocus) memory.restoreFallbackPrefix()
+        if (!memory.restoreFallbackPrefix() && !memory.restoreNearestRow() && !memory.hasFocus) memory.onRestoreMissing?.invoke()
     }
 }
 
@@ -947,8 +950,9 @@ fun TvTextField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: () -> Unit = {},
     autoOpen: Boolean = false,
+    singleLine: Boolean = true,
 ) {
-    if (useRelayKeyboard()) {
+    if (singleLine && useRelayKeyboard()) {
         RelayTextField(value, onValueChange, label, modifier, password = password, focusRequester = focusRequester, onDone = onDone)
         return
     }
@@ -959,7 +963,8 @@ fun TvTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
-        singleLine = true,
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 4,
         enabled = LocalFocusEnabled.current,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
@@ -1014,14 +1019,15 @@ fun TvDialog(
     onDismiss: () -> Unit,
     width: Dp = 560.dp,
     scrollContent: Boolean = true,
+    restoreOnClose: () -> Boolean = { true },
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shouldRestore by rememberUpdatedState(restoreOnClose)
     val parentMemory = LocalFocusMemory.current
     DisposableEffect(parentMemory) {
         val opener = parentMemory.lastKey
         onDispose {
-            if (opener != null) parentMemory.lastKey = opener
-            parentMemory.restoreTick++
+            if (shouldRestore() && opener != null) parentMemory.scheduleRestore(opener)
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

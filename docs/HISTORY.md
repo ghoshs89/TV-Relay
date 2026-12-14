@@ -1,5 +1,12 @@
 # Relay: what the plans did, and what they found out
 
+## After 2.0.288
+
+- Restore focus after removing items and returning from details. Keep the hero artwork and text tied to the selected title during browsing.
+- Add encrypted phone-to-TV setup for TorBox, TMDB, MDBList and configured Stremio add-ons.
+- Keep standard backups credential-free and offer password-protected exports with selected keys and links. Source credentials are device-local.
+
+
 ## Relay 2.0 stable release
 
 Relay 2.0 promotes the `modern-watch-next` work into the stable release stream using `2.0.<runNumber>` version names alongside monotonic numeric `versionCode = runNumber`, allowing installed `1.0.x` clients (`UpdateRequest.parseVersionCode`) to auto-update directly to Relay 2.0 without an intermediate bridge build.

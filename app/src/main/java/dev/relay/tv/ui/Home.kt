@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -327,10 +328,16 @@ fun HomeScreen() {
             val tabMemory = ui.tabFocus(ui.tab)
             val focusEnabled = LocalFocusEnabled.current
             LaunchedEffect(ui.focus.restoreTick, focusEnabled) {
-                if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().restoreTick++
+                if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().scheduleRestore()
             }
             CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
-                key(ui.tab) { FocusRestorer() }
+                DisposableEffect(tabMemory, activeDest, tv) {
+                if (tv) tabMemory.onRestoreMissing = {
+                    requesters.getValue(activeDest).requestFocus()
+                }
+                onDispose { tabMemory.onRestoreMissing = null }
+            }
+            key(ui.tab) { FocusRestorer() }
                 when (ui.tab) {
                     Tabs.HOME -> HomeTab()
                     Tabs.LIVE -> Padded { LiveTab() }
@@ -383,6 +390,17 @@ private fun Padded(content: @Composable () -> Unit) {
 }
 
 /** What a long press on a Home card offers: [action] is the title, [title] the item, [run] does it. */
+private data class ContinueRemovalAnchor(
+    val prefix: String,
+    val row: String,
+    val index: Int,
+    val removed: Set<String>,
+    val inputVersion: Int,
+)
+
+internal fun continueRemovalIndex(previousIndex: Int, size: Int): Int? =
+    if (size == 0) null else previousIndex.coerceIn(0, size - 1)
+
 private class Removal(val action: String, val title: String, val confirm: String = "Remove", val run: () -> Unit)
 
 /** A load problem you can act on: try again, or put the message away. */
@@ -486,7 +504,7 @@ fun HomeTab() {
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
-    var hero by remember(pid, kidsApprovals, restrictions, dismissed) { mutableStateOf<HeroFocus?>(null) }
+    var hero by remember(pid, kidsApprovals, restrictions) { mutableStateOf<HeroFocus?>(null) }
     val firstHero = remember(continueWatching, upNext, recs, kidsByAge, catalog.libraryVersion) {
         continueWatching.firstOrNull()?.let { heroOf(app, it.entry) }
             ?: upNext.firstOrNull()?.let { heroOfUpNext(app, it) }
@@ -500,16 +518,28 @@ fun HomeTab() {
             }
     }
 
+    val rememberedTv = rememberIsTv()
+    val removalMemory = LocalFocusMemory.current
+    var pendingRowRemoval by remember(pid) { mutableStateOf<String?>(null) }
+    var removalAnchor by remember(pid) { mutableStateOf<ContinueRemovalAnchor?>(null) }
     // Long press (or the Menu key) on a card offers to take it off its row.
     var removal by remember(pid, kidsApprovals, restrictions) { mutableStateOf<Removal?>(null) }
     removal?.let { r ->
         val first = remember { FocusRequester() }
-        InitialFocus(first)
-        TvDialog({ removal = null }) {
+        val confirmed = remember(r) { booleanArrayOf(false) }
+        TvDialog({ removal = null }, restoreOnClose = { !confirmed[0] }) {
+            InitialFocus(first)
             Text(r.action, fontSize = Type.title, fontWeight = FontWeight.Bold, color = Palette.text)
             Text(r.title, fontSize = Type.bodyLarge, color = Palette.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(r.confirm, { r.run(); removal = null }, danger = true, key = "rm:ok")
+                PillButton(r.confirm, {
+                    r.run()
+                    if (rememberedTv) {
+                        confirmed[0] = true
+                        if (removalAnchor == null) pendingRowRemoval = removalMemory.lastRow as? String
+                    }
+                    removal = null
+                }, danger = true, key = "rm:ok")
                 PillButton("Cancel", { removal = null }, focusRequester = first, key = "rm:cancel")
             }
         }
@@ -599,30 +629,12 @@ fun HomeTab() {
     }
     val tv = rememberIsTv()
     val homeMemory = LocalFocusMemory.current
-    var afterRemoval by remember(pid) { mutableStateOf<String?>(null) }
-    LaunchedEffect(afterRemoval, combined) {
-        val target = afterRemoval ?: return@LaunchedEffect
-        androidx.compose.runtime.withFrameNanos { }
-        homeMemory.lastKey = target
-        homeMemory.restoreTick++
-        afterRemoval = null
-    }
-    // A Continue watching or Up next card can vanish once playback ends (finished, or moved to the front).
-    // Hand focus to the first card left in that row at once, rather than letting it fall to the sidebar.
-    if (tv) LaunchedEffect(combined, upNext) {
-        val last = homeMemory.lastKey ?: return@LaunchedEffect
-        if (last == "cw:all" || last == "cw:clear") return@LaunchedEffect
-        val cw = combined.map { "cw:${it.key}" }
-        val un = upNext.map { "un:${it.key}" }
-        val replacement = when {
-            last.startsWith("cw:") && last !in cw -> cw.firstOrNull() ?: un.firstOrNull()
-            last.startsWith("un:") && last !in un -> un.firstOrNull() ?: cw.firstOrNull()
-            else -> return@LaunchedEffect
-        } ?: return@LaunchedEffect
-        androidx.compose.runtime.withFrameNanos { }
-        if (homeMemory.lastKey != last) return@LaunchedEffect
-        homeMemory.lastKey = replacement
-        homeMemory.restoreTick++
+    val continueRail = app.ui.railState("home:$pid:${HomeLayout.CONTINUE}")
+    val nextRail = app.ui.railState("home:$pid:${HomeLayout.UP_NEXT}")
+    fun restoreAfterRemoval(prefix: String, row: String, index: Int, removed: Set<String>) {
+        if (tv) {
+            removalAnchor = ContinueRemovalAnchor(prefix, row, index, removed, NavigationInput.version)
+        }
     }
     fun dismiss(item: ContinueItem) {
         store.dismiss(pid, item.dismissal)
@@ -691,15 +703,17 @@ fun HomeTab() {
             if (item.next != null && !combine) {
                 ListRow("Remove from Up next", {
                     selected = null
-                    removal = Removal("Remove from Up next", e.title) { suggestions.hideUpNext(item.next.seriesId) }
+                    removal = Removal("Remove from Up next", e.title) {
+                        val next = item.next
+                        restoreAfterRemoval("un", HomeLayout.UP_NEXT, upNext.indexOf(next), setOf(next.key))
+                        suggestions.hideUpNext(next.seriesId)
+                    }
                 }, textColor = Palette.dim)
             } else {
                 ListRow("Remove from Continue watching", {
                     selected = null
                     removal = Removal("Remove from Continue watching", e.title) {
-                        val index = combined.indexOf(item)
-                        val neighbor = combined.getOrNull(index + 1) ?: combined.getOrNull(index - 1)
-                        if (neighbor != null && tv) afterRemoval = "cw:${neighbor.key}"
+                        restoreAfterRemoval("cw", HomeLayout.CONTINUE, combined.indexOf(item), setOf(item.key))
                         dismiss(item)
                     }
                 }, textColor = Palette.dim)
@@ -730,6 +744,37 @@ fun HomeTab() {
             if (!placed) addAll(0, ageRows)
         }.distinct()
     }
+    if (tv) LaunchedEffect(removalAnchor, continueWatching, upNext) {
+        val anchor = removalAnchor ?: return@LaunchedEffect
+        val keys = if (anchor.prefix == "cw") continueWatching.map { it.key } else upNext.map { it.key }
+        if (anchor.inputVersion != NavigationInput.version) {
+            removalAnchor = null
+            return@LaunchedEffect
+        }
+        if (anchor.removed.any { it in keys }) return@LaunchedEffect
+        val index = continueRemovalIndex(anchor.index, keys.size)
+        if (index != null) {
+            val rail = if (anchor.prefix == "cw") continueRail else nextRail
+            if (rail.layoutInfo.visibleItemsInfo.none { it.key == keys[index] }) rail.scrollToItem(index)
+            if (anchor.inputVersion == NavigationInput.version) {
+                homeMemory.scheduleRestore("${anchor.prefix}:${keys[index]}", "${anchor.prefix}:")
+            }
+        } else {
+            hero = null
+            homeMemory.scheduleRestoreNearestRow(anchor.row, rows)
+        }
+        removalAnchor = null
+    }
+    LaunchedEffect(pendingRowRemoval) {
+        val row = pendingRowRemoval ?: return@LaunchedEffect
+        val input = NavigationInput.version
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        if (NavigationInput.version == input) {
+            hero = null
+            homeMemory.scheduleRestoreNearestRow(row, rows, includeCurrent = true)
+        }
+        pendingRowRemoval = null
+    }
     val hidden = st.hiddenCats
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -741,7 +786,13 @@ fun HomeTab() {
     }
     val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
-    if (tv) HomeHero(hero ?: firstHero, heroHeight, compact = false)
+    val visibleHero = hero?.takeIf {
+        when (it) {
+            is HeroFocus.Title -> allowsRef(it.ref)
+            is HeroFocus.Live -> restrictions.allowsChannel(it.channel.id)
+        }
+    }
+    if (tv) HomeHero(visibleHero ?: firstHero, heroHeight, compact = false)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, app.ui.homeList).fadeEdges(
@@ -800,7 +851,7 @@ fun HomeTab() {
                             )
                         }
                     }
-                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }, hint = if (tv) "Hold OK: options" else null) { u ->
+                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }, state = nextRail, hint = if (tv) "Hold OK: options" else null) { u ->
                         val series = catalog.seriesById[u.seriesId] ?: return@Rail
                         val item = ContinueItem(MarkActions.episodeEntry(series, u.episode), u)
                         val focus = heroOfUpNext(app, u)
@@ -820,12 +871,13 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.CONTINUE -> Rail(
-                        HomeLayout.label(row), continueWatching, key = { it.key }, state = app.ui.railState("home:$pid:$row"),
+                        HomeLayout.label(row), continueWatching, key = { it.key }, state = continueRail,
                         hint = if (tv) "Hold OK: options" else null,
                         headerAction = if (combined.size > 20) ({ PillButton("See all", { seeAll = true }, compact = true, key = "cw:all") }) else null,
                         footer = {
                             PillButton("Clear all", {
                                 removal = Removal("Clear Continue watching", "Hide ${combined.size} titles and keep playback history?") {
+                                    restoreAfterRemoval("cw", HomeLayout.CONTINUE, 0, continueWatching.map { it.key }.toSet())
                                     store.dismissAll(pid, combined.map { it.dismissal })
                                     app.appScope.launch(Dispatchers.IO) {
                                         combined.forEach { WatchNext.remove(ctx, pid, it.entry.key) }

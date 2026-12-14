@@ -21,11 +21,11 @@ class SettingsSplitTest {
     }
 
     @Test
-    fun keysAndLanguagesTravelButLipSyncAndThemeDoNot() {
-        for (f in listOf("tmdbKey", "ratingsKey", "audioLang", "subtitleLang", "hiddenCats", "langOrder", "xmltvUrl")) {
+    fun languagesTravelAndKeysStayOnThisDevice() {
+        for (f in listOf("audioLang", "subtitleLang", "hiddenCats", "langOrder", "xmltvUrl")) {
             assertTrue(f, f in SettingsSplit.SHARED)
         }
-        for (f in listOf("audioDelayMs", "matchFrameRate", "subSize", "neutralTheme", "keyboard", "timeshiftMinutes", "startScreen", "sleepMinutes", "userAgent", "logUntil")) {
+        for (f in listOf("tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "disabledAddonIds", "audioDelayMs", "matchFrameRate", "subSize", "neutralTheme", "keyboard", "timeshiftMinutes", "startScreen", "sleepMinutes", "userAgent", "logUntil")) {
             assertTrue(f, f in SettingsSplit.PER_SCREEN)
         }
     }
@@ -34,9 +34,9 @@ class SettingsSplitTest {
     fun onlyChangedSharedSettingsAreStamped() {
         val old = Settings()
         val new = old.copy(audioLang = "hi", sleepMinutes = 60, tmdbKey = "abc")
-        assertEquals(setOf("audioLang", "tmdbKey"), SettingsSplit.changed(old, new))
+        assertEquals(setOf("audioLang"), SettingsSplit.changed(old, new))
         val stamps = SettingsSplit.stamp(old, new, mapOf("hideAdult" to 5L, "audioLang" to 6L), now = 100L)
-        assertEquals(mapOf("hideAdult" to 5L, "audioLang" to 100L, "tmdbKey" to 100L), stamps)
+        assertEquals(mapOf("hideAdult" to 5L, "audioLang" to 100L), stamps)
     }
 
     @Test
@@ -94,12 +94,12 @@ class SettingsSplitTest {
     }
 
     @Test
-    fun aRestoreStampsEverySharedSettingButKeepsTheApiKeysStamps() {
+    fun aRestoreStampsSharedSettingsAndOmitsCredentialStamps() {
         val r = SettingsSplit.restored(mapOf("tmdbKey" to 7L, "audioLang" to 3L), 900L, setOf("tmdbKey", "ratingsKey"))
-        assertEquals(7L, r["tmdbKey"])
+        assertEquals(null, r["tmdbKey"])
         assertEquals(null, r["ratingsKey"])
         assertEquals(900L, r["audioLang"])
-        assertEquals(SettingsSplit.SHARED - "ratingsKey", r.keys)
+        assertEquals(SettingsSplit.SHARED, r.keys)
     }
 
     /**
@@ -124,7 +124,7 @@ class SettingsSplitTest {
         val merged = SyncMerge.merge(householdDoc, SyncDoc(recs = mine), 6_000L, "2026-11-26")
         val after = SettingsSplit.withShared(fresh, merged.recs.mapValues { it.value.v!! }.mapKeys { it.key.removePrefix("set:") })
 
-        assertEquals("household-key", after.tmdbKey)
+        assertEquals("", after.tmdbKey)
         assertEquals("http://guide.example/xml", after.xmltvUrl)
         assertTrue(after.hideAdult)
         assertEquals(listOf("hi", "en"), after.langOrder)
@@ -147,7 +147,7 @@ class SettingsSplitTest {
         val after = SettingsSplit.withShared(mineSettings, merged.recs.mapValues { it.value.v!! }.mapKeys { it.key.removePrefix("set:") })
 
         assertEquals("ta", after.audioLang)
-        assertEquals("household-key", after.tmdbKey)
+        assertEquals("", after.tmdbKey)
     }
 
     private fun sharedItems(s: Settings): Map<String, kotlinx.serialization.json.JsonElement> {

@@ -542,14 +542,14 @@ class Store(ctx: Context) {
      * not valid nothing changes. PINs stay for profiles that already exist on this device; the
      * login, the parent PIN and API keys on this device are kept.
      */
-    fun importJson(text: String, fromPhone: Boolean = false): RestoreResult {
+    fun importJson(text: String, fromPhone: Boolean = false, credentials: SourceCredentials? = null): RestoreResult {
         flush()
         val b = Backups.decode(text)
         val oldPins = profiles.associate { it.id to it.pin }
         val newProfiles = b.profiles.map { it.copy(pin = oldPins[it.id]) }
         val ids = newProfiles.map { it.id }.toSet()
         val local = settings
-        val newSettings = b.settings.copy(
+        val restoredSettings = b.settings.copy(
             tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, torboxKey = local.torboxKey, addonUrls = local.addonUrls,
             disabledAddonIds = local.disabledAddonIds,
             cacheProfile = local.cacheProfile,
@@ -559,10 +559,10 @@ class Store(ctx: Context) {
             downloadDir = local.downloadDir,
             xmltvUrl = if (fromPhone) local.xmltvUrl else b.settings.xmltvUrl,
         )
-        // A restore is a change made now: every shared setting it brings in is stamped so it spreads,
-        // while the API keys (kept from this screen) keep their own stamps.
+        val newSettings = credentials?.checked()?.applyTo(restoredSettings, replaceAddons = true) ?: restoredSettings
+        // Shared settings from a restore are changes made on this screen.
         val t = System.currentTimeMillis()
-        val newStamps = SettingsSplit.restored(read<Map<String, Long>>("settings_at", emptyMap()), t, RESTORE_KEEPS)
+        val newStamps = SettingsSplit.restored(read<Map<String, Long>>("settings_at", emptyMap()), t, emptySet())
 
         val edit = prefs.edit()
         prefs.all.keys
@@ -590,6 +590,9 @@ class Store(ctx: Context) {
             if (!edit.commit()) throw java.io.IOException("Couldn't save the restored data")
             cache.clear()
         }
+        if (local.torboxKey != newSettings.torboxKey || local.addonUrls != newSettings.addonUrls ||
+            local.disabledAddonIds != newSettings.disabledAddonIds
+        ) onSourcesConfigChanged?.invoke()
         // A restore is a change made now, so with sync on it spreads to the other screens.
         listOf("profiles", "settings", "chcustom", "pincats", "livesort", "reminders").forEach { touched[it] = t }
         ids.forEach { touched["fav_$it"] = t; touched["hist_$it"] = t; touched["dis_$it"] = t; touched["marks_$it"] = t }
@@ -620,9 +623,6 @@ class Store(ctx: Context) {
         /** Keys a restore replaces as a whole; anything else (login, parent PIN) is left alone. */
         private val REPLACED = setOf("profiles", "settings", "settings_at", "chcustom", "pincats", "livesort", "reminders")
         private val REPLACED_PREFIXES = listOf("fav_", "hist_", "trk_", "lastcat_", "dis_", "marks_")
-
-        /** Shared settings a restore leaves as this screen had them. */
-        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "disabledAddonIds")
 
         /**
          * Applies incoming shared settings field-by-field onto [current], leaving per-screen settings and

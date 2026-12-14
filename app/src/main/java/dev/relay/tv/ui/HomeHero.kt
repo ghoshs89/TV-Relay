@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import dev.relay.tv.BuildConfig
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Channel
 import dev.relay.tv.data.Langs
@@ -77,18 +79,21 @@ sealed interface HeroFocus {
  */
 @Composable
 fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true) {
-    val settled = rememberDebounced(focus, 150)
+    if (BuildConfig.DEBUG) SideEffect {
+        FocusProbe.bannerTitleId = (focus as? HeroFocus.Title)?.ref?.id
+    }
     val app = RelayApp.instance
     val key = app.store.settings.tmdbKey
-    var info by remember(settled) {
+    var info by remember(focus) {
         mutableStateOf(
-            (settled as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name, r.year) },
+            (focus as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name, r.year) },
         )
     }
-    LaunchedEffect(settled, key, active) {
+    LaunchedEffect(focus, key, active) {
         if (!active) return@LaunchedEffect
-        val t = settled as? HeroFocus.Title ?: return@LaunchedEffect
+        val t = focus as? HeroFocus.Title ?: return@LaunchedEffect
         val r = t.ref ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(150)
         if (info == null) info = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name, r.year)
         if (info == null && key.isNotBlank()) info = app.tmdb.lookup(key, r.tv, r.tmdbId, r.name, r.year)
         // Keep what TMDB said (certificate, genres, language) with the title, as the detail page does, so a
@@ -105,42 +110,44 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
         }
     }
     val ratingsKey = app.store.settings.ratingsKey
-    LaunchedEffect(settled, ratingsKey, active) {
-        val r = (settled as? HeroFocus.Title)?.ref ?: return@LaunchedEffect
+    LaunchedEffect(focus, ratingsKey, active) {
+        val r = (focus as? HeroFocus.Title)?.ref ?: return@LaunchedEffect
         if (!active || ratingsKey.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
         app.ratings.lookup(ratingsKey, (if (r.tv) "s:" else "m:") + r.id, r.tv, info?.id ?: r.tmdbId, r.name, r.year)
     }
     BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
         val portrait = maxWidth < 520.dp
-        val picture = when (val f = settled) {
+        val picture = when (val f = focus) {
             is HeroFocus.Title -> if (featured && portrait) info?.poster ?: f.image ?: info?.backdrop else info?.backdrop ?: f.wide ?: f.image
             is HeroFocus.Live -> null
             null -> null
         }
-        val wide = settled is HeroFocus.Title && (info?.backdrop != null || settled.wide != null)
-        Crossfade(picture, animationSpec = tween(180), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
-            if (url != null) {
-                val ctx = LocalContext.current
-                val pixels = constraints.maxWidth.coerceIn(480, 1920)
-                val source = if (url.startsWith("https://image.tmdb.org/t/p/")) {
-                    when {
-                        featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url -> dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
-                        pixels > 1280 -> url.replace("/w1280/", "/original/")
-                        else -> url
+        val wide = focus is HeroFocus.Title && (info?.backdrop != null || focus.wide != null)
+        androidx.compose.runtime.key(focus) {
+            Crossfade(picture, animationSpec = tween(180), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
+                if (url != null) {
+                    val ctx = LocalContext.current
+                    val pixels = constraints.maxWidth.coerceIn(480, 1920)
+                    val source = if (url.startsWith("https://image.tmdb.org/t/p/")) {
+                        when {
+                            featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url -> dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
+                            pixels > 1280 -> url.replace("/w1280/", "/original/")
+                            else -> url
+                        }
+                    } else url
+                    val req = remember(source, pixels, portrait) {
+                        ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
                     }
-                } else url
-                val req = remember(source, pixels, portrait) {
-                    ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
-                }
-                Box(Modifier.fillMaxSize(), contentAlignment = if (portrait) Alignment.Center else Alignment.CenterEnd) {
-                    AsyncImage(
-                        req, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(if (portrait) 1f else 0.72f)
-                            .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
-                    )
+                    Box(Modifier.fillMaxSize(), contentAlignment = if (portrait) Alignment.Center else Alignment.CenterEnd) {
+                        AsyncImage(
+                            req, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(if (portrait) 1f else 0.72f)
+                                .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
+                        )
+                    }
                 }
             }
         }
@@ -160,7 +167,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             horizontalAlignment = if (featured && portrait) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             when (val f = focus) {
-                is HeroFocus.Title -> TitleText(f, info.takeIf { focus == settled }, compact, featured, height)
+                is HeroFocus.Title -> TitleText(f, info, compact, featured, height)
                 is HeroFocus.Live -> LiveText(f.channel)
                 null -> Text("Relay", color = Palette.accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
             }

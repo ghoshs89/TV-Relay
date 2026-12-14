@@ -147,7 +147,7 @@ fun MoviesTab() {
         LaunchedEffect(heads) {
             heads?.filter { (r, _) -> r.lang == Langs.HI || r.dubbed || r.kind == ContentKinds.KIDS }?.forEach { app.enricher.enqueueVisibleMovies(it.second) }
         }
-        var rowHero by remember(pid, heads) { mutableStateOf<HeroFocus?>(null) }
+        var rowHero by remember(pid) { mutableStateOf<HeroFocus?>(null) }
         val firstRowHero = remember(heads, catalog.langVersion) {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { m -> HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) }
         }
@@ -155,6 +155,7 @@ fun MoviesTab() {
         var filterOpen by remember { mutableStateOf(false) }
         BrowseRowsPage(
             rows = heads,
+            focusPrefix = "mv",
             loading = if (catalog.loading && catalog.movies.isEmpty()) "Loading movies…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.movieRows,
@@ -227,7 +228,7 @@ fun MoviesTab() {
         }
         if (seeAllRow != null) rowsMemory.fallbackPrefix = "mv:$seeAllRow:"
         ui.movieSeeAll = false
-        rowsMemory.restoreTick++
+        rowsMemory.scheduleRestore()
     }
     CompositionLocalProvider(LocalFocusMemory provides ui.movieSeeAllFocus) {
         FocusRestorer()
@@ -313,6 +314,7 @@ fun MoviesTab() {
                 ui.movieDubbedFilter = false
                 ui.movieSort = TitleSort.DEFAULT
             },
+            focusKeyOf = { "mv:${it.id}" },
             hero = focusedHero ?: firstHero,
             pickerTitle = "Movie categories",
             header = ui.movieSeeAllTitle.ifBlank { "Movies" },
@@ -404,7 +406,7 @@ fun SeriesTab() {
         LaunchedEffect(heads) {
             heads?.filter { (r, _) -> r.lang == Langs.HI || r.dubbed || r.kind == ContentKinds.KIDS }?.forEach { app.enricher.enqueueVisibleSeries(it.second) }
         }
-        var rowHero by remember(pid, heads) { mutableStateOf<HeroFocus?>(null) }
+        var rowHero by remember(pid) { mutableStateOf<HeroFocus?>(null) }
         val firstRowHero = remember(heads, catalog.langVersion) {
             heads?.firstOrNull()?.second?.firstOrNull()?.let { sr -> HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) }
         }
@@ -412,6 +414,7 @@ fun SeriesTab() {
         var filterOpen by remember { mutableStateOf(false) }
         BrowseRowsPage(
             rows = heads,
+            focusPrefix = "sr",
             loading = if (catalog.loading && catalog.series.isEmpty()) "Loading series…" else "Gathering rows…",
             hero = rowHero ?: firstRowHero,
             listState = ui.seriesRows,
@@ -484,7 +487,7 @@ fun SeriesTab() {
         }
         if (seeAllRow != null) rowsMemory.fallbackPrefix = "sr:$seeAllRow:"
         ui.seriesSeeAll = false
-        rowsMemory.restoreTick++
+        rowsMemory.scheduleRestore()
     }
     CompositionLocalProvider(LocalFocusMemory provides ui.seriesSeeAllFocus) {
         FocusRestorer()
@@ -569,6 +572,7 @@ fun SeriesTab() {
                 ui.seriesDubbedFilter = false
                 ui.seriesSort = TitleSort.DEFAULT
             },
+            focusKeyOf = { "sr:${it.id}" },
             hero = focusedHero ?: firstHero,
             pickerTitle = "Series categories",
             header = ui.seriesSeeAllTitle.ifBlank { "Series" },
@@ -737,6 +741,7 @@ private fun <T> Browser(
     kindChips: List<String> = emptyList(),
     activeKind: String? = null,
     onKindSelect: (String) -> Unit = {},
+    focusKeyOf: ((T) -> String)? = null,
     hero: HeroFocus? = null,
     pickerTitle: String = "Categories",
     /** "See all" mode: one header row (Back, the list's name, Filter ▾, Categories ▾). */
@@ -771,6 +776,14 @@ private fun <T> Browser(
         }
     }
     val memory = LocalFocusMemory.current
+    androidx.compose.runtime.DisposableEffect(memory, gridState, items, stale, focusKeyOf) {
+        if (!stale && focusKeyOf != null) memory.prepareRestore = restore@{ target ->
+            val data = items ?: return@restore
+            val index = data.indexOfFirst { focusKeyOf(it) == target }
+            if (index >= 0) gridState.scrollToItem(index)
+        }
+        onDispose { memory.prepareRestore = null }
+    }
     // Opened from "See all" or a category: focus starts on the first poster (or Back while it is empty),
     // not in the sidebar, where it would fall when the rows went away. Defer to FocusRestorer when returning.
     if (header != null && rememberIsTv() && LocalFocusEnabled.current) {
@@ -1160,8 +1173,8 @@ private fun <T> keepFocusInRows(memory: FocusMemory, page: String, rows: List<Pa
     val stillThere = row?.second?.any { titleId(it)?.toString() == id } == true
     if (stillThere) return
     val target = row ?: rows.firstOrNull() ?: return
-    memory.fallbackPrefix = "$prefix:${target.first.id}:"
-    memory.restoreTick++
+    val fallback = "$prefix:${target.first.id}:"
+    memory.scheduleRestore(target.second.firstNotNullOfOrNull { titleId(it) }?.let { "$fallback$it" }, fallback)
 }
 
 private fun titleId(t: Any?): Int? = when (t) {
@@ -1178,6 +1191,7 @@ private fun titleId(t: Any?): Int? = when (t) {
 @Composable
 private fun <T> BrowseRowsPage(
     rows: List<Pair<BrowseRow, List<T>>>?,
+    focusPrefix: String,
     loading: String,
     hero: HeroFocus?,
     listState: androidx.compose.foundation.lazy.LazyListState,
@@ -1192,6 +1206,28 @@ private fun <T> BrowseRowsPage(
     card: @Composable (T, BrowseRow, Dp) -> Unit,
 ) {
     val tv = rememberIsTv()
+    val memory = LocalFocusMemory.current
+    androidx.compose.runtime.DisposableEffect(memory, rows, tv) {
+        if (tv) memory.prepareRestore = restore@{ target ->
+            val data = rows ?: return@restore
+            val rowId = when {
+                target.startsWith("$focusPrefix:") -> target.removePrefix("$focusPrefix:").substringBeforeLast(':')
+                target.startsWith("seeall:") -> target.removePrefix("seeall:")
+                else -> return@restore
+            }
+            val rowIndex = data.indexOfFirst { it.first.id == rowId }
+            if (rowIndex < 0) return@restore
+            val (row, items) = data[rowIndex]
+            val index = if (target.startsWith("seeall:")) items.size
+                else items.indexOfFirst { itemId(it).toString() == target.substringAfterLast(':') }
+            if (index < 0) return@restore
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == "row:$rowId" }) {
+                listState.scrollToItem(rowIndex + if (top != null) 1 else 0)
+            }
+            railState(row).scrollToItem(index)
+        }
+        onDispose { if (tv) memory.prepareRestore = null }
+    }
     val firstRowId = rows?.firstOrNull()?.first?.id
     val cardWidth = if (tv) 120.dp else 150.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 object PairClient {
 
     private fun post(http: OkHttpClient, s: WaitingScreen, path: String, body: ByteArray): String {
-        val client = http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+        val client = http.newBuilder().followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build()
         val request = Request.Builder()
             .url("http://${s.host}:${s.port}$path")
             .post(body.toRequestBody("application/octet-stream".toMediaType()))

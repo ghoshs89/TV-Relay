@@ -94,7 +94,7 @@ class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandl
         if (state.getString("account") == accountId && state.getString("profile") == profileId) {
             app.ui.restoreBrowseState(state)
             app.session.autoStartDone = true
-            app.ui.activeFocus().restoreTick++
+            app.ui.activeFocus().scheduleRestore()
         }
     }
 }
@@ -164,6 +164,10 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         val raw = intent.dataString ?: return
+        dev.relay.tv.ui.parseSourceSetupLink(raw)?.let {
+            RelayApp.instance.pendingSourcesSetup.value = it
+            return
+        }
         if (raw.startsWith("stremio://", ignoreCase = true)) {
             RelayApp.instance.pendingAddonInstall.value = raw
         }
@@ -200,8 +204,8 @@ fun AppRoot(navigation: RelayNavigationModel) {
             if (e == Lifecycle.Event.ON_RESUME) {
                 if (first) first = false else if (nav.stack.lastOrNull() == Route.Home) {
                     val memory = app.ui.activeFocus()
-                    if (!memory.hasFocus) memory.restoreTick++
-                } else nav.memory(nav.stack.lastIndex, app.ui.focus).restoreTick++
+                    if (!memory.hasFocus) memory.scheduleRestore()
+                } else nav.memory(nav.stack.lastIndex, app.ui.focus).scheduleRestore()
             }
         }
         owner?.lifecycle?.addObserver(obs)
@@ -267,6 +271,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
             ReminderCenter.due?.let { ReminderDialog(it) }
             if (confirmExit) ExitDialog(onStay = { confirmExit = false }, onClose = { confirmExit = false; activity?.finish() })
             AddonInstallHost()
+            dev.relay.tv.ui.SourceSetupLinkHost()
         }
     }
 }

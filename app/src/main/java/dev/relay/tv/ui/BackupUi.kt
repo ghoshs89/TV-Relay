@@ -1,0 +1,178 @@
+package dev.relay.tv.ui
+
+import android.os.Build
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import dev.relay.tv.BuildConfig
+import dev.relay.tv.RelayApp
+import dev.relay.tv.data.BackupProtection
+import dev.relay.tv.data.ProtectedBackup
+import dev.relay.tv.data.SourceCredentials
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class CredentialField(val label: String) {
+    TMDB("TMDB"), RATINGS("MDBList"), TORBOX("TorBox"), ADDONS("Configured add-on links")
+}
+
+private fun SourceCredentials.available(): Set<CredentialField> = buildSet {
+    if (tmdb != null) add(CredentialField.TMDB)
+    if (ratings != null) add(CredentialField.RATINGS)
+    if (torbox != null) add(CredentialField.TORBOX)
+    if (addons != null) add(CredentialField.ADDONS)
+}
+
+private fun SourceCredentials.select(fields: Set<CredentialField>) = SourceCredentials(
+    tmdb.takeIf { CredentialField.TMDB in fields },
+    ratings.takeIf { CredentialField.RATINGS in fields },
+    torbox.takeIf { CredentialField.TORBOX in fields },
+    addons.takeIf { CredentialField.ADDONS in fields },
+)
+
+@Composable
+private fun ColumnScope.CredentialChoices(
+    available: Set<CredentialField>,
+    selected: Set<CredentialField>,
+    update: (Set<CredentialField>) -> Unit,
+) {
+    available.forEach { field ->
+        ListRow("${if (field in selected) "☑" else "☐"} ${field.label}", {
+            update(if (field in selected) selected - field else selected + field)
+        })
+    }
+}
+
+@Composable
+internal fun ExportBackupDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, Boolean) -> Unit,
+    requireEncryption: Boolean = false,
+) {
+    val store = RelayApp.instance.store
+    val settings = store.settings
+    val credentials = SourceCredentials(
+        settings.tmdbKey.takeIf(String::isNotBlank),
+        settings.ratingsKey.takeIf(String::isNotBlank),
+        settings.torboxKey.takeIf(String::isNotBlank),
+        settings.addonUrls.takeIf { it.isNotEmpty() },
+    )
+    val available = credentials.available()
+    val scope = rememberCoroutineScope()
+    var include by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<CredentialField>()) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    TvDialog(onDismiss) {
+        Text("Create backup", fontSize = Type.title, color = Palette.text)
+        Text("Saves profiles, favourites, viewing history and settings.", color = Palette.dim)
+        if (available.isNotEmpty() && Build.VERSION.SDK_INT >= 26) {
+            ListRow("${if (include) "☑" else "☐"} Include API keys and add-on credentials", {
+                include = !include
+                selected = if (include) available else emptySet()
+                if (!include) {
+                    password = ""
+                    confirmation = ""
+                }
+            })
+        }
+        if (include) {
+            CredentialChoices(available, selected) { selected = it }
+            TvTextField(password, { password = it.take(256) }, "Backup password (8 or more characters)", password = true)
+            TvTextField(confirmation, { confirmation = it.take(256) }, "Confirm password", password = true)
+        }
+        note?.let { Text(it, color = Palette.danger) }
+        if (requireEncryption && (available.isEmpty() || Build.VERSION.SDK_INT < 26)) {
+            Text("Encrypted export requires saved credentials and Android 8 or later.", color = Palette.dim)
+        }
+        if (!requireEncryption || include) PillButton(if (busy) "Preparing…" else "Save backup", {
+            if (!busy) {
+                if (include && (selected.isEmpty() || password.length < 8 || password != confirmation)) {
+                    note = "Choose credentials and enter a matching password of at least 8 characters."
+                } else {
+                    val encrypted = include
+                    val picked = credentials.select(selected)
+                    val secret = password.toCharArray()
+                    password = ""
+                    confirmation = ""
+                    busy = true
+                    scope.launch {
+                        try {
+                            val plain = store.exportJson(BuildConfig.VERSION_NAME)
+                            val contents = if (encrypted) withContext(Dispatchers.Default) {
+                                BackupProtection.encrypt(plain, picked, secret)
+                            } else plain
+                            onCreate(contents, encrypted)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            note = "Couldn't prepare the backup."
+                        } finally {
+                            secret.fill('\u0000')
+                            busy = false
+                        }
+                    }
+                }
+            }
+        }, primary = true)
+        PillButton("Cancel", onDismiss)
+    }
+}
+
+@Composable
+internal fun UnlockBackupDialog(text: String, onDismiss: () -> Unit, onUnlocked: (ProtectedBackup) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    TvDialog(onDismiss) {
+        Text("Unlock backup", fontSize = Type.title, color = Palette.text)
+        if (Build.VERSION.SDK_INT < 26) {
+            Text("Open this encrypted backup on a device with Android 8 or later.", color = Palette.dim)
+        } else {
+            TvTextField(password, { password = it.take(256) }, "Backup password", password = true)
+            PillButton(if (busy) "Unlocking…" else "Unlock", {
+                if (!busy && password.isNotEmpty()) {
+                    val secret = password.toCharArray()
+                    password = ""
+                    busy = true
+                    scope.launch {
+                        try {
+                            onUnlocked(withContext(Dispatchers.Default) { BackupProtection.decrypt(text, secret) })
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            note = e.message
+                        } finally {
+                            busy = false
+                            secret.fill('\u0000')
+                        }
+                    }
+                }
+            }, primary = true)
+            note?.let { Text(it, color = Palette.danger) }
+        }
+        PillButton("Cancel", onDismiss)
+    }
+}
+
+@Composable
+internal fun RestoreCredentialsDialog(
+    credentials: SourceCredentials,
+    onDismiss: () -> Unit,
+    onRestore: (SourceCredentials) -> Unit,
+) {
+    var selected by remember { mutableStateOf(emptySet<CredentialField>()) }
+    TvDialog(onDismiss) {
+        Text("Restore backup", fontSize = Type.title, color = Palette.text)
+        Text("This replaces profiles, favourites, viewing history and backup settings. Choose which credentials to replace on this device.", color = Palette.dim)
+        CredentialChoices(credentials.available(), selected) { selected = it }
+        PillButton("Restore", { onRestore(credentials.select(selected)) }, primary = true)
+        PillButton("Cancel", onDismiss)
+    }
+}

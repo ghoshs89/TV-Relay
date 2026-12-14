@@ -201,6 +201,7 @@ class DocumentationScreenshotsTest {
                 waitFor("Continue watching")
                 waitFor("left", substring = true)
                 focusOn("left", substring = true)
+                val originalCard = dev.relay.tv.ui.FocusProbe.lastKey
                 capture(folder, "home", settleMs = 300)
                 // A remote that never repeats should open the menu before release.
                 val down = android.os.SystemClock.uptimeMillis()
@@ -214,9 +215,23 @@ class DocumentationScreenshotsTest {
                 } finally {
                     send(android.view.KeyEvent.ACTION_UP)
                 }
-                compose.onNodeWithText("Remove from Continue watching").performScrollTo().assertIsDisplayed()
-                device.pressBack()
-                waitFor("Continue watching")
+                val remove = device.wait(Until.findObject(By.text("Remove from Continue watching")), 5_000)
+                    ?: error("Continue watching options must offer Remove")
+                remove.click()
+                val confirm = device.wait(Until.findObject(By.text("Remove")), 5_000)
+                    ?: error("Removal must ask for confirmation")
+                confirm.click()
+                val previousIndex = app.catalog.movies.take(3).indexOfFirst { "cw:movie:${it.id}" == originalCard }
+                check(previousIndex >= 0) { "Expected a seeded Continue watching card" }
+                val remaining = app.catalog.movies.take(3).filterIndexed { index, _ -> index != previousIndex }
+                val expected = "cw:movie:${remaining[previousIndex.coerceAtMost(remaining.lastIndex)].id}"
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5_000L
+                while (dev.relay.tv.ui.FocusProbe.lastKey != expected && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    Thread.sleep(50)
+                }
+                assertEquals("Removal must land on the neighboring Continue watching card", expected, dev.relay.tv.ui.FocusProbe.lastKey)
+                assertTrue("A visible control must hold focus after removal", device.hasObject(By.focused(true)))
+                capture(folder, "home-after-removal", settleMs = 300)
                 scenario.onActivity { app.ui.tab = 1 }
                 // The chip row can start scrolled past its first chip ("Guide grid") on a TV.
                 waitFor("All", substring = false)

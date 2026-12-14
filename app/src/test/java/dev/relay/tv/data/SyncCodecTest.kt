@@ -62,8 +62,8 @@ class SyncCodecTest {
         assertEquals(d.account, back.account)
         assertEquals(d.allow, back.allow)
         assertEquals(d.screens, back.screens)
-        assertEquals("tk", back.settings.tmdbKey)
-        assertEquals("rk", back.settings.ratingsKey)
+        assertEquals("", back.settings.tmdbKey)
+        assertEquals("", back.settings.ratingsKey)
         assertEquals("hi", back.settings.audioLang)
         assertEquals(setOf("live:1"), back.settings.hiddenCats)
     }

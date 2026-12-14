@@ -210,13 +210,39 @@ class FocusMemory {
     var lastKey: String? = null
     var fallbackPrefix: String? = null
     var restoreTick by mutableIntStateOf(0)
+    internal var restoreKey: String? = null
+        private set
+    private val targetRows = mutableMapOf<String, Any>()
+    internal var restoreRows: List<Any> = emptyList()
+        private set
+    internal var prepareRestore: (suspend (String) -> Unit)? = null
+    internal fun scheduleRestoreNearestRow(row: String, rows: List<String>, includeCurrent: Boolean = false) {
+        val index = rows.indexOf(row)
+        scheduleRestore(null, null)
+        restoreRows = if (index < 0) rows else rows.drop(if (includeCurrent) index else index + 1) + rows.take(index).asReversed()
+    }
+
+    internal fun restoreNearestRow(): Boolean = restoreRows.any { row ->
+        focusFirstMatching { targetRows[it] == row }
+    }
+
+    internal var onRestoreMissing: (() -> Unit)? = null
+    internal fun scheduleRestore(key: String? = lastKey, fallback: String? = fallbackPrefix) {
+        restoreRows = emptyList()
+        restoreKey = key
+        fallbackPrefix = fallback
+        restoreTick++
+    }
     private var handledTick = 0
     private var focusedKey: String? = null
+    internal var lastRow: Any? = null
+        private set
 
     internal fun onFocusChanged(key: String, focused: Boolean) {
         if (focused) {
             focusedKey = key
             lastKey = key
+            lastRow = targetRows[key]
             FocusProbe.lastKey = key
         } else if (focusedKey == key) {
             focusedKey = null
@@ -244,14 +270,16 @@ class FocusMemory {
 
     internal fun hasAnyTarget(): Boolean = requesters.isNotEmpty()
 
-    fun register(key: String, requester: FocusRequester) {
+    fun register(key: String, requester: FocusRequester, row: Any? = null) {
         requesters[key] = requester
+        if (row != null) targetRows[key] = row else targetRows.remove(key)
         registrationVersion++
     }
 
     fun unregister(key: String, requester: FocusRequester) {
         if (requesters[key] === requester) {
             requesters.remove(key)
+            targetRows.remove(key)
             if (focusedKey == key) {
                 focusedKey = null
                 if (FocusProbe.lastKey == key) FocusProbe.lastKey = null
@@ -269,10 +297,11 @@ class FocusMemory {
     }
 
     /** Asks the remembered item to take focus. False when it isn't on screen (yet). */
-    fun restore(): Boolean {
-        val key = lastKey ?: return false
+    fun restore(target: String? = lastKey): Boolean {
+        val key = target ?: return false
         val requester = requesters[key] ?: return false
         if (request(key, requester)) {
+            restoreKey = null
             fallbackPrefix = null
             return true
         }
@@ -283,6 +312,7 @@ class FocusMemory {
     fun focusFirstMatching(predicate: (String) -> Boolean): Boolean {
         for ((key, requester) in requesters) {
             if (predicate(key) && request(key, requester)) {
+                restoreKey = null
                 fallbackPrefix = null
                 return true
             }
@@ -344,7 +374,7 @@ class Nav(start: Route) {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
             memories.removeAt(memories.lastIndex)
-            memory(stack.lastIndex, home).restoreTick++
+            memory(stack.lastIndex, home).scheduleRestore()
         }
     }
 

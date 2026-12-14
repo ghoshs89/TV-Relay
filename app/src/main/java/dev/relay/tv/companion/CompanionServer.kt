@@ -40,6 +40,7 @@ interface PairHost {
 class CompanionServer(
     private val onRestoreRequested: ((String) -> Unit)? = null,
     private val pair: PairHost? = null,
+    private val takeProtectedBackup: (() -> String?)? = null,
     /** What this page may do; anything else is refused. */
     private val scope: CompanionScope = CompanionScope.FULL,
 ) {
@@ -188,6 +189,18 @@ class CompanionServer(
                 )
             }
 
+            method == "GET" && action == "backup.relay" -> {
+                val encrypted = onMain { takeProtectedBackup?.invoke() }
+                if (encrypted == null) {
+                    respond(sock, 404, "text/plain", "Prepare an encrypted backup on your TV first.".toByteArray())
+                } else {
+                    respond(
+                        sock, 200, "application/octet-stream", encrypted.toByteArray(),
+                        extra = "Cache-Control: no-store\r\nContent-Disposition: attachment; filename=\"relay-backup.relay\"\r\n",
+                    )
+                }
+            }
+
             method == "POST" && action == "restore" -> {
                 val handler = onRestoreRequested
                 if (handler == null) {
@@ -195,7 +208,9 @@ class CompanionServer(
                     return
                 }
                 val backup = try {
-                    dev.relay.tv.data.Backups.encode(dev.relay.tv.data.Backups.decode(body.decodeToString()))
+                    val raw = body.decodeToString()
+                    if (dev.relay.tv.data.BackupProtection.isProtected(raw)) raw
+                    else dev.relay.tv.data.Backups.encode(dev.relay.tv.data.Backups.decode(raw))
                 } catch (_: Exception) {
                     respond(sock, 400, "text/plain", "Invalid Relay backup.".toByteArray())
                     return
@@ -282,11 +297,13 @@ class CompanionServer(
 
         <section><h2>Backup</h2>
         <p class="hint">Profiles, favourites, history, channel groups and settings. Your login, PINs and API keys aren't included.</p>
-        <a class="button" href="/$token/backup.json" download="relay-backup.json">Download backup</a></section>
+        <a class="button" href="/$token/backup.json" download="relay-backup.json">Download backup</a>
+        <p class="hint">To include selected keys, prepare a password-protected backup in Relay on the TV first.</p>
+        <a class="button" href="/$token/backup.relay" download="relay-backup.relay">Download prepared encrypted backup</a></section>
 
         <section><h2>Restore</h2>
-        <p class="hint">Choose a relay-backup.json file. It replaces this TV's profiles, favourites, history, channel groups and settings. Relay asks you to confirm on the TV before applying the backup. PINs already set on this TV are kept. If sync is on, the restored data spreads to your other screens.</p>
-        <input type="file" id="file" accept=".json,application/json">
+        <p class="hint">Choose a Relay backup file. For an encrypted backup, enter the password on the TV. It replaces this TV's profiles, favourites, history, channel groups and settings. Relay asks you to confirm on the TV before applying the backup. PINs already set on this TV are kept. If sync is on, the restored data spreads to your other screens.</p>
+        <input type="file" id="file" accept=".json,.relay,application/json,application/octet-stream">
         <button id="restore" type="button">Restore to TV</button>
         <p id="result" class="hint"></p></section>
 
@@ -346,7 +363,7 @@ class CompanionServer(
         }
 
         internal fun buildSourcesSectionHtml(token: String, hosts: List<String>): String = buildString {
-            append("<section><h2>TorBox and add-ons</h2><p class=\"hint\">Set up sources directly in Relay.</p>")
+            append("<section><h2>TorBox and add-ons</h2><p class=\"hint\">To send credentials from your phone, open Set up sources with a phone in Relay.</p>")
             hosts.forEachIndexed { index, host ->
                 val escaped = host.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 append("<form method=\"post\" action=\"/$token/sources-remove\">")
