@@ -204,8 +204,8 @@ fun AppRoot(navigation: RelayNavigationModel) {
             if (e == Lifecycle.Event.ON_RESUME) {
                 if (first) first = false else if (nav.stack.lastOrNull() == Route.Home) {
                     val memory = app.ui.activeFocus()
-                    if (!memory.hasFocus) memory.scheduleRestore()
-                } else nav.memory(nav.stack.lastIndex, app.ui.focus).scheduleRestore()
+                    memory.restoreDeparture()
+                } else nav.memory(nav.stack.lastIndex, app.ui.focus).restoreDeparture()
             }
         }
         owner?.lifecycle?.addObserver(obs)

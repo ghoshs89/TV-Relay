@@ -114,6 +114,7 @@ fun MoviesTab() {
         ui.movieSort = TitleSort.DEFAULT
         ui.movieSeeAllTitle = name
         ui.movieSeeAllFocus.lastKey = null
+        ui.movieSeeAllFocus.clearDeparture()
         ui.movieSeeAllFocus.fallbackPrefix = null
         ui.movieSeeAll = true
         ui.movieAgeBand = null
@@ -373,6 +374,7 @@ fun SeriesTab() {
         ui.seriesSort = TitleSort.DEFAULT
         ui.seriesSeeAllTitle = name
         ui.seriesSeeAllFocus.lastKey = null
+        ui.seriesSeeAllFocus.clearDeparture()
         ui.seriesSeeAllFocus.fallbackPrefix = null
         ui.seriesSeeAll = true
         ui.seriesAgeBand = null

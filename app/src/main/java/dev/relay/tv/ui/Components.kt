@@ -467,7 +467,11 @@ fun Focusable(
     val ownRequester = remember { FocusRequester() }
     val requester = focusRequester ?: ownRequester
     val latestOnFocused by rememberUpdatedState(onFocused)
-    val latestOnClick by rememberUpdatedState(onClick)
+    val activate = {
+        if (key != null) memory.rememberDeparture(key)
+        onClick()
+    }
+    val latestOnClick by rememberUpdatedState(activate)
     val latestOnLongClick by rememberUpdatedState(onLongClick)
     val scale = remember { Animatable(1f) }
     var hadFocus by remember { mutableStateOf(false) }
@@ -541,7 +545,7 @@ fun Focusable(
                             (e.type == KeyEventType.KeyDown && event.repeatCount > 0) ||
                                 (e.type == KeyEventType.KeyUp && event.isCanceled)
                         }
-                        .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+                        .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = activate)
                 } else {
                     Modifier
                         .onPreviewKeyEvent { e ->
@@ -596,7 +600,7 @@ fun Focusable(
                         }
                         .combinedClickable(
                             interactionSource = source, indication = null, enabled = enabled,
-                            onClick = onClick, onLongClick = onLongClick,
+                            onClick = activate, onLongClick = onLongClick,
                         )
                 },
             ),

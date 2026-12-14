@@ -234,6 +234,21 @@ class FocusMemory {
         restoreTick++
     }
     private var handledTick = 0
+    private var departureKey: String? = null
+
+    internal fun rememberDeparture(key: String) {
+        if (hasTarget(key)) departureKey = key
+    }
+
+    internal fun restoreDeparture() {
+        val key = departureKey
+        departureKey = null
+        scheduleRestore(key ?: lastKey)
+    }
+
+    internal fun clearDeparture() {
+        departureKey = null
+    }
     private var focusedKey: String? = null
     internal var lastRow: Any? = null
         private set
@@ -379,8 +394,8 @@ class Nav(start: Route) {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
             memories.removeAt(memories.lastIndex)
-            if (stack.lastOrNull() == Route.Home) activeHome.scheduleRestore()
-            else memory(stack.lastIndex, home).scheduleRestore()
+            if (stack.lastOrNull() == Route.Home) activeHome.restoreDeparture()
+            else memory(stack.lastIndex, home).restoreDeparture()
         }
     }
 
