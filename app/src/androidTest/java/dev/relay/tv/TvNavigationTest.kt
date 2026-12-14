@@ -677,11 +677,17 @@ class TvNavigationTest {
                 // Into the sidebar: Left until it opens (its labels show only then).
                 repeat(8) { if (!sidebarOpen()) { device.pressDPadLeft(); Thread.sleep(300) } }
                 if (!sidebarOpen()) throw AssertionError("$label: Left must reach the sidebar (focus: ${NativeFocus.key}; showing: ${onScreen()})")
-                // To the top (the profile), then down to the tab.
-                repeat(10) { device.pressDPadUp(); Thread.sleep(150) }
-                repeat(order.indexOf(label) + 1) { device.pressDPadDown(); Thread.sleep(250) }
-                Thread.sleep(300)
+                // Up or Down along the sidebar until its focused item is the tab (each item carries its label).
+                repeat(12) {
+                    val now = focusedLabel()?.substringBefore(" / ")
+                    if (now == label) return@repeat
+                    val at = order.indexOf(now)
+                    if (at >= 0 && at > order.indexOf(label)) device.pressDPadUp() else device.pressDPadDown()
+                    Thread.sleep(250)
+                    if (!sidebarOpen()) throw AssertionError("$label: Up/Down must stay in the sidebar (focus: '${focusedLabel()}')")
+                }
                 val chosen = focusedLabel()
+                if (chosen?.substringBefore(" / ") != label) throw AssertionError("$label: the sidebar must reach it (on '$chosen')")
                 android.util.Log.i("RelayTest", "Tabs: on '$chosen' in the sidebar for $label")
                 device.pressDPadCenter()
                 val deadline = SystemClock.elapsedRealtime() + 3_000

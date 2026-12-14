@@ -158,6 +158,9 @@ fun TvSidebar(
             // Back or OK into a jump to another tab.
             .focusProperties {
                 enter = { dir -> if (dir == FocusDirection.Left || dir == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel }
+                // Only Right (or OK on an item) leaves: Up past the top or Down past the bottom must not drop
+                // focus into whatever part of the page happens to lie in that direction.
+                exit = { dir -> if (dir == FocusDirection.Up || dir == FocusDirection.Down || dir == FocusDirection.Left) FocusRequester.Cancel else FocusRequester.Default }
             }
             .focusGroup()
             .onFocusChanged {
