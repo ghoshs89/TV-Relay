@@ -853,7 +853,7 @@ internal fun ChannelRowContent(
             Spacer(Modifier.width(6.dp))
             Focusable(
                 onInfo,
-                Modifier.fillMaxHeight().heightIn(min = 66.dp).width(48.dp).testTag("channel_row_info"),
+                Modifier.fillMaxHeight().heightIn(min = 66.dp).width(48.dp), // tagged with its key, "chinfo:<id>"
                 key = "chinfo:${ch.id}",
                 shape = RoundedCornerShape(8.dp),
                 scaleOnFocus = 1.04f,
@@ -870,7 +870,7 @@ internal fun ChannelRowContent(
         // One press to add or take off Favourites: Right from the row, then OK.
         Focusable(
             onToggleFav,
-            Modifier.fillMaxHeight().heightIn(min = 66.dp).width(if (tv) 66.dp else 48.dp).testTag("channel_row_fav"),
+            Modifier.fillMaxHeight().heightIn(min = 66.dp).width(if (tv) 66.dp else 48.dp), // tagged with its key, "chfav:<id>"
             key = "chfav:${ch.id}",
             shape = RoundedCornerShape(8.dp),
             scaleOnFocus = 1.04f,

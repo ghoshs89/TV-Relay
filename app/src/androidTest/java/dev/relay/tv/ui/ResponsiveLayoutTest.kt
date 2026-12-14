@@ -212,14 +212,14 @@ class ResponsiveLayoutTest {
 
                 val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
                 val mainBounds = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("channel row") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("ch:") == true }, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
-                val favBounds = compose.onNodeWithTag("channel_row_fav", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val favBounds = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("chfav:") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("chfav:") == true }, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
                 assertTrue(
                     "$label: fav height (${favBounds.height}) must match main (${mainBounds.height})",
                     abs(favBounds.height - mainBounds.height) <= 2f,
                 )
 
                 if (!c.tv) {
-                    val infoBounds = compose.onNodeWithTag("channel_row_info", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                    val infoBounds = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("chinfo:") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("chinfo:") == true }, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
                     assertTrue(
                         "$label: info height (${infoBounds.height}) must match main (${mainBounds.height})",
                         abs(infoBounds.height - mainBounds.height) <= 2f,
