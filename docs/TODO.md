@@ -42,9 +42,21 @@ On the physical TV, check the signed upgrade from 1.0.178, switch between two ki
 | 10 | Plan 4 leftovers | The first start after an update was 3 to 35% slower on the emulator (cause not found); the saved copy's channel read. Both need the TV log. |
 | 11 | Benchmark: a phone-shaped emulator pass and a `detail-open-and-back` stretch | Touch flings were added to the existing run in plan 5; a separate phone profile was not. |
 | 13 | **Stay close to live** | With pause & rewind on, each stream hiccup leaves the picture about 3 s further behind live for good (0:24 behind in the 18 Nov screenshot). Plan: play slightly faster (about 1.1×) until close to live when the viewer didn't pause or rewind, jump to live past about 30 s, and measure "behind live" by time instead of by data. Channels sending Dolby or DTS straight to a sound bar can only jump. |
+| 14 | Plan 10 leftovers | TV Settings as two panes (list and page side by side); a **See all** button in each TV row's header without changing what Up and Down reach between rows. |
 | 12 | Sync, later polish | Pairing link shown as a QR code on a TV; a hint under a Continue watching card that came from another screen; an extra pull when a detail page opens; WebDAV if you would rather keep the data at home. |
 
 ## Check on a device
+
+Plan 10 (TV and phone navigation; prerelease after 2.0.297):
+
+| Item | What to look for |
+|---|---|
+| Live remote | Up / CH+ next channel, Down / CH− previous; OK pauses (where pause & rewind is on) and shows the controls; Left the channel list; Right the controls. Volume and mute don't move focus. |
+| Film remote | Left/Right several times: the bar at the bottom adds up ("+1 min 30 s") and lands once; OK pauses with a short bar; Down opens the controls; Up the top bar. |
+| Start and Back | Relay opens on Home's first row with the sidebar narrow. Choosing Movies in the sidebar moves focus into Movies. From any page, Back → sidebar on Home → Close Relay?. In Live TV's list, Back first goes to the top row. |
+| Dialogs | Live categories, Sort & filter, Movies/Series filter and categories, season picker and Continue watching's See all open on the current choice, never on Close. |
+| Process death | Open a film's page, put Relay in the background, run `adb shell am kill dev.relay.tv`, return: the film's page and its Back to Home come back. |
+| Phone and tablet | Top bar gear and avatar sheet (My list, Downloads count, Switch profile); a tablet shows the rail; the player's channel list fits and closes on a tap beside it; the phone guide plays on a tap on what is on now. |
 
 Plan 9 (storage, focus, alignment; prerelease after 1.0.259):
 

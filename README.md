@@ -25,7 +25,7 @@ The screenshots and instructions below follow **Relay 2.0** (the current stable 
 
 ## Episode sources
 
-With TorBox or a stream add-on configured, open a series, choose a season and select **Sources** on the episode you want. You can also hold OK on the episode and choose **Choose source** from its options.
+With TorBox or a stream add-on configured, open a series, choose a season, then hold OK (or press Menu) on the episode you want and choose **Choose source**. On a phone each episode also has a **Sources** button.
 
 During movie or episode playback, open the player options and choose **Switch source**. Relay keeps the episode queue, playback position and pause state. If the new copy fails before it is ready, Relay tries the previous copy again.
 
@@ -179,15 +179,15 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 
 ## Getting around
 
-**On a TV**, a sidebar on the left holds Search, Home, Live TV, Movies, Series, My list, Downloads, and Settings (the programme guide is **Guide** inside Live TV), with your profile at the top (choose it to switch profile). It shows icons only until you move into it, then widens to show the names. Press **Left** from the left edge of any screen to reach it and **Right** to go back to where you were. Choosing an item opens it; focus stays in the sidebar until you press Right. When an update is ready, **Update** appears at the bottom.
+**On a TV**, a sidebar on the left holds Search, Home, Live TV, Movies, Series, My list, Downloads, and Settings (the programme guide is **Guide** inside Live TV), with your profile at the top (choose it to switch profile). It shows icons only until you move into it, then widens to show the names. Relay opens straight into Home's rows with the sidebar collapsed. Press **Left** from the left edge of any screen to reach it and **Right** to go back to where you were. Choosing an item opens it and moves focus into that page, closing the sidebar. When an update is ready, **Update** appears at the bottom.
 
-**On a phone**, you can browse in portrait or landscape (**PlayerActivity** switches to landscape during playback). A bar at the bottom holds Home, Live TV, Movies, Series and Search; **More** opens My list, Downloads, Settings and Switch profile.
+**On a phone**, you can browse in portrait or landscape (**PlayerActivity** switches to landscape during playback). A bar at the bottom holds Home, Live TV, Movies, Series and Search. The top bar has a **Settings** gear (a dot means an update is ready) and your profile's avatar, which opens a sheet with My list, Downloads (with how many you have), Switch profile and Update. **On a tablet** (840 dp and wider), a navigation rail on the left holds every destination, with your profile at its top.
 
-**Back** closes an open panel or window first. Then, on a TV, it moves to the sidebar; from the sidebar (or on a phone) it goes to Home, and from Home it asks **Close Relay?**.
+**Back** closes an open panel or window first. Then, on a TV, it goes from anywhere in a page to the sidebar on Home, and from there it asks **Close Relay?**: never more than two presses. In Live TV's channel list, Back first goes up to the top row. On a phone, Back goes to Home, then asks. Android can close Relay in the background: when you come back, the screen you were on (a film's page, say) and your place in it return.
 
 **Home** opens on a large picture of whatever has focus: the backdrop, the title's logo (with a TMDB key) or name, year, genres, rating and a short summary, or for a channel what's on now and next. It waits until you stop on a card, so scrolling quickly costs nothing. Below it are the rows: Continue watching, **Up next**, **Recommended for you**, up to two **Because you watched …** rows, your channels, then the language, newest and top-rated rows. Choose which rows show, and their order, in Settings → Library & guide → Home screen.
 
-**Movies and Series** open on the focused title large at the top, then rows: My list, Recently added, Top rated, *New in* each Home language, your MDBList and TMDB lists, and pinned categories. **Up** and **Down** move between rows, **Left** and **Right** along one; the last card of a row, **See all ›**, opens the whole list as a grid (**Back** returns to the rows). **Browse all** opens the full grid, and **Filter ▾** / **Categories ▾** let you narrow by language, genre, dubbed status, sort order, or category.
+**Movies and Series** open on the focused title large at the top, then rows: My list, Recently added, Top rated, *New in* each Home language, your MDBList and TMDB lists, and pinned categories. **Up** and **Down** move between rows, **Left** and **Right** along one; the last card of a row, **See all ›** (on phones, **See all** beside the row's name), opens the whole list as a grid (**Back** returns to the rows). **Browse all** opens the full grid, and **Filter ▾** / **Categories ▾** let you narrow by language, genre, dubbed status, sort order, or category.
 
 **Live TV** keeps one row on top: **Favourites**, **Recent**, **All**, **Categories ▾** (including **Topics** and normalized country folders), **Sort & filter ▾**, **Guide** and **Find**. Press **Right** on a channel to reach its ☆, and OK to make it a favourite (or take it off); holding OK on the channel does the same. In the player, while the controls show, **Up** reaches **Favourite**, **Channels** (the channel list, where each row has a ☆ too) and, on phones, **Play on TV**.
 
@@ -199,8 +199,10 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 
 | Button | Action |
 |---|---|
-| Up / Down, Channel − / + | Previous / next channel in the list you opened |
-| OK or Left | Channel list over the video |
+| Up / Channel + | Next channel in the list you opened |
+| Down / Channel − | Previous channel |
+| OK | Pause or resume (Relay keeps recording behind the scenes) and show the controls; where the channel can't be paused, just the controls |
+| Left | Channel list over the video |
 | Right | Player controls: subtitle tracks and speed |
 | Menu | **Audio · Info**: choose the audio track (language, format, channels) and turn **Stats for nerds** on or off |
 | Info | Stats for nerds on or off |
@@ -215,9 +217,11 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 | Button | Action |
 |---|---|
 | Play/Pause | Pause or resume playback |
-| Left / Right, Rewind / Fast-Forward | Back / forward by the sizes set in Settings → Playback & subtitles (10 s and 30 s to begin with) |
-| OK | Show the player controls: audio, subtitles and speed |
-| Up or Menu (controls hidden) | **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
+| Left / Right, Rewind / Fast-Forward | Back / forward by the sizes set in Settings → Playback & subtitles (10 s and 30 s to begin with). Presses add up: a bar at the bottom shows the total ("+1 min 30 s") and where it lands, without opening the controls |
+| OK | Pause or resume, with a short "Paused" / "Playing" bar |
+| Down | Show the player controls: audio, subtitles and speed |
+| Up | The top bar of the controls |
+| Menu (controls hidden) | **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
 | Info | Stats for nerds on or off: resolution and frame rate, codecs, HDR, decoders (hardware or software), audio format and language, bitrate, connection speed, seconds buffered, dropped frames, and where it plays from (host only). It stays on for the rest of the session |
 | Back | Hide the controls; otherwise a large prompt says *Press Back again to leave the player* and a second Back within about two seconds leaves it. Your position is saved. |
 | While loading | The film's poster (or the episode's picture) fills the screen with the title until the picture starts, also when switching episodes or falling back to another copy |

@@ -1,5 +1,27 @@
 # Relay: what the plans did, and what they found out
 
+## Plan 10: TV and phone navigation overhaul (prerelease after 2.0.297)
+
+Plan 10 was checked against `797eb82` first; nearly every claim held. Decisions confirmed with the owner: the live remote map below, a collapsed sidebar at start-up with a two-step Back, a phone top bar with a profile sheet plus a tablet rail, and the full P2 rewrite.
+
+| Area | Before | Now |
+|---|---|---|
+| Remote keys in the player | Branches spread through `dispatchKeyEvent`, a dead `KEYCODE_MENU` branch | One pure table, [`PlayerKeys.route`](../app/src/main/java/dev/relay/tv/player/PlayerKeys.kt), covered by `PlayerKeysTest`. Live: Up/CH+ next, Down/CH− previous, OK pause (timeshift) and controls, Left channel list, Right controls. Films: Left/Right add up seeks on a HUD (`SeekRun`), OK play/pause, Down controls, Up top bar |
+| Keys that cancel focus restore | Every key-down | Only navigation keys ([`NavKeyFilter`](../app/src/main/java/dev/relay/tv/ui/NavKeyFilter.kt)); volume, mute and media keys no longer do |
+| Test focus | `FocusProbe`, written by the app | Removed. `Focusable` tags keyed controls; tests read Compose's Focused semantics (`NativeFocus`) |
+| Restore and initial focus | Frame-polling loops (6 frames, up to 2.5 s) | Attempts on registration events, one timeout |
+| Dialog key guard | A `Window.Callback` wrapper plus `onConfirmKey` | Gone. OK acts on key-up only for a press that started on the control (`ConfirmPress`, tested) |
+| Back stack | `mutableStateListOf<Route>` with objects, Home always composed | Navigation Compose 2.8 with serializable id routes; Home unmounted under detail pages; stack and per-entry focus survive process death; the profile is reopened (unless PIN-protected) |
+| TV start and sidebar | Focus on the sidebar; choosing an item kept focus there; Back took three presses | Start in Home's content; choosing moves into the page; Back: page → sidebar on Home → Close Relay? |
+| Dialogs | Focus on Close/Done/Cancel | Current choice or first option (`FocusOnOpen`), scrolled into view |
+| Text fields | Only Center opened the keyboard; Up/Down hijacked in multi-line fields | Center, Enter, NumPad Enter and A open it; multi-line fields keep Up/Down |
+| Screens | — | Live: Back from the list goes to the top bar first. Guide: far off-screen programmes can't take focus; loading rows are focusable. Search: stable keys, no empty rails, Results focuses the first result, inline Clear on phones; keyboard keeps Left. Episodes: one card per episode on TV (hold OK for options). People: open on the first title. See all grid: Down finds the first attached card |
+| Phone and tablet | A "Profile" pill opening a dialog; a 104 dp column on tablets | Settings gear with update dot, avatar chip opening a bottom sheet; Material navigation rail on tablets; responsive player channel list with tap-outside and ✕; phone guide taps play or set reminders, with ‹ › and a searchable channel picker; Settings only forces remote focus on a TV |
+
+**Kept, with reasons:** `FocusMemory` stays as the per-entry record of the last focused key, because Home is now unmounted under detail pages and something has to remember where to come back to; it lost its probe and polling. Robolectric was not added (none in the project, compileSdk 35); the pure parts have JVM tests and the rest run on the CI emulators.
+
+**Not done in this round:** the TV Settings two-pane layout and a TV row-header **See all** button. The header button changes what Up and Down reach between rows, which the row navigation tests pin, so it needs its own pass.
+
 ## After 2.0.288
 
 - Restore focus after removing items and returning from details. Keep the hero artwork and text tied to the selected title during browsing.
