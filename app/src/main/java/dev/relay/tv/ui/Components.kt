@@ -71,8 +71,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -493,9 +493,11 @@ fun Focusable(
     // Lazy lists compose cards ahead of the viewport (prefetch) without placing them. Such a card must not be
     // offered to focus restoring: focus would land on a card nobody can see and look lost until Back.
     var placed by remember { mutableStateOf(false) }
+    val layout = remember { CoordsRef() }
+    val visible = remember(layout) { { layout.coords.mostlyOnScreen() } }
     if (key != null && enabled && placed) {
         DisposableEffect(memory, key, requester, rowKey) {
-            memory.register(key, requester, rowKey)
+            memory.register(key, requester, rowKey, visible)
             onDispose { memory.unregister(key, requester) }
         }
     }
@@ -504,7 +506,12 @@ fun Focusable(
         modifier
             // Tests find the focused control by this tag (exposed as its resource id), from native focus.
             .then(if (key != null) Modifier.testTag(key) else Modifier)
-            .then(if (key != null && !placed) Modifier.onPlaced { placed = true } else Modifier)
+            .then(
+                if (key != null) Modifier.onGloballyPositioned {
+                    layout.coords = it
+                    if (!placed) placed = true
+                } else Modifier,
+            )
             .focusRequester(requester)
             .onFocusChanged {
                 confirm.self = it.isFocused
@@ -661,6 +668,17 @@ fun FocusRestorer() {
             !memory.restoreNearestRow() && !memory.hasFocus
         ) memory.onRestoreMissing?.invoke()
     }
+}
+
+/** At least half of this layout is inside its window, after every parent's clipping (scrolling lists clip). */
+internal fun LayoutCoordinates?.mostlyOnScreen(): Boolean {
+    val c = this ?: return false
+    if (!c.isAttached) return false
+    val w = c.size.width.toFloat()
+    val h = c.size.height.toFloat()
+    if (w <= 0f || h <= 0f) return false
+    val b = c.boundsInWindow()
+    return b.width * b.height >= w * h * 0.5f
 }
 
 /**

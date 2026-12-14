@@ -269,9 +269,14 @@ class FocusMemory {
     }
 
     private fun request(key: String, requester: FocusRequester): Boolean {
+        // A card scrolled out of sight (its list's position wasn't kept) would take focus where nobody sees it.
+        if (visibility[key]?.invoke() == false) return false
         runCatching { requester.requestFocus() }
         return focusedKey == key
     }
+
+    // Whether each registered item is mostly on screen right now (set by Focusable from its layout).
+    private val visibility = HashMap<String, () -> Boolean>()
 
     // Items on screen that have a key, by key, in composition order. Main thread only.
     private val requesters = LinkedHashMap<String, FocusRequester>()
@@ -289,8 +294,9 @@ class FocusMemory {
 
     internal fun hasAnyTarget(): Boolean = requesters.isNotEmpty()
 
-    fun register(key: String, requester: FocusRequester, row: Any? = null) {
+    fun register(key: String, requester: FocusRequester, row: Any? = null, visible: (() -> Boolean)? = null) {
         requesters[key] = requester
+        if (visible != null) visibility[key] = visible else visibility.remove(key)
         if (row != null) targetRows[key] = row else targetRows.remove(key)
         registrationVersion++
     }
@@ -299,6 +305,7 @@ class FocusMemory {
         if (requesters[key] === requester) {
             requesters.remove(key)
             targetRows.remove(key)
+            visibility.remove(key)
             if (focusedKey == key) focusedKey = null
             registrationVersion++
         }

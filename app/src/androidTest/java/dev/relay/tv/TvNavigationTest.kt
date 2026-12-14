@@ -475,10 +475,11 @@ class TvNavigationTest {
             Thread.sleep(4_000)
             // Media3 shows its controls when playback starts; the keys below are for the picture alone, so wait
             // for them to hide (they time out after a few seconds), with Back as a last resort.
-            val playPause = By.res(java.util.regex.Pattern.compile(".*:id/exo_play_pause"))
-            if (!waitGone(playPause, 10_000)) {
+            // "Audio · Info" sits above the controls and shows only while they do.
+            val controls = By.text("Audio · Info")
+            if (!waitGone(controls, 10_000)) {
                 device.pressBack()
-                waitGone(playPause, 3_000)
+                if (!waitGone(controls, 3_000)) throw AssertionError("Player: the controls must hide; showing: ${onScreen()}")
             }
             Thread.sleep(800)
             device.pressDPadUp()
