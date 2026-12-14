@@ -968,9 +968,10 @@ private fun TitleFilterDialog(
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     val first = remember { FocusRequester() }
-    InitialFocus(first)
     val hasActive = draft != BrowseFilters()
     TvDialog(onDismiss, width = 560.dp, scrollContent = false) {
+        // The first option (Sort), not Apply or Cancel.
+        FocusOnOpen(selected = "tf:sort", skip = { it == "tf:apply" || it == "tf:cancel" })
         Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(key = "tf:sort") {
@@ -1036,7 +1037,6 @@ private fun CategoryPicker(
     onPick: (String) -> Unit,
 ) {
     val first = remember { FocusRequester() }
-    InitialFocus(first)
     var find by remember { mutableStateOf("") }
     val entries = remember(cats, pinnedIds, find) {
         val q = find.trim().lowercase()
@@ -1064,7 +1064,13 @@ private fun CategoryPicker(
             addSection("Provider categories", provider)
         }
     }
+    val catList = androidx.compose.foundation.lazy.rememberLazyListState()
     TvDialog(onDismiss, width = 560.dp, scrollContent = false) {
+        // The current category (scrolled into view), never Close or the Find field: Up from the first row reaches Find.
+        FocusOnOpen(selected = "catdlg:$selected", skip = { it == "catdlg:close" }) {
+            val index = entries.indexOfFirst { it is CatPickerEntry.Item && it.cat.id == selected }
+            if (index >= 0) catList.scrollToItem(index)
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
             PillButton("Close", onDismiss, focusRequester = first, key = "catdlg:close", compact = true)
@@ -1074,6 +1080,7 @@ private fun CategoryPicker(
         }
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            state = catList,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             items(entries, key = { it.key }) { entry ->

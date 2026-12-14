@@ -130,7 +130,8 @@ object Sidebar {
 /**
  * The TV sidebar: icons only until it has focus, then it widens over the content to show labels.
  * [requesters] let the caller put focus on the current destination (Back from the content).
- * Right goes back to where focus was in the content. Choosing an item switches to it; focus stays here.
+ * Right goes back to where focus was in the content. Choosing an item switches to it, and [onChoose] then
+ * collapses the sidebar by moving focus into that page.
  */
 @Composable
 fun TvSidebar(
@@ -138,6 +139,7 @@ fun TvSidebar(
     profileRequester: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
     onProfile: () -> Unit,
+    onChoose: (Dest) -> Unit = { it.open(RelayApp.instance.ui) },
 ) {
     val app = RelayApp.instance
     val ui = app.ui
@@ -181,7 +183,7 @@ fun TvSidebar(
             Spacer(Modifier.height(10.dp))
         }
         Dest.entries.forEach { d ->
-            SidebarItem(d.label, d.icon, d.isActive(ui), open, requesters.getValue(d), { d.open(ui) })
+            SidebarItem(d.label, d.icon, d.isActive(ui), open, requesters.getValue(d), { onChoose(d) })
         }
         Spacer(Modifier.weight(1f))
         if (app.catalog.loading) {

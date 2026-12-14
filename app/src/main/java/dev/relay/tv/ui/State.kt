@@ -58,6 +58,8 @@ internal data class BrowseGridKey(
 /** Browsing state for the active profile. */
 class UiState {
     var tab by mutableIntStateOf(0)
+    /** TV: focus has been put into Home's content once (start-up opens there, not on the sidebar). */
+    var startFocusDone = false
     var liveCat by mutableStateOf(ALL)
     var movieCat by mutableStateOf(RECENT)
     var seriesCat by mutableStateOf(RECENT)

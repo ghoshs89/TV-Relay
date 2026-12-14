@@ -277,52 +277,46 @@ class TvNavigationTest {
                 throw AssertionError("Down from Live TV top bar must reach channel list (focus: $liveKey)")
             }
 
-            // Part 2: switch to Movies via Back -> Down -> Center, enter Movies, then switch back via Back -> Up -> Center and verify Live TV focus restores.
+            // Part 2 (two-step Back): Back from the list goes to the sidebar on Home. Choosing Movies there
+            // switches tab and moves focus into Movies at once; Back returns to the sidebar on Home, and
+            // choosing Live TV puts focus back on the channel it was on.
             device.pressBack()
             repeat(15) {
                 if (NativeFocus.key != NativeFocus.NO_KEY) Thread.sleep(100)
             }
-            assertTrue("Back must reach sidebar before Movies switch (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
-            device.pressDPadDown()
-            Thread.sleep(250)
+            assertTrue("Back from content must reach the sidebar (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
+            assertEquals("Back from content must switch to Home", 0, app.ui.tab)
+            repeat(2) { device.pressDPadDown(); Thread.sleep(250) }
             device.pressDPadCenter()
             if (device.wait(Until.findObject(By.textContains("Filter ▾")), 8_000) == null) {
                 throw AssertionError("Movies must open; showing: ${onScreen()}")
             }
-            Thread.sleep(600)
-            device.pressDPadRight()
-            repeat(15) {
+            repeat(25) {
                 if (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY) Thread.sleep(100)
             }
             if (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY) {
-                throw AssertionError("Movies must focus into content (focus: ${NativeFocus.key})")
+                throw AssertionError("Choosing Movies in the sidebar must move focus into its content (focus: ${NativeFocus.key})")
             }
 
             device.pressBack()
             repeat(15) {
                 if (NativeFocus.key != NativeFocus.NO_KEY) Thread.sleep(100)
             }
-            assertTrue("Back must reach sidebar before returning to Live TV (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
-            device.pressDPadUp()
-            Thread.sleep(600)
+            assertTrue("Back must reach the sidebar again (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
+            device.pressDPadDown()
+            Thread.sleep(300)
             device.pressDPadCenter()
             if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
-                // Release checks can expose a narrow sidebar while the first frame is being measured.
-                // Select the destination by its accessible label when the directional move misses it.
                 device.findObject(By.desc("Live TV"))?.click()
                 if (device.wait(Until.findObject(By.textContains("Sort & filter")), 8_000) == null) {
                     openTab(scenario, tab = 1, ready = "Sort & filter", name = "Live TV")
                 }
-                device.pressBack()
             }
-            Thread.sleep(600)
-            assertTrue("Sidebar must hold focus on Live TV return (focus: ${NativeFocus.key})", NativeFocus.key == NativeFocus.NO_KEY)
-            device.pressDPadRight()
-            repeat(15) {
+            repeat(30) {
                 if (NativeFocus.key != liveKey) Thread.sleep(100)
             }
             if (NativeFocus.key != liveKey) {
-                throw AssertionError("Right from sidebar after tab switch must restore $liveKey (focus: ${NativeFocus.key})")
+                throw AssertionError("Choosing Live TV again must restore $liveKey (focus: ${NativeFocus.key})")
             }
         }
     }
@@ -596,6 +590,19 @@ class TvNavigationTest {
             if (NativeFocus.key?.startsWith("sp:") != true) {
                 throw AssertionError("Movies: Up #3 from row 0 must reach pinned chips (focus: ${NativeFocus.key})")
             }
+        }
+    }
+
+    @Test fun startsInHomeContentWithTheSidebarCollapsed() {
+        signIn()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+            val deadline = SystemClock.elapsedRealtime() + 6_000
+            while (SystemClock.elapsedRealtime() < deadline && (NativeFocus.key == null || NativeFocus.key == NativeFocus.NO_KEY)) Thread.sleep(100)
+            val key = NativeFocus.key
+            if (key == null || key == NativeFocus.NO_KEY) throw AssertionError("Start-up must focus Home's content, not the sidebar (focus: $key)")
+            // Collapsed: the sidebar shows icons only, so no labels such as "My list".
+            assertNull("The sidebar must stay collapsed at start-up", device.findObject(By.text("My list")))
         }
     }
 

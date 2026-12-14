@@ -1000,10 +1000,15 @@ fun SeriesDetailScreen(s: Series) {
     }
     if (seasonPicker) {
         TvDialog({ seasonPicker = false }, scrollContent = false) {
+            val seasonList = androidx.compose.foundation.lazy.rememberLazyListState()
+            FocusOnOpen(selected = "season:$seasonNow") {
+                val index = seasonKeys.indexOf(seasonNow)
+                if (index >= 0) seasonList.scrollToItem(index)
+            }
             Text("Choose season", color = Palette.text, fontSize = Type.title)
-            LazyColumn(Modifier.weight(1f, fill = false)) {
+            LazyColumn(Modifier.weight(1f, fill = false), state = seasonList) {
                 items(seasonKeys, key = { it }) { key ->
-                    ListRow("Season $key", { season = key; seasonPicker = false }, selected = seasonNow == key)
+                    ListRow("Season $key", { season = key; seasonPicker = false }, selected = seasonNow == key, key = "season:$key")
                 }
             }
             PillButton("Cancel", { seasonPicker = false })

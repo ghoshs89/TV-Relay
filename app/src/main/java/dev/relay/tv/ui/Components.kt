@@ -689,6 +689,31 @@ fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Bo
     }
 }
 
+/**
+ * Inside a dialog or list: focuses the row [selected] (the current choice) once it is on screen, else the first
+ * keyed control that [skip] does not exclude (a Close, Done or Cancel button), so OK never just closes it.
+ * Event driven, like [InitialFocus]; [reveal] scrolls the selected row into view first.
+ */
+@Composable
+fun FocusOnOpen(selected: String? = null, skip: (String) -> Boolean = { false }, reveal: (suspend () -> Unit)? = null) {
+    val memory = LocalFocusMemory.current
+    val latestSkip by rememberUpdatedState(skip)
+    LaunchedEffect(Unit) {
+        val input = NavigationInput.version
+        if (selected != null && !memory.hasTarget(selected)) runCatching { reveal?.invoke() }
+        var attempts = 0
+        kotlinx.coroutines.withTimeoutOrNull(1500) {
+            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+                withFrameNanos { }
+                attempts++
+                NavigationInput.version != input ||
+                    (selected != null && memory.hasTarget(selected) && memory.restore(selected)) ||
+                    ((selected == null || attempts > 2 || !memory.hasTarget(selected)) && attempts > 1 && memory.focusFirstMatching { !latestSkip(it) })
+            }
+        }
+    }
+}
+
 @Composable
 fun PillButton(
     text: String,
@@ -980,6 +1005,7 @@ fun TvTextField(
     val fm = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val fr = focusRequester ?: remember { FocusRequester() }
+    val imeAsked = remember { BooleanArray(1) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1018,17 +1044,25 @@ fun TvTextField(
         ),
         modifier = modifier
             .focusRequester(fr)
-            .onFocusChanged { if (it.isFocused && autoOpen) keyboard?.show() }
+            .onFocusChanged {
+                if (!it.isFocused) imeAsked[0] = false
+                if (it.isFocused && autoOpen) { keyboard?.show(); imeAsked[0] = true }
+            }
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
-                    Key.DirectionDown -> fm.moveFocus(FocusDirection.Down)
-                    Key.DirectionUp -> fm.moveFocus(FocusDirection.Up)
-                    // TVs give the field focus without asking Android for the keyboard: OK does that.
-                    Key.DirectionCenter -> {
+                    // A multi-line field keeps Up and Down for moving between its own lines.
+                    Key.DirectionDown -> singleLine && fm.moveFocus(FocusDirection.Down)
+                    Key.DirectionUp -> singleLine && fm.moveFocus(FocusDirection.Up)
+                    // TVs give the field focus without asking Android for the keyboard: OK (or Enter, or A on a
+                    // game pad) does that. In a multi-line field Enter stays a new line once the keyboard is up.
+                    Key.DirectionCenter, Key.NumPadEnter, Key.ButtonA -> {
                         keyboard?.show()
+                        imeAsked[0] = true
                         true
                     }
+                    // A hardware keyboard's Enter submits once the field is being typed in.
+                    Key.Enter -> if (singleLine && !imeAsked[0]) { keyboard?.show(); imeAsked[0] = true; true } else false
                     else -> false
                 }
             },

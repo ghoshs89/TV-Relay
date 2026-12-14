@@ -479,8 +479,8 @@ fun LiveTab() {
 
     infoChannel?.let { ch ->
         val closeFocus = remember { FocusRequester() }
-        InitialFocus(closeFocus)
         TvDialog({ infoChannel = null }, width = 520.dp, scrollContent = false) {
+            FocusOnOpen(skip = { it == "chinfo:close" })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Channel info", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
                 PillButton("Close", { infoChannel = null }, focusRequester = closeFocus, key = "chinfo:close", compact = true)
@@ -497,8 +497,8 @@ fun LiveTab() {
 
     if (filtersOpen) {
         val first = remember { FocusRequester() }
-        InitialFocus(first)
         TvDialog({ filtersOpen = false }, width = 560.dp, scrollContent = false) {
+            FocusOnOpen(selected = "lf:sort", skip = { it == "lf:done" })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Sort & filter", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
                 PillButton("Done", { filtersOpen = false }, focusRequester = first, key = "lf:done", compact = true)
@@ -542,8 +542,14 @@ fun LiveTab() {
     }
     if (catPickerOpen) {
         val first = remember { FocusRequester() }
-        InitialFocus(first)
         TvDialog({ catPickerOpen = false }, width = 580.dp, scrollContent = false) {
+            // The current topic or category, scrolled into view; never Close.
+            val current = if (activeKind != null) "dlg:topic:$activeKind"
+                else rows.firstOrNull { it is CatRow.Item && it.id == ui.liveCat }?.let { "dlg:${it.lazyKey}" }
+            FocusOnOpen(selected = current, skip = { it == "lcat:close" || it.startsWith("dlg:lh:") && current != null }) {
+                val index = rows.indexOfFirst { "dlg:${it.lazyKey}" == current }
+                if (index >= 0) ui.liveCatList.scrollToItem(index + (if (availableKinds.isNotEmpty()) availableKinds.size + 2 else 1))
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Live TV categories", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
                 PillButton("Close", { catPickerOpen = false }, focusRequester = first, key = "lcat:close", compact = true)

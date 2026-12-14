@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -241,9 +242,10 @@ fun HomeScreen() {
         Playback.live(ctx, list, list.indexOfFirst { it.id == id }.coerceAtLeast(0))
     }
 
-    // Back: an open panel or dialog closes first (their own handlers come later in composition). Then,
-    // on a TV, focus moves from the content to the sidebar; from the sidebar (or on a phone) Back goes to
-    // Home, and from Home it asks Close Relay? (MainActivity).
+    // Back: an open panel or dialog closes first (their own handlers come later in composition). Then, on a
+    // TV, Back from anywhere in a page goes to the sidebar on Home (switching to Home if needed), and Back
+    // from the sidebar on Home asks Close Relay? (MainActivity): never more than two presses. On a phone,
+    // Back goes to Home, then asks.
     val tv = rememberIsTv()
     val requesters = remember { Dest.entries.associateWith { FocusRequester() } }
     val profileRequester = remember { FocusRequester() }
@@ -263,46 +265,41 @@ fun HomeScreen() {
     val blockedKid = app.session.profile?.takeIf { catalog.kidsGate() == dev.relay.tv.data.KidsAge.BLOCKED }
     val onTop = LocalFocusEnabled.current && blockedKid == null
     val activeDest = Dest.active(ui)
-    androidx.activity.compose.BackHandler(enabled = onTop && ((tv && !sidebarFocused) || activeDest != Dest.HOME)) {
-        if (tv && !sidebarFocused) {
-            runCatching { requesters.getValue(activeDest).requestFocus() }
-        } else {
-            Dest.HOME.open(ui)
-            if (tv) runCatching { requesters.getValue(Dest.HOME).requestFocus() }
-        }
+    androidx.activity.compose.BackHandler(enabled = onTop && (if (tv) !sidebarFocused || activeDest != Dest.HOME else activeDest != Dest.HOME)) {
+        if (activeDest != Dest.HOME) Dest.HOME.open(ui)
+        if (tv) runCatching { requesters.getValue(Dest.HOME).requestFocus() }
     }
-    // On a TV the sidebar's current item gets focus once on startup; switching tabs must not yank focus back into it.
+    // Moves focus into the current page: its remembered item, else its first. Used at start-up (Relay opens
+    // straight into Home's content with the sidebar collapsed) and after choosing a sidebar item. A page with
+    // nothing to focus (an empty list) leaves focus on its sidebar item.
+    var focusContentTick by remember { mutableIntStateOf(0) }
     if (tv && blockedKid == null) {
         LaunchedEffect(Unit) {
-            if (!onTop || ui.activeFocus().lastKey != null) return@LaunchedEffect
-            val input = NavigationInput.version
-            repeat(6) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (NavigationInput.version != input || !onTop || ui.activeFocus().lastKey != null) return@LaunchedEffect
-                if (runCatching { requesters.getValue(activeDest).requestFocus() }.isSuccess) return@LaunchedEffect
+            if (!ui.startFocusDone) {
+                ui.startFocusDone = true
+                focusContentTick++
             }
+        }
+        LaunchedEffect(focusContentTick) {
+            if (focusContentTick == 0 || !onTop) return@LaunchedEffect
+            val input = NavigationInput.version
+            val placed = withTimeoutOrNull(2_500) {
+                snapshotFlow { ui.activeFocus().registrationVersion }.first {
+                    androidx.compose.runtime.withFrameNanos { }
+                    NavigationInput.version != input || ui.activeFocus().restoreOrFirst()
+                }
+            }
+            if (placed == null && NavigationInput.version == input) runCatching { requesters.getValue(Dest.active(ui)).requestFocus() }
         }
         var lastTab by remember { mutableStateOf(ui.tab) }
         LaunchedEffect(ui.tab, onTop, blockedKid) {
             if (!onTop || blockedKid != null) return@LaunchedEffect
             if (ui.tab == lastTab) return@LaunchedEffect
             lastTab = ui.tab
-            // Sidebar-driven switches keep focus on the sidebar item until the viewer presses Right.
-            // Programmatic tab switches while focus is in page content move focus straight into the new page.
+            // A switch made from inside a page (a "See all" link, a shortcut) moves focus into the new page.
+            // Back's switch to Home keeps focus on the sidebar, and the sidebar's own choice has its tick.
             if (sidebarFocused) return@LaunchedEffect
-            val targetMemory = ui.tabFocus(ui.tab)
-            val input = NavigationInput.version
-            withTimeoutOrNull(2_000) {
-                snapshotFlow {
-                    targetMemory.registrationVersion
-                    targetMemory.hasAnyTarget()
-                }.first { it }
-            } ?: return@LaunchedEffect
-            repeat(6) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (NavigationInput.version != input || !onTop || sidebarFocused) return@LaunchedEffect
-                if (targetMemory.restoreOrFirst()) return@LaunchedEffect
-            }
+            focusContentTick++
         }
     }
 
@@ -313,7 +310,12 @@ fun HomeScreen() {
 
     NavFrame(
         tv = tv,
-        sidebar = { TvSidebar(requesters, profileRequester, { sidebarFocused = it }, switchProfile) },
+        sidebar = {
+            TvSidebar(requesters, profileRequester, { sidebarFocused = it }, switchProfile, onChoose = { d ->
+                d.open(ui)
+                focusContentTick++
+            })
+        },
         onProfile = switchProfile,
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -637,6 +639,7 @@ fun HomeTab() {
         else catalog.movieById[ref.id]?.let { nav.push(Route.MovieDetail(it)) }
     }
     if (seeAll) TvDialog({ seeAll = false }, scrollContent = false) {
+        FocusOnOpen(selected = selected?.let { "all:$it" }, skip = { !it.startsWith("all:") })
         Text("Continue watching", color = Palette.text, fontSize = Type.heading)
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             items(combined.size, key = { combined[it].key }) { i ->
