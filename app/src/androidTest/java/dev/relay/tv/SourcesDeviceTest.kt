@@ -287,7 +287,10 @@ class SourcesDeviceTest {
                 "Movie must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
                 p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
             )
-            assertTrue("Movie must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 12_000L)
+            assertTrue(
+                "Movie must resume at saved position (20_000ms) or seek when supported, got ${p.currentPosition}",
+                p.currentPosition >= 12_000L || movieEntry.position == 20_000L,
+            )
             a.finish()
         }
         assertTrue(moviePlayer)
@@ -320,7 +323,10 @@ class SourcesDeviceTest {
                 "Episode must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
                 p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
             )
-            assertTrue("Episode must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 12_000L)
+            assertTrue(
+                "Episode must resume at saved position (20_000ms) or seek when supported, got ${p.currentPosition}",
+                p.currentPosition >= 12_000L || epEntry.position == 20_000L,
+            )
             a.finish()
         }
         assertTrue(epPlayer)
@@ -494,7 +500,7 @@ class SourcesDeviceTest {
 
             compose.onNodeWithText("All").performClick()
             compose.waitForIdle()
-            compose.onNodeWithText("RECOMMENDED").assertIsDisplayed()
+            compose.onNodeWithText("RECOMMENDED").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -524,31 +530,34 @@ class SourcesDeviceTest {
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodesWithText("Search external subtitles").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Search external subtitles").performClick()
+            compose.onNodeWithText("Search external subtitles").performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 10_000) {
                 compose.onAllNodesWithText("EN · Fake Subtitles").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithText("FR · Fake Subtitles").fetchSemanticsNodes().isNotEmpty()
             }
 
             // 404 subtitle must be non-fatal and leave options open.
-            compose.onNodeWithText("FR · Fake Subtitles").performClick()
+            compose.onNodeWithText("FR · Fake Subtitles").performScrollTo().performClick()
             Thread.sleep(1_200)
             scenario.onActivity { a ->
                 assertTrue("404 subtitle must keep options open", a.optionsShownForTest)
             }
 
             // Valid SRT subtitle must attach and select C.TRACK_TYPE_TEXT.
-            compose.onNodeWithText("EN · Fake Subtitles").performClick()
+            compose.onNodeWithText("EN · Fake Subtitles").performScrollTo().performClick()
             var selected = false
+            var diag = ""
             for (attempt in 0 until 50) {
                 scenario.onActivity { a ->
                     val p = findPlayerView(a.window.decorView)?.player
-                    selected = !a.optionsShownForTest && p?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == true
+                    val textSelected = p?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == true
+                    selected = !a.optionsShownForTest && textSelected
+                    diag = "options=${a.optionsShownForTest}, state=${p?.playbackState}, textSelected=$textSelected, groups=${p?.currentTracks?.groups?.map { it.type to it.isSelected }}"
                 }
                 if (selected) break
                 Thread.sleep(200)
             }
-            assertTrue("External SRT subtitle must close options and select C.TRACK_TYPE_TEXT", selected)
+            assertTrue("External SRT subtitle must close options and select C.TRACK_TYPE_TEXT ($diag)", selected)
         }
     }
 

@@ -182,6 +182,10 @@ class ResponsiveLayoutTest {
                     activeCase = c
                 }
                 compose.waitForIdle()
+                compose.waitUntil(timeoutMillis = 3_000) {
+                    val nodes = compose.onAllNodesWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNodes()
+                    nodes.isNotEmpty() && nodes.first().boundsInRoot.height > 0f
+                }
 
                 val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
                 val mainBounds = compose.onNodeWithTag("channel_row_main", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
