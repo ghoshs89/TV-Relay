@@ -705,7 +705,9 @@ class TvNavigationTest {
             if (NativeFocus.key != null && sidebarFocus(order) == null) return
             Thread.sleep(150)
         }
-        throw AssertionError("$name: focus must land in the page (focus: ${NativeFocus.key}, sidebar: ${sidebarFocus(order)}); showing: ${onScreen()}")
+        var compose = ""
+        instrumentation.runOnMainSync { compose = app.ui.activeFocus().describe() }
+        throw AssertionError("$name: focus must land in the page (focus: ${NativeFocus.key}, sidebar: ${sidebarFocus(order)}, Compose: $compose); showing: ${onScreen()}")
     }
 
     @Test fun startsInHomeContentWithTheSidebarCollapsed() {

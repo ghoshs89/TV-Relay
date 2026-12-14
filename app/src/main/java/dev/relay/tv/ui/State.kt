@@ -275,6 +275,13 @@ class FocusMemory {
         return focusedKey == key
     }
 
+    /** For the log: the focused key, whether it is on screen, and how many controls are registered. */
+    fun describe(): String {
+        val k = focusedKey ?: return "nothing (last ${lastKey ?: "none"}, ${requesters.size} controls)"
+        val seen = visibility[k]?.invoke()
+        return "$k (${if (seen == false) "off screen" else "on screen"}, ${requesters.size} controls)"
+    }
+
     // Whether each registered item is mostly on screen right now (set by Focusable from its layout).
     private val visibility = HashMap<String, () -> Boolean>()
 

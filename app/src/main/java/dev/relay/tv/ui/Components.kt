@@ -759,6 +759,7 @@ fun Modifier.focusGuard(active: Boolean, label: () -> String, recover: () -> Boo
     }
     return this
         .onFocusChanged {
+            if (has != it.hasFocus) AppLog.d("Focus", "${latestLabel()}: ${if (it.hasFocus) "has focus" else "lost focus (last ${memory.lastKey})"}")
             if (has && !it.hasFocus) lastKeyBefore = memory.lastKey
             has = it.hasFocus
             if (it.hasFocus) hadFocus = true

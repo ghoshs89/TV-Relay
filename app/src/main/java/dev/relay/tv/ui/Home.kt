@@ -274,9 +274,13 @@ fun HomeScreen() {
     // nothing to focus (an empty list) leaves focus on its sidebar item.
     var focusContentTick by remember { mutableIntStateOf(0) }
     if (tv && blockedKid == null) {
+        // Start-up opens on the first thing on screen: a card remembered from before Relay was restarted may be
+        // rows further down, where the list (whose position isn't kept) no longer shows it.
+        var startUp by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             if (!ui.startFocusDone) {
                 ui.startFocusDone = true
+                startUp = true
                 focusContentTick++
             }
         }
@@ -294,16 +298,18 @@ fun HomeScreen() {
             val placed = withTimeoutOrNull(5_000) {
                 snapshotFlow { ui.activeFocus().registrationVersion }.first {
                     androidx.compose.runtime.withFrameNanos { }
-                    NavigationInput.version != input || ui.activeFocus().restoreOrFirst()
+                    NavigationInput.version != input ||
+                        (if (startUp) ui.activeFocus().focusFirstMatching { true } else ui.activeFocus().restoreOrFirst())
                 }
             }
+            startUp = false
             when {
                 NavigationInput.version != input -> Unit
                 placed == null -> {
                     dev.relay.tv.data.AppLog.d("Focus", "Tab ${ui.tab}: nothing to focus yet; focus stays on its sidebar item")
                     runCatching { requesters.getValue(Dest.active(ui)).requestFocus() }
                 }
-                else -> dev.relay.tv.data.AppLog.d("Focus", "Tab ${ui.tab}: focus moved into ${ui.activeFocus().lastKey}")
+                else -> dev.relay.tv.data.AppLog.d("Focus", "Tab ${ui.tab}: focus moved into ${ui.activeFocus().describe()}")
             }
         }
         var lastTab by remember { mutableStateOf(ui.tab) }
