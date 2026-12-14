@@ -473,6 +473,12 @@ class TvNavigationTest {
         }
         ActivityScenario.launch(PlayerActivity::class.java).use {
             Thread.sleep(6_000)
+            // Media3 shows its controls when playback starts; the keys below are for the picture alone.
+            repeat(3) {
+                if (device.findObject(By.res(java.util.regex.Pattern.compile(".*:id/exo_play_pause"))) != null) {
+                    device.pressBack(); Thread.sleep(900)
+                }
+            }
             device.pressDPadUp()
             var key: String? = null
             repeat(20) { if (key?.startsWith("opt:") != true) { Thread.sleep(150); key = NativeFocus.key } }
@@ -889,6 +895,9 @@ class TvNavigationTest {
 
     private fun onScreen(): List<String> {
         dumpTree()
+        // Relay's own recent focus and navigation lines: what moved focus, and when it was lost.
+        dev.relay.tv.data.AppLog.recent().filter { "/Focus" in it || "/Nav" in it }.takeLast(30)
+            .forEach { android.util.Log.i("RelayTest", "app: $it") }
         return device.findObjects(By.pkg("dev.relay.tv")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(40)
     }
 }

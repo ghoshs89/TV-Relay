@@ -724,8 +724,14 @@ fun Modifier.focusGuard(active: Boolean, label: () -> String, recover: () -> Boo
         }
         if (has) {
             AppLog.d("Focus", "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); restored to ${memory.lastKey ?: "a control"}")
-        } else if (placed == null) {
-            AppLog.d("Focus", "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); nothing to restore yet, the next key will place it")
+        } else if (placed == null && NavigationInput.version == input && window.isWindowFocused) {
+            // Nothing in the page could take focus: the stronger fallback (Home's sidebar item) beats nothing.
+            val fallback = latestOnKey?.invoke() == true
+            AppLog.d(
+                "Focus",
+                "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); " +
+                    if (fallback) "nothing in the page could take it, so it went to the sidebar" else "the next key will place it",
+            )
         }
     }
     return this
