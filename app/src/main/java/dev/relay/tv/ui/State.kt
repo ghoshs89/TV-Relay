@@ -5,7 +5,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -24,6 +25,8 @@ class Session {
     // Once per app start.
     var expiryChecked = false
     var autoStartDone = false
+    var setupOffered = false
+    var crashChecked = false
     val profileId: String get() = profile?.id ?: "default"
     fun profileSwitchLock(store: Store): ProfileSwitchLock? {
         val selectedId = profile?.id ?: store.lastProfileId
@@ -345,19 +348,58 @@ class FocusMemory {
     }
 }
 
+/**
+ * Screens in the back stack. Serializable and small (ids, not objects), so Navigation Compose can save the
+ * stack and rebuild it after Android ends the process; details look their title up in the catalog again.
+ */
+@kotlinx.serialization.Serializable
 sealed interface Route {
-    data object Login : Route
-    data object Profiles : Route
-    data object Home : Route
-    data class MovieDetail(val movie: Movie) : Route
-    data class SeriesDetail(val series: Series) : Route
-    data class PersonDetail(val person: dev.relay.tv.data.Tmdb.Person) : Route
-    data object Setup : Route
+    @kotlinx.serialization.Serializable data object Login : Route
+    @kotlinx.serialization.Serializable data object Profiles : Route
+    @kotlinx.serialization.Serializable data object Home : Route
+    @kotlinx.serialization.Serializable
+    data class MovieDetail(val id: Int) : Route {
+        constructor(movie: Movie) : this(movie.id)
+    }
+    @kotlinx.serialization.Serializable
+    data class SeriesDetail(val id: Int) : Route {
+        constructor(series: Series) : this(series.id)
+    }
+    @kotlinx.serialization.Serializable
+    data class PersonDetail(
+        val name: String,
+        val character: String? = null,
+        val photo: String? = null,
+        val personId: String? = null,
+    ) : Route {
+        constructor(person: dev.relay.tv.data.Tmdb.Person) : this(person.name, person.character, person.photo, person.id)
+        val person: dev.relay.tv.data.Tmdb.Person get() = dev.relay.tv.data.Tmdb.Person(name, character, photo, personId)
+    }
+    @kotlinx.serialization.Serializable data object Setup : Route
+
+    /** Screens that need a chosen profile. */
+    val needsProfile: Boolean get() = this != Login && this != Profiles
 }
 
-class Nav(start: Route) {
-    val stack = mutableStateListOf(start)
-    private val memories = mutableListOf(FocusMemory())
+/** Focus memory for one back stack entry; kept while the entry is on the stack and across process death. */
+class EntryFocus(handle: androidx.lifecycle.SavedStateHandle) : androidx.lifecycle.ViewModel() {
+    val memory = FocusMemory().also { it.lastKey = handle.get<String>("focus") }
+
+    init {
+        handle.setSavedStateProvider("focus-state") { androidx.core.os.bundleOf("k" to memory.lastKey) }
+        handle.get<android.os.Bundle>("focus-state")?.getString("k")?.let { memory.lastKey = it }
+    }
+}
+
+/**
+ * The app's navigation, on Navigation Compose. Screens call [push], [pop] and [reset]; [stack] mirrors the
+ * controller's back stack. Only the top screen is composed: Home is unmounted under detail pages and its
+ * scroll and focus come back from [UiState] and its focus memory.
+ */
+class Nav(val start: Route) {
+    internal var controller: androidx.navigation.NavHostController? = null
+    var stack: List<Route> by mutableStateOf(listOf(start))
+        internal set
     var profileSwitchApproval by mutableStateOf<ProfileSwitchLock?>(null)
         private set
 
@@ -370,32 +412,58 @@ class Nav(start: Route) {
         profileSwitchApproval = null
     }
 
-    /** Focus memory for the screen at [index]; Home uses [home] so it survives profile changes. */
-    fun memory(index: Int, home: FocusMemory): FocusMemory =
-        if (stack.getOrNull(index) == Route.Home) home else memories.getOrElse(index) { FocusMemory() }
+    /** Focus memory of the screen on top; Home uses [home] so it survives profile changes. */
+    fun topMemory(home: FocusMemory): FocusMemory {
+        val entry = controller?.currentBackStackEntry
+        return if (stack.lastOrNull() == Route.Home || entry == null) home else entryMemory(entry)
+    }
+
+    internal fun entryMemory(entry: androidx.navigation.NavBackStackEntry): FocusMemory =
+        androidx.lifecycle.ViewModelProvider(entry)[EntryFocus::class.java].memory
 
     fun push(r: Route) {
         dev.relay.tv.data.AppLog.d("Nav", "Open ${r::class.simpleName}")
-        stack.add(r)
-        memories.add(FocusMemory())
+        controller?.navigate(r) { launchSingleTop = r == Route.Setup || r == Route.Login }
     }
 
     /** Closes the top screen and asks the one underneath to put focus back where it was. */
     fun pop(home: FocusMemory, activeHome: FocusMemory = home) {
-        if (stack.size > 1) {
-            stack.removeAt(stack.lastIndex)
-            memories.removeAt(memories.lastIndex)
-            if (stack.lastOrNull() == Route.Home) activeHome.restoreDeparture()
-            else memory(stack.lastIndex, home).restoreDeparture()
+        val c = controller ?: return
+        if (stack.size > 1 && c.popBackStack()) {
+            val entry = c.currentBackStackEntry
+            if (stack.getOrNull(stack.lastIndex - 1) == Route.Home || entry == null) activeHome.restoreDeparture()
+            else entryMemory(entry).restoreDeparture()
         }
     }
 
     fun reset(r: Route) {
         profileSwitchApproval = null
-        stack.clear()
-        stack.add(r)
-        memories.clear()
-        memories.add(FocusMemory())
+        val c = controller
+        if (c == null) {
+            stack = listOf(r)
+            return
+        }
+        c.navigate(r) {
+            popUpTo(c.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
+    companion object {
+        /** The route an entry shows, or null for the graph itself. */
+        fun routeOf(entry: androidx.navigation.NavBackStackEntry): Route? {
+            val d = entry.destination
+            return when {
+                d.hasRoute(Route.Login::class) -> Route.Login
+                d.hasRoute(Route.Profiles::class) -> Route.Profiles
+                d.hasRoute(Route.Home::class) -> Route.Home
+                d.hasRoute(Route.Setup::class) -> Route.Setup
+                d.hasRoute(Route.MovieDetail::class) -> entry.toRoute<Route.MovieDetail>()
+                d.hasRoute(Route.SeriesDetail::class) -> entry.toRoute<Route.SeriesDetail>()
+                d.hasRoute(Route.PersonDetail::class) -> entry.toRoute<Route.PersonDetail>()
+                else -> null
+            }
+        }
     }
 }
 

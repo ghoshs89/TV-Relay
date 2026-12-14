@@ -148,7 +148,10 @@ fun HomeScreen() {
     // Offer library setup once (not on kids profiles). Then honour the chosen start screen.
     LaunchedEffect(Unit) {
         val st = app.store.settings
+        // Once per app start: Home is composed again after each detail page, and Back out of setup must stay out.
         if (!st.setupDone && app.session.profile?.kids != true) {
+            if (app.session.setupOffered) return@LaunchedEffect
+            app.session.setupOffered = true
             nav.push(Route.Setup)
         } else if (!app.session.autoStartDone) {
             when (st.startScreen) {
@@ -169,23 +172,13 @@ fun HomeScreen() {
         }
     }
 
-    // Poll GitHub for new builds while Relay is open; announce each new version once.
-    LaunchedEffect(Unit) {
-        while (true) {
-            Updater.check(app.http, quiet = true, includePrereleases = app.store.settings.includePrereleases)
-            val s = Updater.state
-            if (s is UpdateState.Available && s.info.versionCode != Updater.announcedCode) {
-                Updater.announcedCode = s.info.versionCode
-                Updater.dialogOpen = true
-            }
-            delay(30 * 60_000L)
-        }
-    }
+    // New builds are polled in AppRoot (Home is unmounted under detail pages).
     if (Updater.dialogOpen) UpdateDialog()
 
     var crashPrompt by remember { mutableStateOf(false) }
     LaunchedEffect(app.session.profileId) {
-        if (!crashPrompt && app.telemetry.configured && app.session.profile?.kids != true) {
+        if (!crashPrompt && !app.session.crashChecked && app.telemetry.configured && app.session.profile?.kids != true) {
+            app.session.crashChecked = true
             val crashAt = AppLog.lastCrash()
             if (crashAt != null && crashAt > app.telemetry.lastPromptedCrashAt) {
                 crashPrompt = true

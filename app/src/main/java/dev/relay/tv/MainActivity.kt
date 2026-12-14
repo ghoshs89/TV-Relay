@@ -39,6 +39,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.toRoute
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AddonInstallIntent
 import dev.relay.tv.data.AppLog
@@ -209,7 +212,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
                 if (first) first = false else if (nav.stack.lastOrNull() == Route.Home) {
                     val memory = app.ui.activeFocus()
                     memory.restoreDeparture()
-                } else nav.memory(nav.stack.lastIndex, app.ui.focus).restoreDeparture()
+                } else nav.topMemory(app.ui.focus).restoreDeparture()
             }
         }
         owner?.lifecycle?.addObserver(obs)
@@ -221,55 +224,102 @@ fun AppRoot(navigation: RelayNavigationModel) {
         return
     }
 
-    BackHandler(enabled = nav.stack.size > 1) { nav.pop(ui.focus, ui.activeFocus()) }
+    val controller = androidx.navigation.compose.rememberNavController()
+    nav.controller = controller
+    val backStack by controller.currentBackStack.collectAsState()
+    val current by controller.currentBackStackEntryAsState()
+    LaunchedEffect(backStack) {
+        val routes = backStack.mapNotNull { Nav.routeOf(it) }
+        if (routes.isNotEmpty()) nav.stack = routes
+    }
+
+    // Android ended the process while a profile's screen was open: Navigation Compose restored the stack, so
+    // reopen the same profile (it was already chosen) unless it is protected, then its browsing state.
+    val needsProfile = nav.stack.any { it.needsProfile && it != Route.Setup } && app.session.profile == null
+    if (needsProfile) {
+        val last = app.store.profiles.firstOrNull { it.id == app.store.lastProfileId }
+        if (last != null && last.pin.isNullOrBlank() && app.store.account != null) {
+            app.session.profile = last
+            app.ui = UiState()
+            navigation.restoreBrowseState(last.id)
+        } else {
+            LaunchedEffect(Unit) { nav.reset(if (app.store.account == null) Route.Login else Route.Profiles) }
+        }
+    }
 
     // Nothing underneath (Home, the profile picker, sign-in): Back would close the app, so ask first.
     // Back or a tap outside the question means stay; closing takes a deliberate choice.
     var confirmExit by remember { mutableStateOf(false) }
     BackHandler(enabled = nav.stack.size == 1 && (isTv || nav.stack.last() != Route.Home)) { confirmExit = true }
 
+    // Poll GitHub for new builds while Relay is open; announce each new version once. (Here, not on Home,
+    // which is unmounted under detail pages.)
+    LaunchedEffect(Unit) {
+        while (true) {
+            dev.relay.tv.update.Updater.check(app.http, quiet = true, includePrereleases = app.store.settings.includePrereleases)
+            val s = dev.relay.tv.update.Updater.state
+            if (s is dev.relay.tv.update.UpdateState.Available && s.info.versionCode != dev.relay.tv.update.Updater.announcedCode) {
+                dev.relay.tv.update.Updater.announcedCode = s.info.versionCode
+                dev.relay.tv.update.Updater.dialogOpen = true
+            }
+            kotlinx.coroutines.delay(30 * 60_000L)
+        }
+    }
+
     CompositionLocalProvider(LocalNav provides nav) {
         // Phones draw edge to edge on Android 15: keep content clear of the status and gesture bars.
         // TVs report no insets, so nothing moves there.
         Box(Modifier.fillMaxSize().relayTestTags().background(Palette.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val top = nav.stack.lastIndex
-            nav.stack.forEachIndexed { i, route ->
-                // Home and the immediate parent route stay composed underneath detail pages so scroll and focus survive "back".
-                if (i >= top - 1 || route == Route.Home) {
-                    key(i) {
-                        CompositionLocalProvider(
-                            LocalFocusEnabled provides (i == top),
-                            LocalFocusMemory provides nav.memory(i, ui.focus),
-                        ) {
-                            Box(Modifier.fillMaxSize().background(Palette.bg)) {
-                                if (route != Route.Home) FocusRestorer()
-                                when (route) {
-                                    Route.Login -> LoginScreen(
-                                        onDone = { nav.reset(Route.Profiles) },
-                                        onCancel = if (nav.stack.size > 1) ({ nav.pop(ui.focus, ui.activeFocus()) }) else null,
-                                    )
-                                    Route.Profiles -> ProfilesScreen(
-                                        onPick = pick@{ p ->
-                                            val lock = app.session.profileSwitchLock(app.store)
-                                            if (lock != null && lock.profileId != p.id && lock != nav.profileSwitchApproval) {
-                                                return@pick
-                                            }
-                                            app.session.profile = p
-                                            app.store.lastProfileId = p.id
-                                            app.ui = UiState()
-                                            navigation.restoreBrowseState(p.id)
-                                            nav.reset(Route.Home)
-                                        },
-                                    )
-                                    Route.Home -> HomeScreen()
-                                    is Route.MovieDetail -> MovieDetailScreen(route.movie)
-                                    is Route.SeriesDetail -> SeriesDetailScreen(route.series)
-                                    is Route.PersonDetail -> PersonDetailScreen(route.person)
-                                    Route.Setup -> SetupScreen(onDone = { nav.pop(ui.focus, ui.activeFocus()) })
-                                }
-                            }
-                        }
+            androidx.navigation.compose.NavHost(
+                controller,
+                startDestination = nav.start,
+                enterTransition = { androidx.compose.animation.EnterTransition.None },
+                exitTransition = { androidx.compose.animation.ExitTransition.None },
+                popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+                popExitTransition = { androidx.compose.animation.ExitTransition.None },
+            ) {
+                composable<Route.Login> { entry ->
+                    Entry(nav, entry, current) {
+                        LoginScreen(
+                            onDone = { nav.reset(Route.Profiles) },
+                            onCancel = if (nav.stack.size > 1) ({ nav.pop(ui.focus, ui.activeFocus()) }) else null,
+                        )
                     }
+                }
+                composable<Route.Profiles> { entry ->
+                    Entry(nav, entry, current) {
+                        ProfilesScreen(
+                            onPick = pick@{ p ->
+                                val lock = app.session.profileSwitchLock(app.store)
+                                if (lock != null && lock.profileId != p.id && lock != nav.profileSwitchApproval) {
+                                    return@pick
+                                }
+                                app.session.profile = p
+                                app.store.lastProfileId = p.id
+                                app.ui = UiState()
+                                navigation.restoreBrowseState(p.id)
+                                nav.reset(Route.Home)
+                            },
+                        )
+                    }
+                }
+                composable<Route.Home> { entry ->
+                    Entry(nav, entry, current, home = true) { if (app.session.profile != null) HomeScreen() }
+                }
+                composable<Route.MovieDetail> { entry ->
+                    val id = entry.toRoute<Route.MovieDetail>().id
+                    Entry(nav, entry, current) { Resolved({ app.catalog.movieById[id] }) { MovieDetailScreen(it) } }
+                }
+                composable<Route.SeriesDetail> { entry ->
+                    val id = entry.toRoute<Route.SeriesDetail>().id
+                    Entry(nav, entry, current) { Resolved({ app.catalog.seriesById[id] }) { SeriesDetailScreen(it) } }
+                }
+                composable<Route.PersonDetail> { entry ->
+                    val person = entry.toRoute<Route.PersonDetail>().person
+                    Entry(nav, entry, current) { PersonDetailScreen(person) }
+                }
+                composable<Route.Setup> { entry ->
+                    Entry(nav, entry, current) { SetupScreen(onDone = { nav.pop(ui.focus, ui.activeFocus()) }) }
                 }
             }
             ReminderCenter.due?.let { ReminderDialog(it) }
@@ -428,3 +478,50 @@ private fun AddonInstallHost() {
     }
 }
 
+
+
+/**
+ * One back stack entry: only the top entry takes focus; it gets its own focus memory (Home uses the
+ * browsing state's) and a Back handler that pops with focus restore. Screens' own Back handlers are
+ * composed after this one, so they still close their panels first.
+ */
+@Composable
+private fun Entry(
+    nav: Nav,
+    entry: androidx.navigation.NavBackStackEntry,
+    current: androidx.navigation.NavBackStackEntry?,
+    home: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val app = RelayApp.instance
+    val ui = app.ui
+    val memory = if (home) ui.focus else nav.entryMemory(entry)
+    val top = current == null || current.id == entry.id
+    BackHandler(enabled = top && nav.stack.size > 1) { nav.pop(ui.focus, ui.activeFocus()) }
+    CompositionLocalProvider(LocalFocusEnabled provides top, LocalFocusMemory provides memory) {
+        Box(Modifier.fillMaxSize().background(Palette.bg)) {
+            if (!home) FocusRestorer()
+            content()
+        }
+    }
+}
+
+/** A detail page for a title looked up again by id (after the stack was restored, the catalog may still be loading). */
+@Composable
+private fun <T : Any> Resolved(lookup: () -> T?, content: @Composable (T) -> Unit) {
+    val app = RelayApp.instance
+    val nav = LocalNav.current
+    val found = remember(app.catalog.libraryVersion, app.catalog.loading) { lookup() }
+    if (found != null) {
+        content(found)
+    } else {
+        LaunchedEffect(app.catalog.loading, app.catalog.libraryVersion) {
+            // Gone from the library (or a kids profile can't see it): leave the page once loading has finished.
+            kotlinx.coroutines.delay(400)
+            if (!app.catalog.loading && lookup() == null) nav.pop(app.ui.focus, app.ui.activeFocus())
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("Loading…", color = Palette.dim)
+        }
+    }
+}
