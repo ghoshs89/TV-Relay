@@ -481,6 +481,7 @@ fun Focusable(
     LaunchedEffect(focused) {
         if (focused) {
             hadFocus = true
+            latestOnFocused()
         }
         if (focused || hadFocus) scale.animateTo(if (focused) scaleOnFocus else 1f)
     }
@@ -502,7 +503,6 @@ fun Focusable(
                 if (enabled) {
                     if (key != null) memory.onFocusChanged(key, it.isFocused)
                     else if (it.isFocused) FocusProbe.lastKey = FocusProbe.NO_KEY
-                    if (it.isFocused) latestOnFocused()
                 }
             }
             .then(
@@ -619,13 +619,18 @@ fun FocusRestorer() {
         if (!enabled || !remote || !memory.consumeRestore()) return@LaunchedEffect
         val nearestRows = memory.restoreRows
         val target = if (nearestRows.isEmpty()) memory.restoreKey ?: memory.lastKey else null
-        if (target != null && !memory.hasTarget(target)) memory.prepareRestore?.invoke(target)
         if (target == null && memory.fallbackPrefix == null && nearestRows.isEmpty() && memory.onRestoreMissing == null) return@LaunchedEffect
-        val ready = kotlinx.coroutines.withTimeoutOrNull(1500) {
-            androidx.compose.runtime.snapshotFlow {
-                memory.registrationVersion
-                window.isWindowFocused && (target == null || memory.hasTarget(target))
-            }.first { it }
+        val ready = kotlinx.coroutines.withTimeoutOrNull(2500) {
+            androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
+            withFrameNanos { }
+            if (target != null && !memory.hasTarget(target)) {
+                // Allow the parent route's existing scroll state to lay out before moving its list.
+                kotlinx.coroutines.withTimeoutOrNull(150) {
+                    androidx.compose.runtime.snapshotFlow { memory.hasRegisteredTarget(target) }.first { it }
+                }
+                if (!memory.hasTarget(target)) memory.prepareRestore?.invoke(target)
+                androidx.compose.runtime.snapshotFlow { memory.hasRegisteredTarget(target) }.first { it }
+            }
         }
         if (ready == null && !window.isWindowFocused) return@LaunchedEffect
         // Registration can precede attachment. Allow a few frames for the same

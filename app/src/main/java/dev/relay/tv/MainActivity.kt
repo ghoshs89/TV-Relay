@@ -217,7 +217,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
         return
     }
 
-    BackHandler(enabled = nav.stack.size > 1) { nav.pop(ui.focus) }
+    BackHandler(enabled = nav.stack.size > 1) { nav.pop(ui.focus, ui.activeFocus()) }
 
     // Nothing underneath (Home, the profile picker, sign-in): Back would close the app, so ask first.
     // Back or a tap outside the question means stay; closing takes a deliberate choice.
@@ -242,7 +242,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
                                 when (route) {
                                     Route.Login -> LoginScreen(
                                         onDone = { nav.reset(Route.Profiles) },
-                                        onCancel = if (nav.stack.size > 1) ({ nav.pop(ui.focus) }) else null,
+                                        onCancel = if (nav.stack.size > 1) ({ nav.pop(ui.focus, ui.activeFocus()) }) else null,
                                     )
                                     Route.Profiles -> ProfilesScreen(
                                         onPick = pick@{ p ->
@@ -261,7 +261,7 @@ fun AppRoot(navigation: RelayNavigationModel) {
                                     is Route.MovieDetail -> MovieDetailScreen(route.movie)
                                     is Route.SeriesDetail -> SeriesDetailScreen(route.series)
                                     is Route.PersonDetail -> PersonDetailScreen(route.person)
-                                    Route.Setup -> SetupScreen(onDone = { nav.pop(ui.focus) })
+                                    Route.Setup -> SetupScreen(onDone = { nav.pop(ui.focus, ui.activeFocus()) })
                                 }
                             }
                         }

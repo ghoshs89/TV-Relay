@@ -326,18 +326,14 @@ fun HomeScreen() {
         Column(Modifier.fillMaxSize()) {
           Box(Modifier.weight(1f).fillMaxWidth()) {
             val tabMemory = ui.tabFocus(ui.tab)
-            val focusEnabled = LocalFocusEnabled.current
-            LaunchedEffect(ui.focus.restoreTick, focusEnabled) {
-                if (focusEnabled && ui.focus.consumeRestore()) ui.activeFocus().scheduleRestore()
-            }
             CompositionLocalProvider(LocalFocusMemory provides tabMemory) {
                 DisposableEffect(tabMemory, activeDest, tv) {
-                if (tv) tabMemory.onRestoreMissing = {
-                    requesters.getValue(activeDest).requestFocus()
+                    if (tv && ui.tab == Tabs.HOME) tabMemory.onRestoreMissing = {
+                        runCatching { requesters.getValue(activeDest).requestFocus() }
+                    }
+                    onDispose { tabMemory.onRestoreMissing = null }
                 }
-                onDispose { tabMemory.onRestoreMissing = null }
-            }
-            key(ui.tab) { FocusRestorer() }
+                key(ui.tab) { FocusRestorer() }
                 when (ui.tab) {
                     Tabs.HOME -> HomeTab()
                     Tabs.LIVE -> Padded { LiveTab() }

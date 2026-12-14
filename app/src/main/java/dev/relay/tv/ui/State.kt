@@ -268,6 +268,11 @@ class FocusMemory {
 
     internal fun hasTarget(key: String): Boolean = requesters.containsKey(key)
 
+    internal fun hasRegisteredTarget(key: String): Boolean {
+        registrationVersion
+        return hasTarget(key)
+    }
+
     internal fun hasAnyTarget(): Boolean = requesters.isNotEmpty()
 
     fun register(key: String, requester: FocusRequester, row: Any? = null) {
@@ -370,11 +375,12 @@ class Nav(start: Route) {
     }
 
     /** Closes the top screen and asks the one underneath to put focus back where it was. */
-    fun pop(home: FocusMemory) {
+    fun pop(home: FocusMemory, activeHome: FocusMemory = home) {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
             memories.removeAt(memories.lastIndex)
-            memory(stack.lastIndex, home).scheduleRestore()
+            if (stack.lastOrNull() == Route.Home) activeHome.scheduleRestore()
+            else memory(stack.lastIndex, home).scheduleRestore()
         }
     }
 

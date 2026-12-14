@@ -215,12 +215,8 @@ class DocumentationScreenshotsTest {
                 } finally {
                     send(android.view.KeyEvent.ACTION_UP)
                 }
-                val remove = device.wait(Until.findObject(By.text("Remove from Continue watching")), 5_000)
-                    ?: error("Continue watching options must offer Remove")
-                remove.click()
-                val confirm = device.wait(Until.findObject(By.text("Remove")), 5_000)
-                    ?: error("Removal must ask for confirmation")
-                confirm.click()
+                compose.onNodeWithText("Remove from Continue watching").performScrollTo().performClick()
+                compose.onNodeWithText("Remove", substring = false).performClick()
                 val previousIndex = app.catalog.movies.take(3).indexOfFirst { "cw:movie:${it.id}" == originalCard }
                 check(previousIndex >= 0) { "Expected a seeded Continue watching card" }
                 val remaining = app.catalog.movies.take(3).filterIndexed { index, _ -> index != previousIndex }
