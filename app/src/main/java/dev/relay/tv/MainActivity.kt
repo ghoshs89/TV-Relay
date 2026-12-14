@@ -523,6 +523,7 @@ private fun Entry(
                     label = { if (home) "tab ${ui.tab}" else (nav.stack.lastOrNull()?.let { it::class.simpleName } ?: "screen") },
                     recover = { if (home) ui.activeFocus().restoreOrFirst() else memory.restoreOrFirst() },
                     onKey = if (home) ({ dev.relay.tv.ui.FocusRescue.sidebar?.invoke() == true }) else null,
+                    focusMemory = if (home) ({ ui.activeFocus() }) else null,
                 ),
         ) {
             if (!home) FocusRestorer()

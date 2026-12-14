@@ -116,6 +116,7 @@ import dev.relay.tv.data.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -710,13 +711,21 @@ object FocusRescue {
  * never polls frames.
  */
 @Composable
-fun Modifier.focusGuard(active: Boolean, label: () -> String, recover: () -> Boolean, onKey: (() -> Boolean)? = null): Modifier {
+fun Modifier.focusGuard(
+    active: Boolean,
+    label: () -> String,
+    recover: () -> Boolean,
+    onKey: (() -> Boolean)? = null,
+    /** The memory the screen's controls register in (Home: the current tab's). */
+    focusMemory: (() -> FocusMemory)? = null,
+): Modifier {
     val tv = rememberIsTv()
     var has by remember { mutableStateOf(false) }
     var hadFocus by remember { mutableStateOf(false) }
     var lastKeyBefore by remember { mutableStateOf<String?>(null) }
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
-    val memory = LocalFocusMemory.current
+    val entryMemory = LocalFocusMemory.current
+    val memory = focusMemory?.invoke() ?: entryMemory
     val latestRecover by rememberUpdatedState(recover)
     val latestOnKey by rememberUpdatedState(onKey)
     val latestLabel by rememberUpdatedState(label)
@@ -755,6 +764,21 @@ fun Modifier.focusGuard(active: Boolean, label: () -> String, recover: () -> Boo
                 "Focus was lost on ${latestLabel()} (last ${lastKeyBefore ?: "none"}); " +
                     if (fallback) "nothing in the page could take it, so it went to the sidebar" else "the next key will place it",
             )
+        }
+    }
+    // Rows added above the focused card (recommendations arriving) push it out of sight while it keeps focus,
+    // which looks exactly like lost focus. After each change to the screen's controls, once things settle and
+    // the viewer hasn't moved, focus goes to the first control on screen.
+    LaunchedEffect(tv, active, memory) {
+        if (!tv || !active) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.collectLatest {
+            delay(400)
+            if (!has || !window.isWindowFocused || !memory.focusedOffScreen()) return@collectLatest
+            val input = NavigationInput.version
+            delay(250)
+            if (NavigationInput.version != input || !has || !memory.focusedOffScreen()) return@collectLatest
+            val from = memory.describe()
+            if (latestRecover()) AppLog.d("Focus", "${latestLabel()}: $from was pushed off screen; focus moved to ${memory.describe()}")
         }
     }
     return this

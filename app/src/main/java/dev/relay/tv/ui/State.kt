@@ -275,6 +275,9 @@ class FocusMemory {
         return focusedKey == key
     }
 
+    /** The focused control was pushed out of sight (rows added above it while it kept focus). */
+    internal fun focusedOffScreen(): Boolean = focusedKey?.let { visibility[it]?.invoke() == false } ?: false
+
     /** For the log: the focused key, whether it is on screen, and how many controls are registered. */
     fun describe(): String {
         val k = focusedKey ?: return "nothing (last ${lastKey ?: "none"}, ${requesters.size} controls)"
