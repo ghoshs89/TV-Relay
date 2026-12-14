@@ -1144,7 +1144,7 @@ fun TvTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = singleLine,
         maxLines = if (singleLine) 1 else 4,
         enabled = LocalFocusEnabled.current,

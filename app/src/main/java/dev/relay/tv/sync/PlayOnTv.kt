@@ -135,19 +135,31 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
     /** Main thread: decide, then start playing. */
     private fun play(c: PlayCommand): Pair<Int, String> {
         val name = app.sync.screenName()
-        front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val caller = front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
             ?: return 409 to "Relay isn't open on $name."
         val decision = PlayDecider.decide(c, lookups(), name)
         AppLog.i("PlayOnTv", "Request from ${c.from.take(4)}: ${c.kind} '${c.title}' → ${decision::class.simpleName}")
         if (decision is PlayDecision.Refuse) return 409 to decision.reason
-        // A film already playing here keeps its place before the new item takes over; use Application context
-        // so starting the next item never touches the finishing PlayerActivity.
-        PlayerActivity.current?.get()?.finishForHandover()
+        // Start the next item from the foreground Activity before closing any existing PlayerActivity, so
+        // Android TV doesn't block the launch as a background start or abort async episode handover.
+        val prev = PlayerActivity.current?.get()
         when (decision) {
-            is PlayDecision.Live -> Playback.live(app, decision.channels, decision.index)
-            is PlayDecision.Film -> Playback.movie(app, decision.movie, decision.movie.ext, decision.positionMs)
-            is PlayDecision.Episode -> app.appScope.launch { Playback.resumeEpisode(app, decision.entry, decision.positionMs) }
-            is PlayDecision.Catchup -> Playback.catchup(app, decision.channel, decision.programme, decision.positionMs)
+            is PlayDecision.Live -> {
+                Playback.live(caller, decision.channels, decision.index)
+                prev?.finishForHandover()
+            }
+            is PlayDecision.Film -> {
+                Playback.movie(caller, decision.movie, decision.movie.ext, decision.positionMs)
+                prev?.finishForHandover()
+            }
+            is PlayDecision.Episode -> app.appScope.launch {
+                Playback.resumeEpisode(caller, decision.entry, decision.positionMs)
+                prev?.finishForHandover()
+            }
+            is PlayDecision.Catchup -> {
+                Playback.catchup(caller, decision.channel, decision.programme, decision.positionMs)
+                prev?.finishForHandover()
+            }
             is PlayDecision.Refuse -> Unit
         }
         return 200 to "Playing on $name"
@@ -232,6 +244,7 @@ object PlayOnTvClient {
                 Answer(r.code == 200, text.ifBlank { "${tv.name} answered in a way Relay doesn't understand (${r.code})." })
             }
         } catch (e: IOException) {
+            AppLog.w("PlayOnTv", "Send to ${tv.name} (${tv.host}:${tv.port}) failed", e)
             Answer(false, "Couldn't reach ${tv.name}. Both need to be on the same Wi-Fi, with Relay open on the TV.")
         }
     }

@@ -221,14 +221,16 @@ class TvNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
             Thread.sleep(2_000)
-            var opened: androidx.test.uiautomator.UiObject2? = null
-            repeat(3) {
-                if (opened == null) {
+            var opened = false
+            repeat(4) {
+                if (!opened) {
                     scenario.onActivity { app.ui.tab = 1 }
-                    opened = waitFor((By.textContains("Sort & filter")), 8_000)
+                    Thread.sleep(600)
+                    opened = waitFor((By.textContains("Sort & filter")), 8_000) ||
+                        onScreen().any { it.contains("Sort & filter") }
                 }
             }
-            if (opened == null) throw AssertionError("Live TV must open; showing: ${onScreen()}")
+            if (!opened) throw AssertionError("Live TV must open; showing: ${onScreen()}")
             Thread.sleep(1_200)
             // Part 1: enter content, reach Sort & filter chip, verify dialog close restores tb:filters, then Down reaches channel list.
             repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
@@ -343,15 +345,16 @@ class TvNavigationTest {
     }
 
     private fun openTab(scenario: ActivityScenario<MainActivity>, tab: Int, ready: String, name: String) {
-        var opened: androidx.test.uiautomator.UiObject2? = null
-        repeat(3) {
-            if (opened == null) {
+        var opened = false
+        repeat(4) {
+            if (!opened) {
                 scenario.onActivity { app.ui.tab = tab }
-                Thread.sleep(400)
-                opened = waitFor((By.textContains(ready)), 8_000)
+                Thread.sleep(600)
+                opened = waitFor((By.textContains(ready)), 8_000) ||
+                    onScreen().any { it.contains(ready) }
             }
         }
-        if (opened == null) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
+        if (!opened) throw AssertionError("$name: the screen must open; showing: ${onScreen()}")
         Thread.sleep(1_500)
     }
 

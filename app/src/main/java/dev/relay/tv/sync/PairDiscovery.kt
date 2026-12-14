@@ -3,10 +3,13 @@ package dev.relay.tv.sync
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dev.relay.tv.data.AppLog
 import java.net.Inet4Address
+import java.util.concurrent.Executors
 
 /** A screen that is waiting to join sync, found on the home network. */
 data class WaitingScreen(val name: String, val host: String, val port: Int)
@@ -79,6 +82,18 @@ object PairDiscovery {
         val serviceKind = type.trimEnd('.').substringBefore('.')
         val queue = ArrayDeque<NsdServiceInfo>()
         var resolving = false
+        val infoCallbacks = LinkedHashMap<String, NsdManager.ServiceInfoCallback>()
+        val infoExecutor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Executors.newSingleThreadExecutor { r -> Thread(r, "relay-nsd-info").apply { isDaemon = true } }
+        } else null
+        val multicastLock = runCatching {
+            (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                ?.createMulticastLock("relay-$tag")
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }.getOrNull()
 
         fun publish() {
             if (stopped.get()) return
@@ -86,8 +101,27 @@ object PairDiscovery {
             main.post { if (!stopped.get()) onChange(list) }
         }
 
-        // Android resolves one service at a time.
-        fun next() {
+        fun recordResolved(serviceName: String, ip: String?, port: Int, rawAttrs: Map<String, ByteArray?>?) {
+            val attrs = try {
+                rawAttrs.orEmpty().mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            var added = false
+            synchronized(lock) {
+                if (!stopped.get() && ip != null && port > 0 && serviceName.startsWith(prefix)) {
+                    found[serviceName] = FoundScreen(serviceName.removePrefix(prefix), ip, port, attrs)
+                    added = true
+                }
+            }
+            if (added) {
+                AppLog.i(tag, "Found ${serviceName.removePrefix(prefix)} at $ip:$port")
+                publish()
+            }
+        }
+
+        // Android < 34 resolves one service at a time.
+        fun next(retrying: Boolean = false) {
             if (stopped.get()) return
             val s = synchronized(lock) {
                 if (resolving || stopped.get()) return
@@ -99,27 +133,21 @@ object PairDiscovery {
                 nsd.resolveService(s, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
                         synchronized(lock) { resolving = false }
-                        if (!stopped.get()) next()
+                        if (!stopped.get()) {
+                            if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE && !retrying) {
+                                synchronized(lock) { queue.addFirst(info) }
+                                main.postDelayed({ if (!stopped.get()) next(retrying = true) }, 250)
+                            } else {
+                                next()
+                            }
+                        }
                     }
 
                     override fun onServiceResolved(info: NsdServiceInfo) {
-                        if (stopped.get()) {
-                            synchronized(lock) { resolving = false }
-                            return
-                        }
+                        synchronized(lock) { resolving = false }
+                        if (stopped.get()) return
                         val ip = (info.host as? Inet4Address)?.hostAddress
-                        val attrs = try {
-                            info.attributes.orEmpty().mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
-                        } catch (_: Exception) {
-                            emptyMap()
-                        }
-                        synchronized(lock) {
-                            resolving = false
-                            if (!stopped.get() && ip != null && info.serviceName.startsWith(prefix)) {
-                                found[info.serviceName] = FoundScreen(info.serviceName.removePrefix(prefix), ip, info.port, attrs)
-                            }
-                        }
-                        publish()
+                        recordResolved(info.serviceName, ip, info.port, info.attributes)
                         if (!stopped.get()) next()
                     }
                 })
@@ -135,13 +163,50 @@ object PairDiscovery {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceFound(info: NsdServiceInfo) {
                 if (stopped.get() || !info.serviceType.contains(serviceKind)) return
-                synchronized(lock) { queue.addLast(info) }
-                next()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val exec = infoExecutor ?: return
+                    val key = info.serviceName
+                    val cb = object : NsdManager.ServiceInfoCallback {
+                        override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                            AppLog.w(tag, "Could not watch $key (error $errorCode)")
+                        }
+
+                        override fun onServiceUpdated(updated: NsdServiceInfo) {
+                            if (stopped.get()) return
+                            val ip = updated.hostAddresses.filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress
+                            recordResolved(updated.serviceName, ip, updated.port, updated.attributes)
+                        }
+
+                        override fun onServiceLost() {
+                            if (stopped.get()) return
+                            synchronized(lock) { found.remove(key) }
+                            publish()
+                        }
+
+                        override fun onServiceInfoCallbackUnregistered() = Unit
+                    }
+                    val prev = synchronized(lock) {
+                        if (stopped.get()) return
+                        infoCallbacks.put(key, cb)
+                    }
+                    if (prev != null) runCatching { nsd.unregisterServiceInfoCallback(prev) }
+                    runCatching { nsd.registerServiceInfoCallback(info, exec, cb) }
+                        .onFailure { AppLog.w(tag, "Could not resolve $key", it) }
+                } else {
+                    synchronized(lock) { queue.addLast(info) }
+                    next()
+                }
             }
 
             override fun onServiceLost(info: NsdServiceInfo) {
                 if (stopped.get()) return
-                synchronized(lock) { found.remove(info.serviceName) }
+                val cb = synchronized(lock) {
+                    found.remove(info.serviceName)
+                    infoCallbacks.remove(info.serviceName)
+                }
+                if (cb != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching { nsd.unregisterServiceInfoCallback(cb) }
+                }
                 publish()
             }
         }
@@ -149,15 +214,27 @@ object PairDiscovery {
             nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
             AppLog.w(tag, "Could not look for screens", e)
+            runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
+            infoExecutor?.shutdownNow()
             return {}
         }
         return {
             stopped.set(true)
             synchronized(lock) { queue.clear() }
+            val cbs = synchronized(lock) {
+                val copy = infoCallbacks.values.toList()
+                infoCallbacks.clear()
+                copy
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                cbs.forEach { cb -> runCatching { nsd.unregisterServiceInfoCallback(cb) } }
+            }
+            infoExecutor?.shutdownNow()
             try {
                 nsd.stopServiceDiscovery(listener)
             } catch (_: Exception) {
             }
+            runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
         }
     }
 }
