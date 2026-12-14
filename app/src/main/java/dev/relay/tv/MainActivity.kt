@@ -1,54 +1,74 @@
 package dev.relay.tv
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import dev.relay.tv.data.AddonClient
+import dev.relay.tv.data.AddonInstallIntent
+import dev.relay.tv.data.AppLog
+import dev.relay.tv.tv.WatchNext
 import dev.relay.tv.ui.ExitDialog
 import dev.relay.tv.ui.FocusRestorer
 import dev.relay.tv.ui.HomeScreen
+import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.LocalFocusEnabled
 import dev.relay.tv.ui.LocalFocusMemory
 import dev.relay.tv.ui.LocalNav
-import dev.relay.tv.ui.LongPressGuard
 import dev.relay.tv.ui.LoginScreen
+import dev.relay.tv.ui.LongPressGuard
 import dev.relay.tv.ui.MovieDetailScreen
 import dev.relay.tv.ui.Nav
 import dev.relay.tv.ui.Palette
 import dev.relay.tv.ui.PersonDetailScreen
+import dev.relay.tv.ui.PillButton
 import dev.relay.tv.ui.ProfilesScreen
+import dev.relay.tv.ui.RelayTheme
 import dev.relay.tv.ui.ReminderCenter
 import dev.relay.tv.ui.ReminderDialog
-import dev.relay.tv.ui.RelayTheme
 import dev.relay.tv.ui.Route
 import dev.relay.tv.ui.SeriesDetailScreen
 import dev.relay.tv.ui.SetupScreen
-import dev.relay.tv.tv.WatchNext
 import dev.relay.tv.ui.SplashScreen
+import dev.relay.tv.ui.TvDialog
+import dev.relay.tv.ui.Type
 import dev.relay.tv.ui.UiState
+import dev.relay.tv.ui.rememberParentGate
 import kotlinx.coroutines.launch
 
 class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandle) : androidx.lifecycle.ViewModel() {
@@ -82,7 +102,10 @@ class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandl
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) takeResumeLink(intent)
+        if (savedInstanceState == null) {
+            takeResumeLink(intent)
+            takeAddonInstallLink(intent)
+        }
         dev.relay.tv.data.FrameWatch.attach(window)
         val navigation = androidx.lifecycle.ViewModelProvider(this)[RelayNavigationModel::class.java]
         setContent {
@@ -120,7 +143,7 @@ class MainActivity : ComponentActivity() {
 
     /** Drops what is left of a long press that already acted (see [LongPressGuard]). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount)) return true
+        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) return true
         if (event.action == android.view.KeyEvent.ACTION_DOWN) dev.relay.tv.ui.NavigationInput.onKeyDown()
         return super.dispatchKeyEvent(event)
     }
@@ -128,11 +151,22 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeResumeLink(intent)
+        takeAddonInstallLink(intent)
     }
 
     /** "Continue watching" on the TV home screen opens relay://resume links. */
     private fun takeResumeLink(intent: Intent?) {
         WatchNext.parse(intent?.data)?.let { RelayApp.instance.pendingResume = it }
+    }
+
+    /** Captures incoming stremio:// add-on install links in memory only (never SavedStateHandle, never logged). */
+    private fun takeAddonInstallLink(intent: Intent?) {
+        if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val raw = intent.dataString ?: return
+        if (raw.startsWith("stremio://", ignoreCase = true)) {
+            RelayApp.instance.pendingAddonInstall.value = raw
+        }
     }
 }
 
@@ -232,6 +266,156 @@ fun AppRoot(navigation: RelayNavigationModel) {
             }
             ReminderCenter.due?.let { ReminderDialog(it) }
             if (confirmExit) ExitDialog(onStay = { confirmExit = false }, onClose = { confirmExit = false; activity?.finish() })
+            AddonInstallHost()
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddonInstallHost() {
+    val app = RelayApp.instance
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pendingRaw by app.pendingAddonInstall.collectAsState()
+    val gate = rememberParentGate()
+    var approvedParsed by remember { mutableStateOf<AddonInstallIntent.Parsed?>(null) }
+    var inspecting by remember { mutableStateOf(false) }
+    var inspectError by remember { mutableStateOf<String?>(null) }
+    var manifestOk by remember { mutableStateOf<AddonClient.ManifestCheck.Ok?>(null) }
+
+    fun clearAll() {
+        approvedParsed = null
+        inspecting = false
+        inspectError = null
+        manifestOk = null
+        app.pendingAddonInstall.value = null
+    }
+
+    LaunchedEffect(pendingRaw) {
+        val raw = pendingRaw ?: run {
+            approvedParsed = null
+            inspecting = false
+            inspectError = null
+            manifestOk = null
+            return@LaunchedEffect
+        }
+        val profile = app.session.profile
+        if (profile?.kids == true || app.session.profileSwitchLock(app.store) != null) {
+            Toast.makeText(ctx, "Add-on installation is not available on kids profiles", Toast.LENGTH_SHORT).show()
+            clearAll()
+            return@LaunchedEffect
+        }
+        if (app.store.account == null) {
+            Toast.makeText(ctx, "Sign in first to install add-ons", Toast.LENGTH_SHORT).show()
+            clearAll()
+            return@LaunchedEffect
+        }
+        val parsed = AddonInstallIntent.parse(raw)
+        if (parsed == null) {
+            Toast.makeText(ctx, "Unsupported or unsafe add-on link", Toast.LENGTH_SHORT).show()
+            clearAll()
+            return@LaunchedEffect
+        }
+        val existing = app.store.settings.addonUrls
+        if (parsed.baseUrl in existing) {
+            Toast.makeText(ctx, "Add-on already installed (${parsed.host})", Toast.LENGTH_SHORT).show()
+            clearAll()
+            return@LaunchedEffect
+        }
+        if (existing.size >= AddonClient.MAX_ADDONS) {
+            Toast.makeText(ctx, "Add-on limit reached (${AddonClient.MAX_ADDONS})", Toast.LENGTH_SHORT).show()
+            clearAll()
+            return@LaunchedEffect
+        }
+        gate.run("Parent PIN to install add-on") {
+            approvedParsed = parsed
+        }
+    }
+
+    val parsed = approvedParsed ?: return
+    val first = remember { FocusRequester() }
+    InitialFocus(first, parsed)
+
+    TvDialog(onDismiss = { clearAll() }, width = 600.dp) {
+        val ok = manifestOk
+        when {
+            ok != null -> {
+                val m = ok.manifest
+                Text("Install ${m.name}?", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                val metaLine = buildString {
+                    append(parsed.host)
+                    if (m.version.isNotBlank()) append(" · v${m.version}")
+                }
+                Text(metaLine, fontSize = Type.small, color = Palette.dim)
+                val caps = listOfNotNull(
+                    if (m.streams) "Streams" else null,
+                    if (m.subtitles) "Subtitles" else null,
+                ).joinToString(" · ")
+                if (caps.isNotBlank()) {
+                    Text("Capabilities: $caps", fontSize = Type.small, color = Palette.accent)
+                }
+                if (m.description.isNotBlank()) {
+                    Text(m.description, fontSize = Type.caption, color = Palette.dim, maxLines = 3)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Install", {
+                        val cur = app.store.settings.addonUrls
+                        if (parsed.baseUrl !in cur && cur.size < AddonClient.MAX_ADDONS) {
+                            app.store.settings = app.store.settings.copy(addonUrls = cur + parsed.baseUrl)
+                        }
+                        ok.meta?.let { app.store.setAddonMeta(it.id, it) }
+                        AppLog.i("Sources", "Installed add-on from link · ${parsed.host}")
+                        Toast.makeText(ctx, "Installed ${m.name}", Toast.LENGTH_SHORT).show()
+                        clearAll()
+                    }, key = "addon_intent:install", primary = true, focusRequester = first)
+                    PillButton("Cancel", { clearAll() }, key = "addon_intent:cancel2")
+                }
+            }
+            inspecting -> {
+                Text("Checking add-on…", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                Text("Inspecting ${parsed.host} manifest…", fontSize = Type.small, color = Palette.dim)
+                PillButton("Cancel", { clearAll() }, key = "addon_intent:cancel_busy", focusRequester = first)
+            }
+            inspectError != null -> {
+                Text("Couldn't inspect add-on", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                Text(inspectError.orEmpty(), fontSize = Type.small, color = Palette.danger)
+                PillButton("Close", { clearAll() }, key = "addon_intent:close_err", focusRequester = first)
+            }
+            else -> {
+                Text("Install Stremio add-on?", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                Text("Host: ${parsed.host}", fontSize = Type.body, color = Palette.text)
+                if (parsed.isLan) {
+                    Text(
+                        "LAN / Local network address — only continue if you trust this device on your home network.",
+                        fontSize = Type.small,
+                        color = Palette.danger,
+                        modifier = Modifier
+                            .background(Palette.surface2, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+                Text(
+                    "Relay will inspect the add-on manifest before installing.",
+                    fontSize = Type.small,
+                    color = Palette.dim,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Inspect add-on", {
+                        inspecting = true
+                        inspectError = null
+                        scope.launch {
+                            when (val res = app.addons.manifest(parsed.baseUrl)) {
+                                is AddonClient.ManifestCheck.Ok -> manifestOk = res
+                                is AddonClient.ManifestCheck.Rejected -> inspectError = res.reason
+                            }
+                            inspecting = false
+                        }
+                    }, key = "addon_intent:inspect", primary = true, focusRequester = first)
+                    PillButton("Cancel", { clearAll() }, key = "addon_intent:cancel1")
+                }
+            }
+        }
+    }
+}
+

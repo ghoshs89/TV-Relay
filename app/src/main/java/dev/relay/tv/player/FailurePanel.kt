@@ -17,6 +17,9 @@ class FailurePanel(
     private val context: Context,
     private val onRetry: () -> Unit,
     onNext: () -> Unit,
+    private val onChooseSource: (() -> Unit)? = null,
+    private val onPlayIptv: (() -> Unit)? = null,
+    private val onReturnToDetails: (() -> Unit)? = null,
 ) {
     /** What the first button does: Retry normally, Keep watching while the still-watching question is up. */
     private var primary: () -> Unit = onRetry
@@ -50,6 +53,24 @@ class FailurePanel(
     }
     private val retry = button("Retry") { primary() }
     private val next = button("Next channel") { onNext() }
+    private val chooseSource = button("Choose another source") { onChooseSource?.invoke() }.apply { visibility = View.GONE }
+    private val playIptv = button("Play IPTV copy") { onPlayIptv?.invoke() }.apply { visibility = View.GONE }
+    private val returnToDetails = button("Return to details") { onReturnToDetails?.invoke() }.apply { visibility = View.GONE }
+
+    private val extraRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+        addView(chooseSource)
+        addView(
+            playIptv,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = 28 },
+        )
+        addView(
+            returnToDetails,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = 28 },
+        )
+    }
 
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -70,6 +91,10 @@ class FailurePanel(
                 )
             },
         )
+        addView(
+            extraRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.tvPx(16) },
+        )
     }
 
     val showing: Boolean get() = panel.visibility == View.VISIBLE
@@ -88,8 +113,22 @@ class FailurePanel(
     }
 
     /** Shows the panel with focus on Retry. [canSkip] adds Next channel. */
-    fun show(canSkip: Boolean) {
+    fun show(
+        canSkip: Boolean,
+        canChooseSource: Boolean = false,
+        canPlayIptv: Boolean = false,
+        canReturnToDetails: Boolean = false,
+    ) {
         next.visibility = if (canSkip) View.VISIBLE else View.GONE
+        val showChoose = canChooseSource && onChooseSource != null
+        val showIptv = canPlayIptv && onPlayIptv != null
+        val showDetails = canReturnToDetails && onReturnToDetails != null
+        chooseSource.visibility = if (showChoose) View.VISIBLE else View.GONE
+        playIptv.visibility = if (showIptv) View.VISIBLE else View.GONE
+        returnToDetails.visibility = if (showDetails) View.VISIBLE else View.GONE
+        (playIptv.layoutParams as LinearLayout.LayoutParams).marginStart = if (showChoose) 28 else 0
+        (returnToDetails.layoutParams as LinearLayout.LayoutParams).marginStart = if (showChoose || showIptv) 28 else 0
+        extraRow.visibility = if (showChoose || showIptv || showDetails) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         retry.requestFocus()
     }

@@ -3,6 +3,9 @@ package dev.relay.tv
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,11 +16,14 @@ import dev.relay.tv.data.Account
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
+import dev.relay.tv.data.WatchEntry
 import dev.relay.tv.player.PlayerActivity
 import dev.relay.tv.ui.FocusProbe
 import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -609,6 +615,97 @@ class TvNavigationTest {
                 }
                 step("Tab$tab", "after switching from Home")
             }
+        }
+    }
+
+    @Test fun holdOkOnContinueWatchingOpensDialogAndStaysOpenThroughRepeatsAndRelease() {
+        signIn()
+        val movie = app.catalog.movies.first()
+        val cwKey = "cw:movie:${movie.id}"
+        val entry = WatchEntry(
+            key = "movie:${movie.id}",
+            kind = "movie",
+            title = movie.name,
+            subtitle = movie.year,
+            image = movie.poster,
+            streamId = movie.id.toString(),
+            ext = movie.ext,
+            position = 120_000L,
+            duration = 5_400_000L,
+            updated = System.currentTimeMillis(),
+        )
+        instrumentation.runOnMainSync { app.store.record(profile.id, entry) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                if (device.wait(Until.findObject(By.desc("Live TV")), 30_000) == null) {
+                    throw AssertionError("Home must open; showing: ${onScreen()}")
+                }
+                Thread.sleep(1_500)
+                // Focus the seeded Continue Watching card via D-pad.
+                repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+                val landed = pressUntil(8, { device.pressDPadRight() }) { it == cwKey }
+                assertEquals("Right from sidebar must focus seeded Continue Watching card", cwKey, landed)
+
+                val timeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+                val downTime = SystemClock.uptimeMillis()
+                instrumentation.sendKeySync(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                Thread.sleep(timeoutMs + 250L)
+
+                if (device.wait(Until.findObject(By.text("Resume")), 3_000) == null) {
+                    throw AssertionError("Long-pressing OK on Continue Watching must open options dialog; showing: ${onScreen()}")
+                }
+
+                // Remaining repeats and release of the held OK must be swallowed by LongPressGuard.
+                instrumentation.sendKeySync(
+                    KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1),
+                )
+                instrumentation.sendKeySync(
+                    KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 2),
+                )
+                instrumentation.sendKeySync(
+                    KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0),
+                )
+                Thread.sleep(500)
+
+                assertTrue(
+                    "Options dialog must remain open through repeats and release; showing: ${onScreen()}",
+                    device.findObject(By.text("Resume")) != null,
+                )
+                assertNull("PlayerActivity must NOT launch from held OK release", PlayerActivity.current?.get())
+
+                // Back closes dialog and restores focus to the cw:... card.
+                device.pressBack()
+                if (device.wait(Until.gone(By.text("Resume")), 5_000) != true) {
+                    throw AssertionError("Back must close Continue Watching options dialog")
+                }
+                repeat(20) {
+                    if (FocusProbe.lastKey != cwKey) Thread.sleep(100)
+                }
+                assertEquals("Back from options dialog must restore focus to $cwKey", cwKey, FocusProbe.lastKey)
+
+                // Hold OK again, release, then send a fresh short OK to confirm "Resume" launches PlayerActivity.
+                val downTime2 = SystemClock.uptimeMillis()
+                instrumentation.sendKeySync(KeyEvent(downTime2, downTime2, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                Thread.sleep(timeoutMs + 250L)
+                if (device.wait(Until.findObject(By.text("Resume")), 3_000) == null) {
+                    throw AssertionError("Second long-press on Continue Watching must open options dialog")
+                }
+                instrumentation.sendKeySync(
+                    KeyEvent(downTime2, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0),
+                )
+                Thread.sleep(300)
+                device.pressDPadCenter()
+
+                var launched = false
+                repeat(40) {
+                    if (PlayerActivity.current?.get() != null) launched = true
+                    if (!launched) Thread.sleep(200)
+                }
+                assertTrue("Fresh short OK on Resume must launch PlayerActivity", launched)
+                instrumentation.runOnMainSync { PlayerActivity.current?.get()?.finish() }
+            }
+        } finally {
+            instrumentation.runOnMainSync { app.store.dismiss(profile.id, entry.key) }
         }
     }
 

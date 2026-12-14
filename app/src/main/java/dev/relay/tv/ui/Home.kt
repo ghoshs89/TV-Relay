@@ -61,6 +61,9 @@ import dev.relay.tv.tv.WatchNext
 import dev.relay.tv.data.ContinueItem
 import dev.relay.tv.data.MarkActions
 import dev.relay.tv.data.ProviderNames
+import dev.relay.tv.data.SourceParser
+import dev.relay.tv.data.SourcesLookup
+import dev.relay.tv.data.toSavedSource
 
 
 @Composable
@@ -103,6 +106,9 @@ fun HomeScreen() {
 
     // "Continue watching" on the TV home screen: resume that title if it belongs to this profile.
     val resumeCtx = LocalContext.current
+    val watchNextScope = rememberCoroutineScope()
+    var watchNextRecovery by remember { mutableStateOf<Playback.ResumeResult.Failed?>(null) }
+    var watchNextSourceEntry by remember { mutableStateOf<WatchEntry?>(null) }
     LaunchedEffect(app.pendingResume, app.session.profileId) {
         val (p, k) = app.pendingResume ?: return@LaunchedEffect
         app.pendingResume = null
@@ -112,7 +118,30 @@ fun HomeScreen() {
         }
         val e = app.store.entry(p, k) ?: return@LaunchedEffect
         AppLog.i("WatchNext", "Resuming from the home screen: ${e.title}")
-        Playback.resume(resumeCtx, e)
+        val res = Playback.resumeWithSavedSource(resumeCtx, e, waitForCatalog = true)
+        if (res is Playback.ResumeResult.Failed) {
+            watchNextRecovery = res
+        }
+    }
+    watchNextRecovery?.let { fail ->
+        val pos = if (fail.entry.inProgress) fail.entry.position else 0L
+        ResumeSourceRecoveryDialog(
+            title = fail.entry.title,
+            reason = fail.reason,
+            onTryAgain = {
+                watchNextScope.launch {
+                    val res = Playback.resumeWithSavedSource(resumeCtx, fail.entry, positionMs = pos)
+                    if (res is Playback.ResumeResult.Failed) watchNextRecovery = res
+                }
+            },
+            onChooseAnother = { watchNextSourceEntry = fail.entry },
+            onPlayIptv = { playIptvForEntry(app, watchNextScope, resumeCtx, fail.entry, pos) },
+            onDismiss = { watchNextRecovery = null },
+        )
+    }
+    watchNextSourceEntry?.let { entry ->
+        val pos = if (entry.inProgress) entry.position else 0L
+        EntrySourcesSheet(app, resumeCtx, watchNextScope, entry, pos) { watchNextSourceEntry = null }
     }
 
     // Offer library setup once (not on kids profiles). Then honour the chosen start screen.
@@ -486,12 +515,34 @@ fun HomeTab() {
         }
     }
 
-    val resume: (WatchEntry) -> Unit = { e ->
-        val sid = e.seriesId
-        if (e.kind == "episode" && sid != null) {
-            scope.launch { Playback.resumeEpisode(ctx, e, if (e.inProgress) e.position else 0) }
-        } else {
-            Playback.resume(ctx, e)
+    var recoveryFailed by remember(pid) { mutableStateOf<Pair<Playback.ResumeResult.Failed, Long>?>(null) }
+    var sourcePickerEntry by remember(pid) { mutableStateOf<Pair<WatchEntry, Long>?>(null) }
+    recoveryFailed?.let { (fail, pos) ->
+        ResumeSourceRecoveryDialog(
+            title = fail.entry.title,
+            reason = fail.reason,
+            onTryAgain = {
+                scope.launch {
+                    val res = Playback.resumeWithSavedSource(ctx, fail.entry, positionMs = pos)
+                    if (res is Playback.ResumeResult.Failed) recoveryFailed = res to pos
+                }
+            },
+            onChooseAnother = { sourcePickerEntry = fail.entry to pos },
+            onPlayIptv = { playIptvForEntry(app, scope, ctx, fail.entry, pos) },
+            onDismiss = { recoveryFailed = null },
+        )
+    }
+    sourcePickerEntry?.let { (entry, pos) ->
+        EntrySourcesSheet(app, ctx, scope, entry, pos) { sourcePickerEntry = null }
+    }
+
+    val resume: (WatchEntry, Long?) -> Unit = { e, overridePos ->
+        val pos = overridePos ?: if (e.inProgress) e.position else 0L
+        scope.launch {
+            val res = Playback.resumeWithSavedSource(ctx, e, positionMs = pos)
+            if (res is Playback.ResumeResult.Failed) {
+                recoveryFailed = res to pos
+            }
         }
     }
 
@@ -508,11 +559,42 @@ fun HomeTab() {
     fun play(item: ContinueItem) {
         val e = item.entry
         if (app.session.profileId != pid || !allowsRef(heroOf(app, e).ref)) return
-        if (item.next == null) resume(e) else {
-            val series = catalog.seriesById[item.next.seriesId] ?: return
-            val all = dev.relay.tv.data.UpNext.ordered(suggestions.episodesOf(series.id).orEmpty())
-            val i = all.indexOfFirst { it.id == e.streamId }
-            if (i >= 0) Playback.episodes(ctx, series, all, i, 0)
+        if (item.next == null) {
+            resume(e, null)
+        } else {
+            scope.launch {
+                val series = catalog.seriesById[item.next.seriesId] ?: return@launch
+                val all = dev.relay.tv.data.UpNext.ordered(suggestions.episodesOf(series.id).orEmpty())
+                val i = all.indexOfFirst { it.id == e.streamId }
+                if (i < 0) return@launch
+                val prevSource = history.firstOrNull { it.seriesId == series.id && it.kind == "episode" && it.key != e.key }?.source
+                if (prevSource?.bingeGroup != null && prevSource.addonId != null && sourcesEnabled()) {
+                    val ep = all[i]
+                    val tmdbKey = st.tmdbKey
+                    val tmdbInfo = app.tmdb.cachedOrDisk(true, series.tmdbId, series.name, series.year)
+                        ?: tmdbKey.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, true, series.tmdbId, series.name, series.year) }
+                    val imdbId = prevSource.imdbId ?: app.tmdb.imdbId(tmdbKey, true, tmdbInfo)
+                    val query = SourcesLookup.Query(
+                        tv = true, title = series.name, year = series.year, imdbId = imdbId,
+                        season = ep.season, episode = ep.number,
+                        altTitles = app.tmdb.titles(tmdbKey, true, tmdbInfo),
+                    )
+                    val resolved = app.sourcesLookup.resolveBingeNext(
+                        prev = prevSource, query = query, torboxKey = st.torboxKey,
+                        addonUrls = st.addonUrls, disabledAddonIds = st.disabledAddonIds,
+                    )
+                    if (resolved != null) {
+                        val (src, play) = resolved
+                        val label = "${src.originName} · ${SourceParser.badge(src.traits)}"
+                        Playback.episodesFromSource(
+                            ctx, series, all, i, 0L, play.url, play.headers, label,
+                            sourceChoice = src.toSavedSource(imdbId), bingeMatch = prevSource, imdbId = imdbId,
+                        )
+                        return@launch
+                    }
+                }
+                Playback.episodes(ctx, series, all, i, 0)
+            }
         }
     }
     val tv = rememberIsTv()
@@ -562,17 +644,34 @@ fun HomeTab() {
         }
         PillButton("Close", { seeAll = false })
     }
-    combined.firstOrNull { it.key == selected }?.let { item ->
+    val separateUpNextItems = remember(upNext, combine, catalog.libraryVersion) {
+        if (combine) emptyList()
+        else upNext.mapNotNull { u -> catalog.seriesById[u.seriesId]?.let { ContinueItem(MarkActions.episodeEntry(it, u.episode), u) } }
+    }
+    (combined + separateUpNextItems).firstOrNull { it.key == selected }?.let { item ->
         val e = item.entry
         val ref = heroOf(app, e).ref ?: return@let
         val ep = item.next?.episode ?: e.seriesId?.let { id -> suggestions.episodesOf(id)?.find { it.id == e.streamId } }
-        val first = remember { FocusRequester() }
-        InitialFocus(first)
+        val first = remember(item.key) { FocusRequester() }
+        val lastSourceText = e.source?.let { src ->
+            val lbl = src.sourceLabel?.takeIf { it.isNotBlank() }
+                ?: src.originName.takeIf { it.isNotBlank() }
+                ?: src.label.takeIf { it.isNotBlank() }
+            lbl?.let { "Last source: $it" }
+        }
         TvDialog({ selected = null }) {
+            InitialFocus(first, item.key)
             Text(e.title, color = Palette.text, fontSize = Type.title)
             e.subtitle?.let { Text(it, color = Palette.dim) }
+            lastSourceText?.let { Text(it, color = Palette.dim, fontSize = Type.small) }
             ListRow(if (item.next == null) "Resume" else "Play next episode", { selected = null; play(item) }, focusRequester = first)
-            if (item.next == null) ListRow("Start from beginning", { selected = null; resume(e.copy(position = 0)) })
+            if (item.next == null) ListRow("Start from beginning", { selected = null; resume(e, 0L) })
+            if (sourcesEnabled() && (e.kind == "movie" || e.kind == "episode")) {
+                ListRow("Choose source", {
+                    selected = null
+                    sourcePickerEntry = e to (if (item.next == null && e.inProgress) e.position else 0L)
+                })
+            }
             ListRow(if (ref.tv) "View episodes" else "View details", { selected = null; details(ref) })
             ListRow(if (ref.tv) "Mark episode as watched" else "Mark movie as watched", {
                 selected = null
@@ -589,15 +688,22 @@ fun HomeTab() {
                     }
                 })
             }
-            ListRow("Remove from Continue watching", {
-                selected = null
-                removal = Removal("Remove from Continue watching", e.title) {
-                    val index = combined.indexOf(item)
-                    val neighbor = combined.getOrNull(index + 1) ?: combined.getOrNull(index - 1)
-                    if (neighbor != null && tv) afterRemoval = "cw:${neighbor.key}"
-                    dismiss(item)
-                }
-            }, textColor = Palette.dim)
+            if (item.next != null && !combine) {
+                ListRow("Remove from Up next", {
+                    selected = null
+                    removal = Removal("Remove from Up next", e.title) { suggestions.hideUpNext(item.next.seriesId) }
+                }, textColor = Palette.dim)
+            } else {
+                ListRow("Remove from Continue watching", {
+                    selected = null
+                    removal = Removal("Remove from Continue watching", e.title) {
+                        val index = combined.indexOf(item)
+                        val neighbor = combined.getOrNull(index + 1) ?: combined.getOrNull(index - 1)
+                        if (neighbor != null && tv) afterRemoval = "cw:${neighbor.key}"
+                        dismiss(item)
+                    }
+                }, textColor = Palette.dim)
+            }
             ListRow("Cancel", { selected = null })
         }
     }
@@ -627,6 +733,7 @@ fun HomeTab() {
     val hidden = st.hiddenCats
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val availWidthDp = maxWidth.value
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     val heroHeight = if (tv) maxHeight * 0.40f else {
         // Reserve the header and enough card space to read the remaining-time badge on short phones.
@@ -693,13 +800,13 @@ fun HomeTab() {
                             )
                         }
                     }
-                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }) { u ->
+                    row == HomeLayout.UP_NEXT -> Rail(HomeLayout.label(row), upNext, key = { it.key }, hint = if (tv) "Hold OK: options" else null) { u ->
                         val series = catalog.seriesById[u.seriesId] ?: return@Rail
                         val item = ContinueItem(MarkActions.episodeEntry(series, u.episode), u)
                         val focus = heroOfUpNext(app, u)
                         ContinueCard(item, focus, tv, "un:${u.key}", { play(item) }, {
-                            removal = Removal("Remove from Up next", series.name) { suggestions.hideUpNext(u.seriesId) }
-                        }, { hero = focus })
+                            selected = item.key
+                        }, { hero = focus }, availableWidthDp = availWidthDp)
                     }
                     row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = if (tv) "Hold OK: not interested" else null) { pick ->
                         RecCard(pick, "rec", width = posterWidth, onFocused = { hero = it }) { removal = it }
@@ -714,6 +821,7 @@ fun HomeTab() {
                     }
                     row == HomeLayout.CONTINUE -> Rail(
                         HomeLayout.label(row), continueWatching, key = { it.key }, state = app.ui.railState("home:$pid:$row"),
+                        hint = if (tv) "Hold OK: options" else null,
                         headerAction = if (combined.size > 20) ({ PillButton("See all", { seeAll = true }, compact = true, key = "cw:all") }) else null,
                         footer = {
                             PillButton("Clear all", {
@@ -727,7 +835,7 @@ fun HomeTab() {
                         },
                     ) { item ->
                         val focus = heroOf(app, item.entry)
-                        ContinueCard(item, focus, tv, "cw:${item.key}", { play(item) }, { selected = item.key }, { hero = focus })
+                        ContinueCard(item, focus, tv, "cw:${item.key}", { play(item) }, { selected = item.key }, { hero = focus }, availableWidthDp = availWidthDp)
                     }
                     row == HomeLayout.FAV_CHANNELS -> Rail(HomeLayout.label(row), favChannels, key = { it.id }) { ch ->
                         ChannelTile(
@@ -970,3 +1078,104 @@ private fun heroOfUpNext(app: RelayApp, u: dev.relay.tv.data.UpNext.Item): HeroF
         subtitle = "Up next: S${u.episode.season} E${u.episode.number} · ${u.episode.title}", wide = u.episode.image,
     )
 }
+
+private fun playIptvForEntry(
+    app: RelayApp,
+    scope: kotlinx.coroutines.CoroutineScope,
+    ctx: android.content.Context,
+    entry: WatchEntry,
+    pos: Long,
+) {
+    when (entry.kind) {
+        "episode" -> scope.launch { Playback.resumeEpisode(ctx, entry, pos) }
+        "movie" -> {
+            val m = entry.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
+            if (m != null) Playback.movie(ctx, m, m.ext, pos) else Playback.resume(ctx, entry, pos)
+        }
+        else -> Playback.resume(ctx, entry, pos)
+    }
+}
+
+@Composable
+private fun EntrySourcesSheet(
+    app: RelayApp,
+    ctx: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    entry: WatchEntry,
+    pos: Long,
+    onDismiss: () -> Unit,
+) {
+    val tv = entry.kind == "episode"
+    val movie = if (!tv) entry.streamId.toIntOrNull()?.let { app.catalog.movieById[it] } else null
+    val sid = if (tv) entry.seriesId else null
+    val series = sid?.let { app.catalog.seriesById[it] }
+    val coords = remember(entry.key, entry.subtitle) {
+        if (!tv) null
+        else entry.subtitle?.let {
+            Regex("S(\\d+)\\s*E(\\d+)", RegexOption.IGNORE_CASE).find(it)?.let { m ->
+                val sNum = m.groupValues[1].toIntOrNull()
+                val eNum = m.groupValues[2].toIntOrNull()
+                if (sNum != null && eNum != null) sNum to eNum else null
+            }
+        }
+    }
+    var resolvedImdb by remember(entry.key) { mutableStateOf(entry.source?.imdbId) }
+    val sources = rememberSources(entry.key, null, initiallyOpen = true) {
+        val tmdbKey = app.store.settings.tmdbKey
+        val title = series?.name ?: movie?.name ?: entry.title
+        val year = series?.year ?: movie?.year
+        val tmdbId = series?.tmdbId ?: movie?.tmdbId
+        val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
+            ?: tmdbKey.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
+        val imdbId = entry.source?.imdbId ?: app.tmdb.imdbId(tmdbKey, tv, info)
+        resolvedImdb = imdbId
+        val eps = if (tv && sid != null) {
+            app.suggestions.episodesOf(sid) ?: withTimeoutOrNull(8_000) {
+                runCatching { app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) } }.getOrNull()
+            }.orEmpty()
+        } else emptyList()
+        val ep = if (tv) eps.firstOrNull { "ep:${it.id}" == entry.key } else null
+        val season = coords?.first ?: ep?.season
+        val number = coords?.second ?: ep?.number
+        SourcesLookup.Query(
+            tv = tv,
+            title = title,
+            year = year,
+            imdbId = imdbId,
+            season = season,
+            episode = number,
+            iptv = iptvSource(if (tv) "e:${entry.streamId}" else "m:${entry.streamId}", entry.streamId, "$title ${entry.subtitle.orEmpty()}"),
+            altTitles = app.tmdb.titles(tmdbKey, tv, info),
+        )
+    }
+    SourcesSheet(
+        sources,
+        season = coords?.first,
+        episode = coords?.second,
+        playIptv = { playIptvForEntry(app, scope, ctx, entry, pos) },
+        playResolved = { url, headers, label ->
+            Playback.resumeFromSource(ctx, entry, pos, url, headers, label, imdbId = resolvedImdb)
+        },
+        onClose = onDismiss,
+        onSourcePicked = { src, url, headers, label ->
+            val saved = src.toSavedSource(resolvedImdb)
+            val binge = saved.takeIf { !it.bingeGroup.isNullOrBlank() }
+            if (!tv) {
+                if (movie != null) {
+                    Playback.movieFromSource(ctx, movie, movie.ext, pos, url, headers, label, sourceChoice = saved, imdbId = resolvedImdb)
+                } else {
+                    Playback.resumeFromSource(ctx, entry, pos, url, headers, label, sourceChoice = saved, imdbId = resolvedImdb)
+                }
+            } else {
+                val all = if (sid != null) dev.relay.tv.data.UpNext.ordered(app.suggestions.episodesOf(sid).orEmpty()) else emptyList()
+                val idx = all.indexOfFirst { "ep:${it.id}" == entry.key }
+                if (series != null && idx >= 0) {
+                    Playback.episodesFromSource(ctx, series, all, idx, pos, url, headers, label, sourceChoice = saved, bingeMatch = binge, imdbId = resolvedImdb)
+                } else {
+                    Playback.resumeFromSource(ctx, entry, pos, url, headers, label, sourceChoice = saved, bingeMatch = binge, imdbId = resolvedImdb)
+                }
+            }
+        },
+    )
+}
+

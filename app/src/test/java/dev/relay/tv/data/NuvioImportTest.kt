@@ -184,7 +184,7 @@ class NuvioImportTest {
     }
 
     @Test
-    fun parseAddonsSkipsNonStreamByIdOrNameAndKeepsStreamAddonsPastTen() {
+    fun parseAddonsSkipsMetadataByIdOrNameAndKeepsStreamAndSubtitleAddons() {
         val entries = (1..12).map { i ->
             JsonObject(
                 mapOf(
@@ -196,8 +196,9 @@ class NuvioImportTest {
             )
         }
         val ok = NuvioImport.parseAddons(entries)
-        assertEquals(2, ok.skippedCount)
-        assertEquals(10, ok.addons.size)
+        assertEquals(1, ok.skippedCount)
+        assertEquals(11, ok.addons.size)
+        assertEquals("OpenSubtitles v3", ok.addons.first().name)
         assertEquals("https://addon12.example/stremio", ok.addons.last().baseUrl)
     }
 }

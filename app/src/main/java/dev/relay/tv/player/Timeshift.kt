@@ -37,6 +37,7 @@ class TimeshiftBuffer(
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
     private val retryDelayMs: Long = 1_000,
     firstDataTimeoutMs: Long = RecorderPolicy.FIRST_DATA_TIMEOUT_MS,
+    private val maxBytes: Long = HARD_CAP,
 ) {
     // A connection that sends nothing for this long is treated as failed.
     private val http = client.newBuilder().readTimeout(firstDataTimeoutMs, TimeUnit.MILLISECONDS).build()
@@ -186,10 +187,11 @@ class TimeshiftBuffer(
      */
     @SuppressLint("UsableSpace")
     private fun trim() {
+        if (maxBytes <= 0L) return
         val rate = bytesPerSecond
-        val byTime = if (rate > 0) (rate * bufferMinutes * 60).toLong() else HARD_CAP
+        val byTime = if (rate > 0) (rate * bufferMinutes * 60).toLong() else maxBytes
         val bySpace = (dir.usableSpace / 4).coerceAtLeast(SEG * 4)
-        val cap = minOf(byTime, bySpace, HARD_CAP).coerceAtLeast(SEG * 3)
+        val cap = minOf(byTime, bySpace, maxBytes).coerceAtLeast(SEG * 3)
         val keepFrom = ((written - cap).coerceAtLeast(0) / SEG)
         val from = firstAvailable / SEG
         if (keepFrom <= from) return

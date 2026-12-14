@@ -1,0 +1,322 @@
+package dev.relay.tv.ui
+
+import android.content.res.Configuration
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.relay.tv.MainActivity
+import dev.relay.tv.RelayApp
+import dev.relay.tv.data.Catalog
+import dev.relay.tv.data.Channel
+import dev.relay.tv.data.EpgEntry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.abs
+
+@RunWith(AndroidJUnit4::class)
+class ResponsiveLayoutTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private data class ViewportCase(val widthDp: Float, val tv: Boolean, val fontScale: Float)
+
+    private val matrix: List<ViewportCase> = buildList {
+        val widths = listOf(320f to false, 360f to false, 411f to false, 960f to true)
+        val scales = listOf(1.0f, 1.3f, 1.5f, 2.0f)
+        for ((w, tv) in widths) {
+            for (s in scales) add(ViewportCase(w, tv, s))
+        }
+    }
+
+    @Test fun continueCardContentFitsAndNeverOverflowsAcrossViewportsAndFontScales() {
+        var activeCase by mutableStateOf<ViewportCase?>(null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val c = activeCase ?: return@setContent
+                    val baseDensity = LocalDensity.current
+                    val baseConfig = LocalConfiguration.current
+                    val customDensity = Density(density = baseDensity.density, fontScale = c.fontScale)
+                    val customConfig = Configuration(baseConfig).apply {
+                        screenWidthDp = c.widthDp.toInt()
+                        screenHeightDp = if (c.tv) 540 else 800
+                        fontScale = c.fontScale
+                    }
+                    RelayTheme {
+                        CompositionLocalProvider(
+                            LocalDensity provides customDensity,
+                            LocalConfiguration provides customConfig,
+                            LocalFocusMemory provides FocusMemory(),
+                        ) {
+                            Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
+                                ContinueCardContent(
+                                    title = "A Very Long Movie Title That Tests Overflow Behavior",
+                                    episode = "S1 E4 · The Longest Episode Title",
+                                    badge = "45m left",
+                                    image = null,
+                                    inProgress = true,
+                                    progressFraction = 0.45f,
+                                    tv = c.tv,
+                                    focusKey = "cw:test",
+                                    availableWidthDp = c.widthDp,
+                                    play = {},
+                                    options = {},
+                                    onFocused = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (c in matrix) {
+                var viewportWidthPx = 0f
+                scenario.onActivity { activity ->
+                    viewportWidthPx = c.widthDp * activity.resources.displayMetrics.density
+                    activeCase = c
+                }
+                compose.waitForIdle()
+
+                val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
+                val artNode = compose.onNodeWithTag("continue_card_art", useUnmergedTree = true).fetchSemanticsNode()
+                val artBounds = artNode.boundsInRoot
+                val ratio = artBounds.width / artBounds.height
+                assertEquals("$label: continue_card_art must be 16:9", 16f / 9f, ratio, 0.05f)
+                assertTrue(
+                    "$label: continue_card_art must fit within viewport (${artBounds.left}..${artBounds.right} <= $viewportWidthPx)",
+                    artBounds.left >= -1f && artBounds.right <= viewportWidthPx + 1f,
+                )
+
+                if (!c.tv) {
+                    val badgeBounds = compose.onNodeWithTag("continue_card_badge", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                    val optionsBounds = compose.onNodeWithTag("continue_card_options", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                    assertFalse("$label: badge must not overlap options", badgeBounds.overlaps(optionsBounds))
+                }
+
+                val textNode = compose.onNodeWithTag("continue_card_text", useUnmergedTree = true).fetchSemanticsNode()
+                assertTrue(
+                    "$label: continue_card_text (${textNode.boundsInRoot.top}) must sit below continue_card_art (${artBounds.bottom})",
+                    textNode.boundsInRoot.top >= artBounds.bottom - 1f,
+                )
+
+                assertNoTextHeightOverflow(textNode, "$label continue_card_text")
+                val badgeNode = compose.onNodeWithTag("continue_card_badge", useUnmergedTree = true).fetchSemanticsNode()
+                assertNoTextHeightOverflow(badgeNode, "$label continue_card_badge")
+            }
+        }
+    }
+
+    @Test fun channelRowContentMatchesHeightAndPreservesTouchTargetsAcrossViewportsAndFontScales() {
+        var activeCase by mutableStateOf<ViewportCase?>(null)
+        val now = System.currentTimeMillis() / 1000L
+        val ch = Channel(
+            id = 42, num = 104, name = "US| Extended Channel Name HD",
+            logo = null, categoryId = "1", epgId = "ch42", hasArchive = true, archiveDays = 3,
+        )
+        val nowNext = EpgEntry(now - 900, now + 900, "Current Programme With Long Title", "", false, now - 900, now + 900) to
+            EpgEntry(now + 900, now + 2700, "Next Programme", "", false, now + 900, now + 2700)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val c = activeCase ?: return@setContent
+                    val baseDensity = LocalDensity.current
+                    val baseConfig = LocalConfiguration.current
+                    val customDensity = Density(density = baseDensity.density, fontScale = c.fontScale)
+                    val customConfig = Configuration(baseConfig).apply {
+                        screenWidthDp = c.widthDp.toInt()
+                        screenHeightDp = if (c.tv) 540 else 800
+                        fontScale = c.fontScale
+                    }
+                    RelayTheme {
+                        CompositionLocalProvider(
+                            LocalDensity provides customDensity,
+                            LocalConfiguration provides customConfig,
+                            LocalFocusMemory provides FocusMemory(),
+                        ) {
+                            Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
+                                ChannelRowContent(
+                                    ch = ch,
+                                    name = "Extended Channel Name HD",
+                                    showNumber = true,
+                                    tv = c.tv,
+                                    fav = false,
+                                    nowNext = nowNext,
+                                    onInfo = if (!c.tv) ({}) else null,
+                                    onToggleFav = {},
+                                    onClick = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (c in matrix) {
+                var minTouchPx = 0f
+                scenario.onActivity { activity ->
+                    minTouchPx = 48f * activity.resources.displayMetrics.density
+                    activeCase = c
+                }
+                compose.waitForIdle()
+
+                val label = "${c.widthDp}dp tv=${c.tv} scale=${c.fontScale}"
+                val mainBounds = compose.onNodeWithTag("channel_row_main", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val favBounds = compose.onNodeWithTag("channel_row_fav", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(
+                    "$label: fav height (${favBounds.height}) must match main (${mainBounds.height})",
+                    abs(favBounds.height - mainBounds.height) <= 2f,
+                )
+
+                if (!c.tv) {
+                    val infoBounds = compose.onNodeWithTag("channel_row_info", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                    assertTrue(
+                        "$label: info height (${infoBounds.height}) must match main (${mainBounds.height})",
+                        abs(infoBounds.height - mainBounds.height) <= 2f,
+                    )
+                    assertTrue("$label: info touch target >= 48dp", infoBounds.width >= minTouchPx - 1f && infoBounds.height >= minTouchPx - 1f)
+                    assertTrue("$label: fav touch target >= 48dp", favBounds.width >= minTouchPx - 1f && favBounds.height >= minTouchPx - 1f)
+                    assertTrue("$label: main touch target height >= 48dp", mainBounds.height >= minTouchPx - 1f)
+                }
+
+                val titleNode = compose.onNodeWithTag("channel_row_title", useUnmergedTree = true).fetchSemanticsNode()
+                val epgNode = compose.onNodeWithTag("channel_row_epg", useUnmergedTree = true).fetchSemanticsNode()
+                val titleBounds = titleNode.boundsInRoot
+                val epgBounds = epgNode.boundsInRoot
+
+                assertFalse("$label: title must not overlap epg", titleBounds.overlaps(epgBounds))
+                assertTrue("$label: title must sit above epg", titleBounds.bottom <= epgBounds.top + 1f)
+                assertTrue(
+                    "$label: title must stay inside main bounds",
+                    titleBounds.left >= mainBounds.left - 1f &&
+                        titleBounds.right <= mainBounds.right + 1f &&
+                        titleBounds.top >= mainBounds.top - 1f,
+                )
+                assertTrue(
+                    "$label: epg must stay inside main bounds",
+                    epgBounds.left >= mainBounds.left - 1f &&
+                        epgBounds.right <= mainBounds.right + 1f &&
+                        epgBounds.bottom <= mainBounds.bottom + 1f,
+                )
+
+                assertNoTextHeightOverflow(titleNode, "$label channel_row_title")
+                assertNoTextHeightOverflow(epgNode, "$label channel_row_epg")
+            }
+        }
+    }
+
+    @Test fun phoneBarSingleLineAt320dpAndGuideRowNonClippingAt150Percent() {
+        val now = System.currentTimeMillis() / 1000L
+        val ch = Channel(
+            id = 777, num = 77, name = "UK| News Channel",
+            logo = null, categoryId = "1", epgId = "ch777", hasArchive = false, archiveDays = 0,
+        )
+        val epgEntry = EpgEntry(
+            start = now - 900,
+            end = now + 2700,
+            title = "Evening News Hour With Extended Headline",
+            desc = "Hermetic EPG entry",
+            hasArchive = false,
+            rawStart = now - 900,
+            rawEnd = now + 2700,
+        )
+
+        var showGuide by mutableStateOf(false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val catalog = RelayApp.instance.catalog
+                val field = Catalog::class.java.getDeclaredField("gridCache").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val cache = field.get(catalog) as MutableMap<Int, Pair<Long, List<EpgEntry>>>
+                cache[ch.id] = System.currentTimeMillis() to listOf(epgEntry)
+
+                activity.setContent {
+                    val baseDensity = LocalDensity.current
+                    val baseConfig = LocalConfiguration.current
+                    val widthDp = if (showGuide) 960 else 320
+                    val heightDp = if (showGuide) 540 else 640
+                    val customDensity = Density(density = baseDensity.density, fontScale = 1.5f)
+                    val customConfig = Configuration(baseConfig).apply {
+                        screenWidthDp = widthDp
+                        screenHeightDp = heightDp
+                        fontScale = 1.5f
+                    }
+                    RelayTheme {
+                        CompositionLocalProvider(
+                            LocalDensity provides customDensity,
+                            LocalConfiguration provides customConfig,
+                            LocalFocusMemory provides FocusMemory(),
+                        ) {
+                            Box(Modifier.width(widthDp.dp).height(heightDp.dp)) {
+                                if (showGuide) {
+                                    GuideGrid(listOf(ch))
+                                } else {
+                                    PhoneBar()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            compose.waitForIdle()
+            for (d in Dest.PHONE_BAR) {
+                val label = if (d == Dest.LIVE) "Live" else d.label
+                val node = compose.onNodeWithTag("phone_bar_label_$label", useUnmergedTree = true).fetchSemanticsNode()
+                val layout = textLayoutResult(node)
+                assertNotNull("Missing TextLayoutResult for phone_bar_label_$label", layout)
+                assertEquals("PhoneBarItem '$label' must stay single-line at 320dp x 1.5f", 1, layout!!.lineCount)
+                assertFalse("PhoneBarItem '$label' must not overflow height", layout.didOverflowHeight)
+            }
+
+            scenario.onActivity { showGuide = true }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodesWithTag("guide_prog_title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            val titleNode = compose.onAllNodesWithTag("guide_prog_title", useUnmergedTree = true).fetchSemanticsNodes().first()
+            val timeNode = compose.onAllNodesWithTag("guide_prog_time", useUnmergedTree = true).fetchSemanticsNodes().first()
+            assertNoTextHeightOverflow(titleNode, "guide_prog_title at 1.5f")
+            assertNoTextHeightOverflow(timeNode, "guide_prog_time at 1.5f")
+        }
+    }
+
+    private fun textLayoutResult(node: SemanticsNode): TextLayoutResult? {
+        val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return null
+        val out = mutableListOf<TextLayoutResult>()
+        action(out)
+        return out.firstOrNull()
+    }
+
+    private fun assertNoTextHeightOverflow(node: SemanticsNode, context: String) {
+        val own = textLayoutResult(node)
+        if (own != null) {
+            assertFalse("$context: text didOverflowHeight", own.didOverflowHeight)
+        }
+        for (child in node.children) {
+            assertNoTextHeightOverflow(child, context)
+        }
+    }
+}

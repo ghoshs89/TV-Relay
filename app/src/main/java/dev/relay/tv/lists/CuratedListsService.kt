@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.CacheTier
 import dev.relay.tv.data.CuratedLists
 import dev.relay.tv.data.KidsAge
 import dev.relay.tv.data.MatchedList
@@ -38,7 +39,13 @@ class CuratedListsService(private val app: RelayApp) {
     var state by mutableStateOf(State())
         private set
 
-    private val disk = TmdbDiskCache(File(app.cacheDir, "lists"), ttlMs = 12 * 3_600_000L, maxFiles = 100)
+    private val disk = TmdbDiskCache(
+        File(app.cacheDir, "lists"),
+        ttlMs = 12 * 3_600_000L,
+        maxFiles = 100,
+        maxBytes = CacheTier.BALANCED.discoveryBytes,
+    )
+    val diskCache: TmdbDiskCache get() = disk
     private var job: Job? = null
     @Volatile private var pending: String? = null
 

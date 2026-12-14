@@ -137,6 +137,7 @@ fun SettingsTab() {
     var companion by remember { mutableStateOf(false) }
     // The key rows first ask how the key will arrive; "Send from my phone" opens the phone page.
     var torboxOpen by remember { mutableStateOf(false) }
+    var sourcePrefsOpen by remember { mutableStateOf(false) }
     var lipSync by remember { mutableStateOf(false) }
     var offsetDialog by remember { mutableStateOf(false) }
     var managingGroup by remember { mutableStateOf<ChannelGroup?>(null) }
@@ -372,13 +373,17 @@ fun SettingsTab() {
                         }
                     }
                     item {
-                        Setting("Pause & rewind live TV", if (s.timeshift) "On" else "Off", false) {
-                            store.settings = s.copy(timeshift = !s.timeshift)
+                        val caps = listOf(0, 128, 256, 512, 1024)
+                        val curCap = if (!s.timeshift) 0 else if (s.timeshiftMaxMb in caps) s.timeshiftMaxMb else 256
+                        Setting("Pause & rewind live TV (buffer cap)", timeshiftCapLabel(curCap), false) {
+                            val idx = caps.indexOf(curCap).let { if (it < 0) 2 else it }
+                            val nextMb = caps[(idx + 1) % caps.size]
+                            store.settings = s.copy(timeshift = nextMb > 0, timeshiftMaxMb = nextMb)
                         }
                     }
                     if (s.timeshift) {
                         item {
-                            Setting("Rewind buffer", "${s.timeshiftMinutes} minutes (max 1.5 GB, deleted on exit)", false) {
+                            Setting("Rewind buffer window", "${s.timeshiftMinutes} minutes (deleted on exit)", false) {
                                 store.settings = s.copy(
                                     timeshiftMinutes = when (s.timeshiftMinutes) {
                                         15 -> 30
@@ -392,6 +397,11 @@ fun SettingsTab() {
                     item {
                         Setting("Start on last channel", if (s.startOnLastChannel) "On" else "Off", false) {
                             store.settings = s.copy(startOnLastChannel = !s.startOnLastChannel)
+                        }
+                    }
+                    item {
+                        Setting("Source preferences", sourcePrefsSummary(s), false) {
+                            sourcePrefsOpen = true
                         }
                     }
                     item { Section("Subtitles") }
@@ -1170,6 +1180,7 @@ fun SettingsTab() {
         )
     }
     if (torboxOpen) TorBoxDialog(onDismiss = { torboxOpen = false })
+    if (sourcePrefsOpen) SourcePreferencesDialog(onDismiss = { sourcePrefsOpen = false })
     if (lipSync) {
         StepperDialog(
             title = "Lip-sync adjustment",
@@ -1567,3 +1578,86 @@ private fun KidsLimitsDialog(pid: String, onDismiss: () -> Unit) {
         Text("Only time spent playing counts. Grown-up profiles have no limits.", fontSize = Type.caption, color = Palette.dim)
     }
 }
+
+private fun sourcePlayPolicyLabel(policy: String): String = when (policy) {
+    "ask" -> "Always ask"
+    "auto" -> "Auto-play best"
+    else -> "Smart (auto-play when clear)"
+}
+
+private fun sourceMaxHeightLabel(height: Int): String = when (height) {
+    2160 -> "4K (2160p)"
+    1080 -> "1080p"
+    720 -> "720p"
+    else -> "Any"
+}
+
+private fun sourcePreferLabel(prefer: String): String = when (prefer) {
+    "balanced" -> "Balanced"
+    "small" -> "Small file size"
+    "iptv" -> "Prefer IPTV"
+    else -> "Best quality"
+}
+
+private fun sourcePrefsSummary(s: dev.relay.tv.data.Settings): String =
+    "${sourcePlayPolicyLabel(s.sourcePlayPolicy)} · ${sourceMaxHeightLabel(s.sourceMaxHeight)} · ${sourcePreferLabel(s.sourcePrefer)}"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SourcePreferencesDialog(onDismiss: () -> Unit) {
+    val store = RelayApp.instance.store
+    store.version.intValue
+    val s = store.settings
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    val policies = listOf("smart", "ask", "auto")
+    val heights = listOf(0, 2160, 1080, 720)
+    val prefers = listOf("quality", "balanced", "small", "iptv")
+
+    TvDialog(onDismiss, width = 620.dp) {
+        Text("Source preferences", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Choose how Relay picks between your IPTV copy and TorBox / add-on streams.",
+            fontSize = Type.small,
+            color = Palette.dim,
+        )
+        ListRow(
+            "Play policy",
+            onClick = {
+                val idx = policies.indexOf(s.sourcePlayPolicy).let { if (it < 0) 0 else it }
+                val next = policies[(idx + 1) % policies.size]
+                store.settings = store.settings.copy(sourcePlayPolicy = next)
+            },
+            key = "sp:policy",
+            trailing = sourcePlayPolicyLabel(s.sourcePlayPolicy),
+            focusRequester = first,
+            scaleOnFocus = 1f,
+        )
+        ListRow(
+            "Max resolution",
+            onClick = {
+                val idx = heights.indexOf(s.sourceMaxHeight).let { if (it < 0) 0 else it }
+                val next = heights[(idx + 1) % heights.size]
+                store.settings = store.settings.copy(sourceMaxHeight = next)
+            },
+            key = "sp:height",
+            trailing = sourceMaxHeightLabel(s.sourceMaxHeight),
+            scaleOnFocus = 1f,
+        )
+        ListRow(
+            "Prefer",
+            onClick = {
+                val idx = prefers.indexOf(s.sourcePrefer).let { if (it < 0) 0 else it }
+                val next = prefers[(idx + 1) % prefers.size]
+                store.settings = store.settings.copy(sourcePrefer = next)
+            },
+            key = "sp:prefer",
+            trailing = sourcePreferLabel(s.sourcePrefer),
+            scaleOnFocus = 1f,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Done", onDismiss, key = "sp:done", primary = true)
+        }
+    }
+}
+

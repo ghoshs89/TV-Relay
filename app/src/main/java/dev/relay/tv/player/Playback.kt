@@ -16,10 +16,15 @@ import dev.relay.tv.data.LazyItems
 import dev.relay.tv.data.Movie
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
+import dev.relay.tv.data.SavedSource
 import dev.relay.tv.data.Series
+import dev.relay.tv.data.SourceParser
+import dev.relay.tv.data.SourcesLookup
 import dev.relay.tv.data.WatchEntry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Builds play requests and hands them to [PlayerActivity]. */
 object Playback {
@@ -64,6 +69,7 @@ object Playback {
                     else item.copy(
                         urls = listOf(requireNotNull(download.uri)) + app.api.streamUrls(item.kind, item.streamId, item.ext),
                         externalUrls = 1, sourceLabel = "Downloaded", downloadId = download.localId,
+                        sourceChoice = null,
                     )
                 }
                 val access = app.catalog.restrictions(app.session.restrict(app.store.settings))
@@ -162,7 +168,18 @@ object Playback {
      * fails falls back to IPTV at the same position. The play request keeps the library id, so kids checks, history
      * and Play on TV are unchanged.
      */
-    fun movieFromSource(ctx: Context, m: Movie, ext: String, resumeMs: Long, url: String, headers: Map<String, String>, label: String): Boolean =
+    fun movieFromSource(
+        ctx: Context,
+        m: Movie,
+        ext: String,
+        resumeMs: Long,
+        url: String,
+        headers: Map<String, String>,
+        label: String,
+        sourceChoice: SavedSource? = null,
+        bingeMatch: SavedSource? = null,
+        imdbId: String? = null,
+    ): Boolean =
         launch(
             ctx,
             PlayRequest(
@@ -173,6 +190,7 @@ object Playback {
                         image = m.poster, streamId = m.id.toString(), ext = ext, resumeMs = resumeMs,
                         urls = listOf(url) + app.api.streamUrls("movie", m.id.toString(), ext),
                         externalUrls = 1, sourceLabel = label, urlHeaders = if (headers.isEmpty()) emptyMap() else mapOf(url to headers),
+                        sourceChoice = sourceChoice, bingeMatch = bingeMatch, imdbId = imdbId,
                     ),
                 ),
                 0,
@@ -180,31 +198,55 @@ object Playback {
         )
 
     /** Like [episodes], with episode [index] from another source; the other episodes play from IPTV as usual. */
-    fun episodesFromSource(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long, url: String, headers: Map<String, String>, label: String): Boolean {
+    fun episodesFromSource(
+        ctx: Context,
+        s: Series,
+        all: List<Episode>,
+        index: Int,
+        resumeMs: Long,
+        url: String,
+        headers: Map<String, String>,
+        label: String,
+        sourceChoice: SavedSource? = null,
+        bingeMatch: SavedSource? = null,
+        imdbId: String? = null,
+    ): Boolean {
         if (all.isEmpty()) return false
         val items = all.mapIndexed { i, e ->
             val base = PlayItem(
                 key = "ep:${e.id}", kind = "episode", title = s.name,
                 subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
                 streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
+                bingeMatch = bingeMatch, imdbId = imdbId,
             )
             if (i != index) base
             else base.copy(
                 urls = listOf(url) + app.api.streamUrls("episode", e.id, e.ext),
                 externalUrls = 1, sourceLabel = label, urlHeaders = if (headers.isEmpty()) emptyMap() else mapOf(url to headers),
+                sourceChoice = sourceChoice,
             )
         }
         return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
     }
 
     /** Queues every episode in order so "next episode" works across seasons. */
-    fun episodes(ctx: Context, s: Series, all: List<Episode>, index: Int, resumeMs: Long): Boolean {
+    fun episodes(
+        ctx: Context,
+        s: Series,
+        all: List<Episode>,
+        index: Int,
+        resumeMs: Long,
+        sourceChoice: SavedSource? = null,
+        bingeMatch: SavedSource? = null,
+        imdbId: String? = null,
+    ): Boolean {
         if (all.isEmpty()) return false
         val items = all.mapIndexed { i, e ->
             PlayItem(
                     key = "ep:${e.id}", kind = "episode", title = s.name,
                     subtitle = "S${e.season} E${e.number} · ${e.title}", image = e.image ?: s.cover,
                     streamId = e.id, ext = e.ext, seriesId = s.id, resumeMs = if (i == index) resumeMs else 0,
+                    sourceChoice = sourceChoice, bingeMatch = bingeMatch, imdbId = imdbId,
             )
         }
         return launch(ctx, PlayRequest(pid, items, index.coerceIn(0, items.lastIndex)))
@@ -229,6 +271,30 @@ object Playback {
             resumeMs = resumeMs,
         )
         launch(ctx, PlayRequest(pid, listOf(item), 0, live = e.kind == "live"))
+    }
+
+    /** Resume a single history entry from a resolved external source. */
+    fun resumeFromSource(
+        ctx: Context,
+        e: WatchEntry,
+        resumeMs: Long,
+        url: String,
+        headers: Map<String, String>,
+        label: String,
+        sourceChoice: SavedSource? = null,
+        bingeMatch: SavedSource? = null,
+        imdbId: String? = null,
+    ): Boolean {
+        val item = PlayItem(
+            key = e.key, kind = e.kind, title = e.title, subtitle = e.subtitle, image = e.image,
+            streamId = e.streamId, ext = e.ext, seriesId = e.seriesId,
+            resumeMs = resumeMs,
+            urls = listOf(url) + app.api.streamUrls(e.kind, e.streamId, e.ext),
+            externalUrls = 1, sourceLabel = label,
+            urlHeaders = if (headers.isEmpty()) emptyMap() else mapOf(url to headers),
+            sourceChoice = sourceChoice, bingeMatch = bingeMatch, imdbId = imdbId,
+        )
+        return launch(ctx, PlayRequest(pid, listOf(item), 0, live = e.kind == "live"))
     }
 
     /**
@@ -259,5 +325,130 @@ object Playback {
         val all: List<Episode> = info?.let { inf -> dev.relay.tv.data.UpNext.ordered(inf.seasons.values.flatten()) }.orEmpty()
         val idx = all.indexOfFirst { "ep:${it.id}" == e.key }
         if (series != null && idx >= 0) episodes(ctx, series, all, idx, positionMs) else resume(ctx, e, positionMs)
+    }
+
+    sealed interface ResumeResult {
+        data object Played : ResumeResult
+        data class Failed(val entry: WatchEntry, val reason: String) : ResumeResult
+    }
+
+    /**
+     * Resumes [entry] using its saved [WatchEntry.source] when available and allowed, or IPTV directly
+     * when `source == null` / `"iptv"` / kids / sources disabled. Never silently downgrades a failed
+     * external source to IPTV; returns [ResumeResult.Failed] so the caller can offer recovery.
+     */
+    suspend fun resumeWithSavedSource(
+        ctx: Context,
+        entry: WatchEntry,
+        positionMs: Long = if (entry.inProgress) entry.position else 0L,
+        waitForCatalog: Boolean = false,
+    ): ResumeResult {
+        val startVersion = ++launchVersion
+        if (waitForCatalog && app.catalog.isEmpty) {
+            withTimeoutOrNull(5_000) {
+                while (app.catalog.isEmpty) {
+                    delay(100)
+                }
+            }
+        }
+        if (launchVersion != startVersion) return ResumeResult.Played
+
+        val r = app.catalog.restrictions(app.session.restrict(app.store.settings))
+        val allowed = when (entry.kind) {
+            "live", "catchup" -> entry.streamId.toIntOrNull()?.let { r.allowsChannel(it) } == true
+            "movie" -> entry.streamId.toIntOrNull()?.let { r.allowsTitle(false, it) } == true
+            "episode" -> entry.seriesId?.let { r.allowsTitle(true, it) } == true
+            else -> false
+        }
+        if (!allowed) {
+            AppLog.i("Access", "Blocked on this profile: ${entry.kind} ${entry.title}")
+            Toast.makeText(ctx, "Not available on this profile", Toast.LENGTH_SHORT).show()
+            return ResumeResult.Failed(entry, "Not available on this profile")
+        }
+
+        val s = app.store.settings
+        val isKids = app.session.profile?.kids != false
+        val sourcesDisabled = s.torboxKey.isBlank() && s.addonUrls.isEmpty()
+        val saved = entry.source
+        if (saved == null || saved.kind == "iptv" || isKids || sourcesDisabled || (entry.kind != "movie" && entry.kind != "episode")) {
+            when (entry.kind) {
+                "episode" -> resumeEpisode(ctx, entry, positionMs)
+                "movie" -> {
+                    val m = entry.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
+                    if (m != null) movie(ctx, m, m.ext, positionMs) else resume(ctx, entry, positionMs)
+                }
+                else -> resume(ctx, entry, positionMs)
+            }
+            return ResumeResult.Played
+        }
+
+        val tv = entry.kind == "episode"
+        val movie = if (!tv) entry.streamId.toIntOrNull()?.let { app.catalog.movieById[it] } else null
+        val sid = if (tv) entry.seriesId else null
+        val series = sid?.let { app.catalog.seriesById[it] }
+        val all: List<Episode> = if (tv && sid != null) {
+            val cached = app.suggestions.episodesOf(sid)
+            val raw = cached ?: withTimeoutOrNull(8_000) {
+                try {
+                    app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            dev.relay.tv.data.UpNext.ordered(raw.orEmpty())
+        } else emptyList()
+        if (launchVersion != startVersion) return ResumeResult.Played
+
+        val epIdx = if (tv) all.indexOfFirst { "ep:${it.id}" == entry.key } else -1
+        val ep = all.getOrNull(epIdx)
+        val coords = if (tv) episodeCoordinates(entry.subtitle) else null
+        val season = coords?.first ?: ep?.season
+        val number = coords?.second ?: ep?.number
+        val title = series?.name ?: movie?.name ?: entry.title
+        val year = series?.year ?: movie?.year
+        val tmdbId = series?.tmdbId ?: movie?.tmdbId
+        val tmdbKey = s.tmdbKey
+        val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
+            ?: tmdbKey.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
+        val imdbId = saved.imdbId ?: app.tmdb.imdbId(tmdbKey, tv, info)
+        val altTitles = app.tmdb.titles(tmdbKey, tv, info)
+        val query = SourcesLookup.Query(
+            tv = tv,
+            title = title,
+            year = year,
+            imdbId = imdbId,
+            season = season,
+            episode = number,
+            altTitles = altTitles,
+        )
+
+        val resolved = app.sourcesLookup.resolveSavedSource(
+            saved = saved,
+            query = query,
+            torboxKey = s.torboxKey,
+            addonUrls = s.addonUrls,
+            disabledAddonIds = s.disabledAddonIds,
+        ) ?: return ResumeResult.Failed(entry, "Saved source (${saved.originName.ifBlank { "External" }}) is unavailable")
+        if (launchVersion != startVersion) return ResumeResult.Played
+
+        val (src, play) = resolved
+        val label = "${src.originName} · ${SourceParser.badge(src.traits)}"
+        val binge = saved.takeIf { !it.bingeGroup.isNullOrBlank() }
+        if (!tv) {
+            if (movie != null) {
+                movieFromSource(ctx, movie, movie.ext, positionMs, play.url, play.headers, label, sourceChoice = saved, imdbId = imdbId)
+            } else {
+                resumeFromSource(ctx, entry, positionMs, play.url, play.headers, label, sourceChoice = saved, imdbId = imdbId)
+            }
+        } else {
+            if (series != null && epIdx >= 0) {
+                episodesFromSource(ctx, series, all, epIdx, positionMs, play.url, play.headers, label, sourceChoice = saved, bingeMatch = binge, imdbId = imdbId)
+            } else {
+                resumeFromSource(ctx, entry, positionMs, play.url, play.headers, label, sourceChoice = saved, bingeMatch = binge, imdbId = imdbId)
+            }
+        }
+        return ResumeResult.Played
     }
 }

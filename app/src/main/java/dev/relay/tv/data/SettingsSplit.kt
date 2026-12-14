@@ -18,6 +18,7 @@ object SettingsSplit {
         "xmltvUrl", "epgOffsetMin", "posterScores", "langOrder", "langFeatured", "hiddenCats",
         "pinnedVod", "pinnedSeries", "mergeVariants", "preferredVersions", "fullGuideSearch",
         "watchNext", "skipBackSec", "skipForwardSec", "askStillWatching", "setupDone", "mdbSyncProfile",
+        "disabledAddonIds", "sourcePlayPolicy",
     )
 
     val PER_SCREEN: Set<String> = linkedSetOf(
@@ -26,6 +27,7 @@ object SettingsSplit {
         "subSize", "subYellow", "subBox", "neutralTheme", "startOnLastChannel", "keyboard",
         "timeshift", "timeshiftMinutes", "startScreen", "sleepMinutes", "shareUsageStats", "includePrereleases",
         "downloadDir", "downloadPauseWhileWatching", "downloadWifiOnly", "downloadDeleteWatched",
+        "cacheProfile", "timeshiftMaxMb", "sourceMaxHeight", "sourcePrefer",
     )
 
     /** Every field name of [Settings], read from its serializer. */

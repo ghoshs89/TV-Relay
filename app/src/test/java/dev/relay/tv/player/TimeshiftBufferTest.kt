@@ -220,4 +220,23 @@ class TimeshiftBufferTest {
         assertTrue(t.segFile(first / TimeshiftBuffer.SEG).isFile)
         for (i in 0 until first / TimeshiftBuffer.SEG) assertTrue("s$i.ts still there", !t.segFile(i).exists())
     }
+
+    @Test
+    fun maxBytesCapTrimsSegmentsEvenWithLongBufferMinutes() {
+        serve {
+            MockResponse().setBody(Buffer().write(ByteArray(28 * 1024 * 1024) { 0x47 }))
+                .throttleBody(4L * 1024 * 1024, 50, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        val cap = 16L * 1024 * 1024
+        val t = TimeshiftBuffer(
+            tmp.newFolder(), OkHttpClient(), listOf(a.url("/live/1.ts").toString()), "test", 240,
+            clock = { System.currentTimeMillis() }, retryDelayMs = 10, firstDataTimeoutMs = 2_000,
+            maxBytes = cap,
+        )
+        buffer = t
+        t.start()
+        awaitBytes(t, 26L * 1024 * 1024)
+        assertTrue("expected trimming under maxBytes=$cap", t.firstAvailable > 0L)
+        assertTrue(t.written - t.firstAvailable <= cap + TimeshiftBuffer.SEG)
+    }
 }

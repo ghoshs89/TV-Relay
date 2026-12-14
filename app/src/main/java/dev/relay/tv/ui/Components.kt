@@ -100,8 +100,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.Window
+import androidx.annotation.RequiresApi
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -420,6 +424,13 @@ object FocusProbe {
     @Volatile var lastKey: String? = null
 }
 
+private fun isConfirmKeyCode(keyCode: Int): Boolean =
+    keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+        keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+        keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A ||
+        keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT
+
 /**
  * The single focus primitive for the whole app: scales and outlines on focus, remembers
  * itself by [key] so focus can return here after a detail page is closed.
@@ -521,7 +532,15 @@ fun Focusable(
             .border(if (focused) 3.dp else 1.dp, if (focused) Palette.accent else Color.Transparent, shape)
             .then(
                 if (press == null) {
-                    Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+                    Modifier
+                        .onPreviewKeyEvent { e ->
+                            if (!enabled) return@onPreviewKeyEvent false
+                            val event = e.nativeKeyEvent
+                            if (!isConfirmKeyCode(event.keyCode)) return@onPreviewKeyEvent false
+                            (e.type == KeyEventType.KeyDown && event.repeatCount > 0) ||
+                                (e.type == KeyEventType.KeyUp && event.isCanceled)
+                        }
+                        .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
                 } else {
                     Modifier
                         .onPreviewKeyEvent { e ->
@@ -536,7 +555,7 @@ fun Focusable(
                                     true
                                 }
                                 // OK is handled here, not by combinedClickable, which doesn't treat a held OK as a long press.
-                                e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter || code == android.view.KeyEvent.KEYCODE_BUTTON_A -> {
+                                isConfirmKeyCode(code) -> {
                                     val event = e.nativeKeyEvent
                                     val timeout = android.view.ViewConfiguration.getLongPressTimeout().toLong()
                                     val elapsed = event.eventTime - event.downTime
@@ -554,13 +573,17 @@ fun Focusable(
                                             }
                                             press.down(0)
                                         }
-                                        elapsed >= timeout || event.isLongPress -> press.timeout()
+                                        elapsed >= timeout || event.isLongPress -> {
+                                            timer.job?.cancel()
+                                            press.timeout()
+                                        }
                                         else -> OkPressTracker.Result.Nothing
                                     }
                                     when (result) {
                                         OkPressTracker.Result.Click -> latestOnClick()
                                         OkPressTracker.Result.LongClick -> {
-                                            LongPressGuard.arm(code)
+                                            timer.job?.cancel()
+                                            if (e.type != KeyEventType.KeyUp) LongPressGuard.arm(code)
                                             latestOnLongClick?.invoke()
                                         }
                                         OkPressTracker.Result.Nothing -> Unit
@@ -1002,9 +1025,77 @@ fun TvDialog(
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        var seenFreshDown by remember { mutableStateOf(false) }
+        DisposableEffect(window) {
+            val base = window?.callback
+            if (window == null || base == null) {
+                onDispose {}
+            } else {
+                val wrapped = object : Window.Callback by base {
+                    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) {
+                            return true
+                        }
+                        if (isConfirmKeyCode(event.keyCode)) {
+                            if (!seenFreshDown &&
+                                ((event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) ||
+                                    event.action == android.view.KeyEvent.ACTION_UP)
+                            ) {
+                                return true
+                            }
+                            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                                seenFreshDown = true
+                            }
+                        }
+                        return base.dispatchKeyEvent(event)
+                    }
+
+                    @RequiresApi(24)
+                    override fun onProvideKeyboardShortcuts(
+                        data: List<android.view.KeyboardShortcutGroup>?,
+                        menu: android.view.Menu?,
+                        deviceId: Int,
+                    ) {
+                        base.onProvideKeyboardShortcuts(data, menu, deviceId)
+                    }
+
+                    @RequiresApi(26)
+                    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+                        base.onPointerCaptureChanged(hasCapture)
+                    }
+                }
+                window.callback = wrapped
+                onDispose {
+                    if (window.callback === wrapped) window.callback = base
+                }
+            }
+        }
         val dialogMemory = remember { FocusMemory() }
         CompositionLocalProvider(LocalFocusEnabled provides true, LocalFocusMemory provides dialogMemory) {
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        val event = e.nativeKeyEvent
+                        if (LongPressGuard.swallows(event.keyCode, event.action, event.repeatCount, event.isCanceled)) {
+                            return@onPreviewKeyEvent true
+                        }
+                        if (isConfirmKeyCode(event.keyCode)) {
+                            if (!seenFreshDown &&
+                                ((event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) ||
+                                    event.action == android.view.KeyEvent.ACTION_UP)
+                            ) {
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                                seenFreshDown = true
+                            }
+                        }
+                        false
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
                 val narrow = maxWidth < 520.dp
                 val short = maxHeight < 480.dp
                 Column(

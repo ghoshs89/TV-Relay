@@ -9,12 +9,14 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.CacheTier
 import dev.relay.tv.data.Catalog
 import dev.relay.tv.data.Channel
 import dev.relay.tv.data.StallWatch
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Ratings
 import dev.relay.tv.data.Store
+import dev.relay.tv.data.TempFileCleanup
 import dev.relay.tv.data.Tmdb
 import dev.relay.tv.data.XtreamApi
 import dev.relay.tv.data.XmltvGuide
@@ -25,6 +27,7 @@ import dev.relay.tv.ui.UiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -75,6 +78,9 @@ class RelayApp : Application(), ImageLoaderFactory {
     /** A relay://resume link from the home screen: (profile id, history key), handled by Home. */
     var pendingResume by mutableStateOf<Pair<String, String>?>(null)
 
+    /** A stremio:// or add-on install link received by MainActivity; never logged raw. */
+    val pendingAddonInstall = MutableStateFlow<String?>(null)
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -104,7 +110,7 @@ class RelayApp : Application(), ImageLoaderFactory {
                 liveAcc?.username, liveAcc?.password,
                 BuildConfig.UPDATE_TOKEN.ifBlank { null },
                 s.tmdbKey.ifBlank { null }, s.ratingsKey.ifBlank { null }, s.torboxKey.ifBlank { null },
-            ).distinct() + dev.relay.tv.data.SourceSecrets.of(s.addonUrls) +
+            ).distinct() + dev.relay.tv.data.SourceSecrets.of(s.addonUrls + listOfNotNull(pendingAddonInstall.value)) +
                 (if (::sync.isInitialized) sync.settings.secrets() else emptyList()) + stremio + nuvio
         }
         AppLog.saveUntil = store.settings.logUntil
@@ -113,6 +119,14 @@ class RelayApp : Application(), ImageLoaderFactory {
         appScope.launch(Dispatchers.IO) { dev.relay.tv.data.ExitReasons.logNew(this@RelayApp) }
         dev.relay.tv.player.TimeshiftBuffer.cleanLeftovers(cacheDir)
         dev.relay.tv.update.Updater.cleanStaging(this)
+        TempFileCleanup.clean(cacheDir, filesDir)
+        if (store.lastCleanedVersionCode < BuildConfig.VERSION_CODE) {
+            appScope.launch(Dispatchers.IO) {
+                TempFileCleanup.clean(cacheDir, filesDir, clearLogsShare = true)
+                runCatching { coil.Coil.imageLoader(this@RelayApp).diskCache?.size }
+                store.setLastCleanedVersionCode(BuildConfig.VERSION_CODE)
+            }
+        }
         dev.relay.tv.data.DeviceTier.current = deviceTier()
         api = XtreamApi(http) { store.settings.userAgent.ifBlank { "RelayTV/1.0" } }
         api.account = store.account
@@ -169,6 +183,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         ReminderCenter.start(appScope)
         sync = dev.relay.tv.sync.SyncRunner(this)
         tmdb = Tmdb(http, java.io.File(cacheDir, "tmdb"))
+        applyCacheProfile(resolveCacheTier())
         // A certificate arriving in memory can let a title into a kids profile: drop the remembered answers.
         tmdb.onCertificate = { catalog.certificateSeen() }
         ratings = Ratings(http, java.io.File(filesDir, "ratings.json"))
@@ -276,17 +291,33 @@ class RelayApp : Application(), ImageLoaderFactory {
      * No fade-in by default on TVs: a fade per poster costs frames while scrolling; the large backdrops ask for one.
      * Channel logos never fade (see LogoImage).
      */
+    fun resolveCacheTier(): CacheTier {
+        val am = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val lowRam = am?.isLowRamDevice == true
+        val lowStorage = cacheDir.usableSpace < 512L * 1024 * 1024
+        val setting = if (::store.isInitialized) store.settings.cacheProfile else "auto"
+        return CacheTier.resolve(setting, lowRam, lowStorage)
+    }
+
+    fun applyCacheProfile(tier: CacheTier) {
+        appScope.launch(Dispatchers.IO) {
+            if (::tmdb.isInitialized) tmdb.diskCache?.setMaxBytes(tier.metadataBytes)
+            lists.diskCache.setMaxBytes(tier.discoveryBytes)
+        }
+    }
+
     override fun newImageLoader(): ImageLoader {
         val tier = dev.relay.tv.data.DeviceTier.current
         val am = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
         val memPct = dev.relay.tv.data.MemoryTrim.coilMemoryPercent(tier, am?.isLowRamDevice == true)
+        val cacheTier = resolveCacheTier()
         val imageHttp = http.newBuilder()
             .dispatcher(okhttp3.Dispatcher().apply { maxRequests = tier.imageRequests; maxRequestsPerHost = tier.imageRequestsPerHost })
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(imageHttp)
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(memPct).build() }
-            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes((if (am?.isLowRamDevice == true) 24L else 48L) * 1024 * 1024).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(cacheTier.artworkBytes).build() }
             .crossfade(tier.posterFade)
             .build()
     }

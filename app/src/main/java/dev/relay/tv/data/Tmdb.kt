@@ -95,7 +95,15 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     private val recCache = ConcurrentHashMap<String, List<Rec>>()
     private val personCache = ConcurrentHashMap<String, PersonCredits>()
     private val personNameToId = ConcurrentHashMap<String, String>()
-    private val disk = diskDir?.let { TmdbDiskCache(it, maxFiles = if (DeviceTier.current.fast) 800 else 400) }
+    private val disk = diskDir?.let {
+        TmdbDiskCache(
+            it,
+            maxFiles = if (DeviceTier.current.fast) 800 else 400,
+            maxBytes = CacheTier.BALANCED.metadataBytes,
+        )
+    }
+
+    val diskCache: TmdbDiskCache? get() = disk
 
     internal fun rememberPersonId(normName: String, id: String) {
         if (normName.isEmpty()) return

@@ -25,6 +25,7 @@ data class Source(
     val why: String? = null,
     /** The debrid service the link plays through (TorBox, Real-Debrid ...) when the add-on says; null when unknown. */
     val service: DebridService? = null,
+    val addonId: String? = null,
 ) {
     enum class Origin { IPTV, MY_TORBOX, TORBOX, ADDON }
 
@@ -87,6 +88,73 @@ data class Source(
     }
 }
 
+fun Source.toSavedSource(imdbId: String? = null): SavedSource = when (val k = kind) {
+    is Source.Kind.Iptv -> SavedSource(
+        kind = "iptv",
+        originName = originName,
+        label = label,
+        sourceLabel = originName.takeIf { it.isNotBlank() },
+        addonId = addonId,
+        bingeGroup = bingeGroup,
+        sizeBytes = traits.sizeBytes,
+        height = traits.height,
+        service = service?.code,
+        imdbId = imdbId,
+    )
+    is Source.Kind.TorBoxFile -> SavedSource(
+        kind = "torbox_file",
+        originName = originName,
+        label = label,
+        sourceLabel = originName.takeIf { it.isNotBlank() },
+        addonId = addonId,
+        bingeGroup = bingeGroup,
+        sizeBytes = traits.sizeBytes,
+        height = traits.height,
+        service = service?.code,
+        imdbId = imdbId,
+        torrentId = k.torrentId,
+        fileId = k.fileId,
+        downloadType = k.type.api,
+    )
+    is Source.Kind.TorBoxHash -> SavedSource(
+        kind = "torbox_hash",
+        originName = originName,
+        label = label,
+        sourceLabel = originName.takeIf { it.isNotBlank() },
+        addonId = addonId,
+        infoHash = k.infoHash,
+        bingeGroup = bingeGroup,
+        sizeBytes = traits.sizeBytes,
+        height = traits.height,
+        service = service?.code,
+        imdbId = imdbId,
+        fileIdx = k.fileIdx,
+        fileName = k.fileName,
+        videoSize = k.videoSize,
+    )
+    is Source.Kind.DirectUrl -> SavedSource(
+        kind = "addon",
+        originName = originName,
+        label = label,
+        sourceLabel = originName.takeIf { it.isNotBlank() },
+        addonId = addonId,
+        infoHash = k.infoHash,
+        bingeGroup = bingeGroup,
+        sizeBytes = traits.sizeBytes,
+        height = traits.height,
+        service = service?.code,
+        imdbId = imdbId,
+        urlHash = sha256Hex16(k.url),
+    )
+}
+
+private fun sha256Hex16(text: String): String {
+    val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+    val sb = StringBuilder(16)
+    for (i in 0 until 8) sb.append("%02x".format(java.util.Locale.ROOT, bytes[i]))
+    return sb.toString()
+}
+
 /** The debrid services add-ons resolve links through; each has its own cache, so one's answer says nothing about another's. */
 enum class DebridService(val code: String, val label: String) {
     TORBOX("TB", "TorBox"),
@@ -143,25 +211,73 @@ object SourceGroups {
     /** Where a copy comes from, as the legend names it: "IPTV", "My TorBox", or the add-on's name. */
     fun place(s: Source): String = s.originName
 
-    data class Filter(val dot: Dot? = null, val place: String? = null) {
-        val active: Boolean get() = dot != null || place != null
+    enum class QualityChip { ALL, UHD_4K, FHD_1080, HD_720, HDR }
+
+    data class Filter(
+        val dot: Dot? = null,
+        val place: String? = null,
+        val quality: QualityChip = QualityChip.ALL,
+        val lang: String? = null,
+    ) {
+        val active: Boolean get() = dot != null || place != null || quality != QualityChip.ALL || lang != null
     }
 
+    private fun matchesQuality(s: Source, q: QualityChip): Boolean = when (q) {
+        QualityChip.ALL -> true
+        QualityChip.UHD_4K -> (s.traits.height ?: 0) >= 2160
+        QualityChip.FHD_1080 -> s.traits.height == 1080
+        QualityChip.HD_720 -> s.traits.height == 720
+        QualityChip.HDR -> s.traits.hdr != Hdr.SDR
+    }
+
+    private fun matchesLang(s: Source, lang: String?): Boolean =
+        lang == null || lang in s.traits.languages
+
     fun apply(list: List<Source>, f: Filter): List<Source> = list.filter { s ->
-        (f.dot == null || dot(s.readiness) == f.dot) && (f.place == null || place(s) == f.place)
+        (f.dot == null || dot(s.readiness) == f.dot) &&
+            (f.place == null || place(s) == f.place) &&
+            matchesQuality(s, f.quality) &&
+            matchesLang(s, f.lang)
     }
 
     /** How many copies each state has among those the chosen place allows (all, when none is chosen). */
     fun dotCounts(list: List<Source>, f: Filter): Map<Dot, Int> {
-        val within = list.filter { f.place == null || place(it) == f.place }
+        val within = list.filter {
+            (f.place == null || place(it) == f.place) &&
+                matchesQuality(it, f.quality) &&
+                matchesLang(it, f.lang)
+        }
         return Dot.entries.associateWith { d -> within.count { dot(it.readiness) == d } }
     }
 
     /** The places in order (IPTV first, then in the order the add-ons answered) with their counts among the chosen state. */
     fun placeCounts(list: List<Source>, f: Filter): List<Pair<String, Int>> {
-        val within = list.filter { f.dot == null || dot(it.readiness) == f.dot }
+        val within = list.filter {
+            (f.dot == null || dot(it.readiness) == f.dot) &&
+                matchesQuality(it, f.quality) &&
+                matchesLang(it, f.lang)
+        }
         val order = list.map { place(it) }.distinct().sortedBy { if (it == "IPTV") 0 else 1 }
         return order.map { p -> p to within.count { place(it) == p } }
+    }
+
+    fun qualityCounts(list: List<Source>, f: Filter): Map<QualityChip, Int> {
+        val within = list.filter {
+            (f.dot == null || dot(it.readiness) == f.dot) &&
+                (f.place == null || place(it) == f.place) &&
+                matchesLang(it, f.lang)
+        }
+        return QualityChip.entries.associateWith { q -> within.count { matchesQuality(it, q) } }
+    }
+
+    fun langCounts(list: List<Source>, f: Filter): List<Pair<String, Int>> {
+        val within = list.filter {
+            (f.dot == null || dot(it.readiness) == f.dot) &&
+                (f.place == null || place(it) == f.place) &&
+                matchesQuality(it, f.quality)
+        }
+        val order = list.flatMap { it.traits.languages }.distinct()
+        return order.map { l -> l to within.count { l in it.traits.languages } }
     }
 }
 
@@ -358,6 +474,14 @@ data class DeviceCaps(
     val bandwidthBps: Long? = null,
 )
 
+data class SourcePolicy(
+    val playPolicy: String = "smart",
+    val maxHeight: Int = 0,
+    val prefer: String = "quality",
+    val preferredLangs: List<String> = emptyList(),
+    val failedHosts: Set<String> = emptySet(),
+)
+
 object SourceRank {
     /** Whether the TV can show this copy as it is. Unknown traits count as playable (the player still falls back). */
     fun playable(t: MediaTraits, caps: DeviceCaps): Boolean {
@@ -434,25 +558,73 @@ object SourceRank {
         Source.Readiness.NEEDS_FETCH -> 0
     }
 
+    private fun directHost(s: Source): String? {
+        val k = s.kind as? Source.Kind.DirectUrl ?: return null
+        return (runCatching { java.net.URI(k.url).host }.getOrNull()
+            ?: k.url.substringAfter("://").substringBefore('/').substringAfterLast('@').substringBefore(':'))
+            .lowercase(java.util.Locale.ROOT)
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun langScore(s: Source, preferredLangs: List<String>): Int {
+        if (preferredLangs.isEmpty() || s.traits.languages.isEmpty()) return 0
+        val idx = preferredLangs.indexOfFirst { pref ->
+            s.traits.languages.any { it.equals(pref, ignoreCase = true) }
+        }
+        return if (idx >= 0) preferredLangs.size - idx else 0
+    }
+
     /**
-     * Best first: playable on this TV, then fits the connection, then resolution, then HDR, then ready over IPTV over
-     * unverified over needs-fetching at equal quality, then audio, then the smaller file.
+     * Best first: playable on this TV, not on a recently failed host, within maxHeight, fits the connection,
+     * preferred languages, then quality/reliability/size order per [policy].
      */
-    fun rank(sources: List<Source>, caps: DeviceCaps, runtimeSec: Int? = null): List<Source> =
-        sources.sortedWith(
-            compareByDescending<Source> { playable(it.traits, caps) }
-                .thenBy { tooBigFor(it.traits, caps, runtimeSec) }
+    fun rank(
+        sources: List<Source>,
+        caps: DeviceCaps,
+        runtimeSec: Int? = null,
+        policy: SourcePolicy = SourcePolicy(),
+    ): List<Source> {
+        val failed = policy.failedHosts.map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+        val base = compareByDescending<Source> { playable(it.traits, caps) }
+            .thenBy { failed.isNotEmpty() && directHost(it) in failed }
+            .thenBy { policy.maxHeight > 0 && (it.traits.height ?: 0) > policy.maxHeight }
+            .thenBy { tooBigFor(it.traits, caps, runtimeSec) }
+            .thenByDescending { langScore(it, policy.preferredLangs) }
+
+        val cmp = when (policy.prefer) {
+            "reliability", "speed" -> base
+                .thenByDescending { readinessScore(it.readiness) }
+                .thenByDescending { it.traits.height ?: 0 }
+                .thenByDescending { hdrScore(it.traits.hdr) }
+                .thenByDescending { audioScore(it.traits) }
+                .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
+            "smaller", "data" -> base
+                .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
+                .thenByDescending { readinessScore(it.readiness) }
+                .thenByDescending { it.traits.height ?: 0 }
+                .thenByDescending { hdrScore(it.traits.hdr) }
+                .thenByDescending { audioScore(it.traits) }
+            else -> base
                 .thenByDescending { it.traits.height ?: 0 }
                 .thenByDescending { hdrScore(it.traits.hdr) }
                 .thenByDescending { readinessScore(it.readiness) }
                 .thenByDescending { audioScore(it.traits) }
-                .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE },
-        )
+                .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
+        }
+        return sources.sortedWith(cmp)
+    }
 
-    /** What Play does: start the IPTV copy straight away when it ranks best; otherwise let the viewer choose. */
-    fun playDecision(ranked: List<Source>): PlayDecision {
+    /** What Play does: start the IPTV copy straight away when it ranks best (unless policy asks); otherwise let the viewer choose. */
+    fun playDecision(ranked: List<Source>, policy: SourcePolicy = SourcePolicy()): PlayDecision {
+        if (policy.playPolicy == "ask" || policy.playPolicy == "always_ask") return PlayDecision.ChooseSource
         val top = ranked.firstOrNull() ?: return PlayDecision.ChooseSource
         return if (top.origin == Source.Origin.IPTV) PlayDecision.PlayIptv(top) else PlayDecision.ChooseSource
+    }
+
+    fun recommendedIndex(ranked: List<Source>, caps: DeviceCaps): Int {
+        val top = ranked.firstOrNull() ?: return -1
+        val ready = top.readiness == Source.Readiness.READY || top.readiness == Source.Readiness.IPTV
+        return if (ready && playable(top.traits, caps)) 0 else -1
     }
 
     sealed interface PlayDecision {

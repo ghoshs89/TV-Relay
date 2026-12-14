@@ -69,12 +69,18 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
 import dev.relay.tv.RelayApp
+import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.DeviceTier
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
+import dev.relay.tv.data.SavedSource
+import dev.relay.tv.data.Source
+import dev.relay.tv.data.SourceParser
+import dev.relay.tv.data.SubtitleFetcher
 import dev.relay.tv.data.WatchEntry
 import dev.relay.tv.data.LazyItems
+import dev.relay.tv.data.toSavedSource
 import dev.relay.tv.tv.WatchNext
 import kotlinx.coroutines.Dispatchers
 import dev.relay.tv.ui.RelayTheme
@@ -167,6 +173,17 @@ class PlayerActivity : ComponentActivity() {
     private data class PreviousSource(val target: SourceTarget, val attempt: Int, val position: Long, val playing: Boolean)
     private var previousSource: PreviousSource? = null
     private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
+    private val subtitleFetcher by lazy { SubtitleFetcher(app.http) }
+    private var subtitleOptions by mutableStateOf<List<SubtitleTracks.Option>>(emptyList())
+    private var subtitlesDisabled by mutableStateOf(false)
+    private var externalSubtitles by mutableStateOf<List<AddonClient.ExternalSubtitle>>(emptyList())
+    private var externalSubtitlesLoading by mutableStateOf(false)
+    private var externalSubtitlesError by mutableStateOf<String?>(null)
+    private var externalSubtitlesForKey by mutableStateOf<String?>(null)
+    private var activeExternalSubtitle by mutableStateOf<AddonClient.ExternalSubtitle?>(null)
+    private var activeSubtitleConfig by mutableStateOf<MediaItem.SubtitleConfiguration?>(null)
+    private var subtitleSearchJob: Job? = null
+    private var subtitleFetchJob: Job? = null
     private var statsOn by mutableStateOf(statsOnThisSession)
     @Volatile private var droppedFrames = 0L
     private val backdropState = mutableStateOf(false)
@@ -400,7 +417,7 @@ class PlayerActivity : ComponentActivity() {
         skipBackSec = SkipSizes.clean(s.skipBackSec, SkipSizes.DEFAULT_BACK)
         skipForwardSec = SkipSizes.clean(s.skipForwardSec, SkipSizes.DEFAULT_FORWARD)
         // Streams give up after 15 s without data (menus keep the longer default) so recovery starts sooner.
-        val hasSourceHeaders = !req.live && req.items.any { it.urlHeaders.values.any { h -> h.isNotEmpty() } }
+        val installHeaderScope = !req.live
         val streamHttp = app.http.newBuilder()
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .addInterceptor { chain ->
@@ -417,7 +434,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             .apply {
-                if (hasSourceHeaders) {
+                if (installHeaderScope) {
                     addNetworkInterceptor { chain ->
                         val request = chain.request()
                         val scope = activeHeaderScope
@@ -439,7 +456,7 @@ class PlayerActivity : ComponentActivity() {
         // variant playlists, keys, and segments) so IPTV fallbacks and cross-origin hosts never receive them.
         val dataSource: androidx.media3.datasource.DataSource.Factory = PlaybackSources.factory(
             this, httpSource,
-            if (hasSourceHeaders) { url -> SourceHeaders.headersForRequest(activeHeaderScope, url) } else null,
+            if (installHeaderScope) { url -> SourceHeaders.headersForRequest(activeHeaderScope, url) } else null,
         )
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
@@ -650,15 +667,27 @@ class PlayerActivity : ComponentActivity() {
                     val target = sourceTarget
                     if (target != null) PlayerSourcePicker(target)
                     else if (optionsOpen) {
+                        val item = currentItem()
                         PlayerOptionsPanel(
                             audio = audioOptions,
                             statsOn = statsOn,
                             onPickAudio = ::pickAudio,
                             onToggleStats = ::toggleStats,
                             onDismiss = ::closeOptions,
-                            onChooseSource = if (sourceTarget == null && canSwitchSource(currentItem())) ({
+                            onChooseSource = if (sourceTarget == null && canSwitchSource(item)) ({
                                 currentItem()?.let { sourceTarget = SourceTarget(player.currentMediaItemIndex, it) }
                             }) else null,
+                            subtitles = subtitleOptions,
+                            subtitlesDisabled = subtitlesDisabled,
+                            onPickSubtitle = ::pickSubtitle,
+                            onDisableSubtitles = ::disableSubtitles,
+                            canSearchExternalSubtitles = canSearchExternalSubtitles(item),
+                            externalSubtitles = externalSubtitles,
+                            externalSubtitlesLoading = externalSubtitlesLoading,
+                            externalSubtitlesError = externalSubtitlesError,
+                            activeExternalSubtitleId = activeExternalSubtitle?.id,
+                            onSearchExternalSubtitles = ::searchExternalSubtitles,
+                            onPickExternalSubtitle = ::pickExternalSubtitle,
                         )
                     }
                 }
@@ -829,6 +858,20 @@ class PlayerActivity : ComponentActivity() {
                 hideFailure()
                 switchLive(liveIndex + 1)
             },
+            onChooseSource = {
+                val item = currentItem() ?: return@FailurePanel
+                sourceTarget = SourceTarget(player.currentMediaItemIndex, item)
+                optionsView.visibility = View.VISIBLE
+                optionsView.requestFocus()
+            },
+            onPlayIptv = {
+                val item = currentItem() ?: return@FailurePanel
+                switchVodSource(SourceTarget(player.currentMediaItemIndex, item), null, emptyMap(), null, null)
+            },
+            onReturnToDetails = {
+                saveProgress(finished = false)
+                finish()
+            },
         )
         failure.addTo(root)
         val statsBox = android.widget.LinearLayout(this).apply {
@@ -899,9 +942,10 @@ class PlayerActivity : ComponentActivity() {
         return dev.relay.tv.sync.PlayOnTvClient.commandFor(item, 0, app.store.deviceId) != null
     }
 
-    /** Stops trying and offers Retry (and Next channel on live TV). */
+    /** Stops trying and offers Retry (and Next channel on live TV, or source recovery on VOD). */
     private fun showFailure(message: String) {
-        AppLog.e("Player", "Gave up: $message (${currentItem()?.title})")
+        val item = currentItem()
+        AppLog.e("Player", "Gave up: $message (${item?.title})")
         // The poster must not hide the failure panel.
         backdropOn = false
         failPos = if (req.live) 0L else player.currentPosition
@@ -909,9 +953,28 @@ class PlayerActivity : ComponentActivity() {
         stopTimeshift()
         overlay.visibility = View.GONE
         view.hideController()
-        failure.setMessage(message, "Checking what went wrong…")
-        diagnose()
-        failure.show(canSkip = req.live && req.items.size > 1)
+        val externalFailed = !req.live && item != null && hostAttempt < item.externalUrls
+        if (externalFailed) {
+            diagnoseJob?.cancel()
+            val srcName = item?.sourceLabel ?: "This source"
+            val httpHint = lastHttp?.let { " (HTTP $it)" }.orEmpty()
+            failure.setMessage(message, "$srcName failed to play$httpHint. Choose another source or play your IPTV copy.")
+            failure.show(
+                canSkip = false,
+                canChooseSource = canSwitchSource(item),
+                canPlayIptv = item != null && item.urls.size > item.externalUrls,
+                canReturnToDetails = true,
+            )
+        } else {
+            failure.setMessage(message, "Checking what went wrong…")
+            diagnose()
+            failure.show(
+                canSkip = req.live && req.items.size > 1,
+                canChooseSource = !req.live && canSwitchSource(item),
+                canPlayIptv = false,
+                canReturnToDetails = !req.live,
+            )
+        }
     }
 
     /** Checks the account and the last error, then explains the failure in plain words. */
@@ -1008,11 +1071,20 @@ class PlayerActivity : ComponentActivity() {
         }
         vodStalls++
         AppLog.w("Player", "'${item.title}' stuck buffering (attempt $vodStalls of ${urls.size})")
-        if (vodStalls > urls.size.coerceAtLeast(1)) {
-            showFailure("This video isn't responding")
-            return
+        if (hostAttempt < item.externalUrls) {
+            if (hostAttempt + 1 < item.externalUrls && vodStalls <= item.externalUrls) {
+                hostAttempt++
+            } else {
+                showFailure("This source isn't responding")
+                return
+            }
+        } else {
+            if (vodStalls > urls.size.coerceAtLeast(1)) {
+                showFailure("This video isn't responding")
+                return
+            }
+            hostAttempt = if (urls.isEmpty()) 0 else (hostAttempt + 1) % urls.size
         }
-        hostAttempt = if (urls.isEmpty()) 0 else (hostAttempt + 1) % urls.size
         activeHeaderScope = SourceHeaders.scopeFor(item, hostAttempt)
         if (!req.live) showBackdrop(item)
         val idx = player.currentMediaItemIndex
@@ -1029,7 +1101,12 @@ class PlayerActivity : ComponentActivity() {
     private fun urlsFor(item: PlayItem): List<String> =
         item.urls.ifEmpty { app.api.streamUrls(item.kind, item.streamId, item.ext) }
 
-    private fun mediaItem(item: PlayItem, attempt: Int): MediaItem {
+    private fun mediaItem(
+        item: PlayItem,
+        attempt: Int,
+        subtitleConfig: MediaItem.SubtitleConfiguration? =
+            if (!req.live && item.key == externalSubtitlesForKey) activeSubtitleConfig else null,
+    ): MediaItem {
         val urls = if (req.live) liveUrls else urlsFor(item)
         val url = if (urls.isEmpty()) "" else urls[attempt % urls.size]
         val hls = isHlsSource(url)
@@ -1041,6 +1118,7 @@ class PlayerActivity : ComponentActivity() {
                 MediaMetadata.Builder().setTitle(item.title).setSubtitle(item.subtitle).build(),
             )
         if (hls) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (subtitleConfig != null) b.setSubtitleConfigurations(listOf(subtitleConfig))
         return b.build()
     }
 
@@ -1107,11 +1185,13 @@ class PlayerActivity : ComponentActivity() {
         liveUrls = urlsFor(item)
         if (playlistUrl != null) liveUrls = listOf(playlistUrl) + liveUrls.filterNot { it == playlistUrl }
         val s = app.store.settings
+        val maxBytes = if (!s.timeshift || s.timeshiftMaxMb <= 0) 0L else s.timeshiftMaxMb.toLong() * 1024L * 1024L
         // An HLS source plays directly. Only MPEG-TS candidates go to the recorder.
-        if (s.timeshift && item.key !in tsDisabled && liveUrls.firstOrNull()?.let { !isHlsSource(it) } == true) {
+        if (maxBytes > 0L && item.key !in tsDisabled && liveUrls.firstOrNull()?.let { !isHlsSource(it) } == true) {
             val ts = TimeshiftBuffer(
                 TimeshiftBuffer.sessionDir(cacheDir), app.http, liveUrls.filterNot(::isHlsSource),
                 s.userAgent.ifBlank { "RelayTV/1.0" }, s.timeshiftMinutes,
+                maxBytes = maxBytes,
             )
             timeshift = ts
             ts.start()
@@ -1303,6 +1383,7 @@ class PlayerActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (req.live) return
             val previousDownloadId = playingDownloadId
+            val prevHostAttempt = hostAttempt
             playingDownloadId = null
             hostAttempt = 0
             activeHeaderScope = SourceHeaders.scopeFor(currentItem(), 0)
@@ -1313,11 +1394,15 @@ class PlayerActivity : ComponentActivity() {
                 backdropOn = false
             }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration, previousDownloadId) }
+                lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration, previousDownloadId, prevHostAttempt) }
             }
             lastItem = currentItem()
             lastDuration = 0
-            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) infoPending = true
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                infoPending = true
+                activeExternalSubtitle = null
+                activeSubtitleConfig = null
+            }
             currentItem()?.let { trackPrefs.apply(player, it) }
             currentItem()?.let { showOverlay(label(it)) }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stillWatching.onAutoAdvance(SystemClock.elapsedRealtime())) {
@@ -1392,7 +1477,11 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onTracksChanged(tracks: Tracks) {
             trackPrefs.onTracksChanged(currentItem(), tracks)
-            if (optionsOpen) audioOptions = AudioTracks.options(tracks)
+            if (optionsOpen) {
+                audioOptions = AudioTracks.options(tracks)
+                subtitleOptions = SubtitleTracks.options(tracks)
+                subtitlesDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+            }
         }
 
         // The poster gives way to the picture.
@@ -1485,6 +1574,24 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         behindLiveRetries = 0
+        if (!req.live && hostAttempt < item.externalUrls) {
+            if (hostAttempt + 1 < item.externalUrls) {
+                hostAttempt++
+                activeHeaderScope = SourceHeaders.scopeFor(item, hostAttempt)
+                showBackdrop(item)
+                val pos = player.currentPosition
+                val idx = player.currentMediaItemIndex
+                player.replaceMediaItem(idx, mediaItem(item, hostAttempt))
+                if (pos > 0) player.seekTo(idx, pos)
+                player.prepare()
+                player.playWhenReady = true
+                showOverlay("Trying backup source…")
+                AppLog.w("Player", "Switching to server ${hostOf(urls.getOrNull(hostAttempt))}")
+                return
+            }
+            showFailure("Can't play this source (${e.errorCodeName})")
+            return
+        }
         if (hostAttempt + 1 < urls.size) {
             hostAttempt++
             activeHeaderScope = SourceHeaders.scopeFor(item, hostAttempt)
@@ -1662,6 +1769,14 @@ class PlayerActivity : ComponentActivity() {
     // ---------- Back ----------
 
     private fun onBack() {
+        if (sourceTarget != null) {
+            sourceTarget = null
+            if (!optionsOpen) {
+                handler.postDelayed({ if (!optionsOpen && sourceTarget == null) optionsView.visibility = View.GONE }, 400)
+                if (!failing) view.requestFocus()
+            }
+            return
+        }
         if (failing) {
             saveProgress(finished = false)
             finish()
@@ -1760,7 +1875,10 @@ class PlayerActivity : ComponentActivity() {
         // PlayItem subtitle is created by Relay. Older history entries may lack these coordinates.
         val coordinates = if (tv) episodeCoordinates(item.subtitle) else null
         var resolvedCoordinates by androidx.compose.runtime.remember(target) { mutableStateOf(coordinates) }
-        val state = rememberSources(target, null, initiallyOpen = true) {
+        val runtimeSec = androidx.compose.runtime.remember(target) {
+            player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000L)?.toInt()
+        }
+        val state = rememberSources(target, runtimeSec, initiallyOpen = true) {
             val series = item.seriesId?.let { app.catalog.seriesById[it] }
             val movie = if (tv) null else item.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
             val episode = if (tv && coordinates == null && series != null) {
@@ -1787,35 +1905,93 @@ class PlayerActivity : ComponentActivity() {
                 iptvSource(item.key, item.streamId, title), app.tmdb.titles(key, tv, info))
         }
         SourcesSheet(state, resolvedCoordinates?.first, resolvedCoordinates?.second,
-            playIptv = { switchVodSource(target, null, emptyMap(), null) },
-            playResolved = { url, headers, label -> switchVodSource(target, url, headers, label) },
-            onClose = { sourceTarget = null }, onlyChosen = true,
+            playIptv = { switchVodSource(target, null, emptyMap(), null, null) },
+            playResolved = { url, headers, label ->
+                val matched = state.ranked.firstOrNull {
+                    (it.kind as? Source.Kind.DirectUrl)?.url == url ||
+                        (it.origin != Source.Origin.IPTV && "${it.originName} · ${SourceParser.badge(it.traits)}" == label)
+                }
+                val saved = matched?.toSavedSource(item.imdbId)
+                    ?: SavedSource(kind = "addon", originName = label.substringBefore(" · "), label = label, imdbId = item.imdbId)
+                switchVodSource(target, url, headers, label, saved)
+            },
+            onClose = {
+                sourceTarget = null
+                if (!optionsOpen) {
+                    handler.postDelayed({ if (!optionsOpen && sourceTarget == null) optionsView.visibility = View.GONE }, 400)
+                    if (!failing) view.requestFocus()
+                }
+            },
+            onlyChosen = true,
         )
     }
 
-    private fun switchVodSource(target: SourceTarget, url: String?, headers: Map<String, String>, label: String?) {
+    private fun currentSelectedLanguage(trackType: Int): String? {
+        for (g in player.currentTracks.groups) {
+            if (g.type != trackType || !g.isSelected) continue
+            for (i in 0 until g.length) {
+                if (g.isTrackSelected(i)) {
+                    return g.getTrackFormat(i).language?.takeIf { it.isNotBlank() && it != "und" }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun switchVodSource(
+        target: SourceTarget,
+        url: String?,
+        headers: Map<String, String>,
+        label: String?,
+        sourceChoice: SavedSource? = null,
+    ) {
         val item = currentItem()
         if (item !== target.item || player.currentMediaItemIndex != target.index || !canSwitchSource(item)) return
         val urls = listOfNotNull(url) + app.api.streamUrls(target.item.kind, target.item.streamId, target.item.ext)
         if (urls.isEmpty()) return
-        val position = player.currentPosition.coerceAtLeast(0)
-        val playing = player.playWhenReady
+        val wasFailing = failing
+        val position = if (wasFailing) failPos.coerceAtLeast(0) else player.currentPosition.coerceAtLeast(0)
+        val playing = if (wasFailing) true else player.playWhenReady
+        if (wasFailing) hideFailure()
+        vodStalls = 0
         saveProgress(finished = false)
-        previousSource = PreviousSource(target, hostAttempt, position, playing)
+        previousSource = if (wasFailing) null else PreviousSource(target, hostAttempt, position, playing)
         val replacement = target.item.copy(
             urls = urls,
             externalUrls = if (url == null) 0 else 1,
             sourceLabel = label,
             urlHeaders = if (url == null || headers.isEmpty()) emptyMap() else mapOf(url to headers),
             downloadId = null,
+            sourceChoice = if (url == null) SavedSource(kind = "iptv", originName = "IPTV", label = "IPTV") else sourceChoice,
         )
-        loadSource(target.index, replacement, 0, position, playing)
+        val audioLang = currentSelectedLanguage(C.TRACK_TYPE_AUDIO)
+        val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val textLang = if (textDisabled) null else currentSelectedLanguage(C.TRACK_TYPE_TEXT)
+        loadSource(target.index, replacement, 0, position, playing, audioLang, textLang, textDisabled)
         closeOptions()
     }
 
-    private fun loadSource(index: Int, item: PlayItem, attempt: Int, position: Long, playing: Boolean) {
+    private fun loadSource(
+        index: Int,
+        item: PlayItem,
+        attempt: Int,
+        position: Long,
+        playing: Boolean,
+        audioLang: String? = null,
+        textLang: String? = null,
+        textDisabled: Boolean = false,
+    ) {
         req = req.copy(items = req.items.toMutableList().apply { set(index, item) })
         activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
+        val b = player.trackSelectionParameters.buildUpon().clearOverrides()
+        if (audioLang != null) b.setPreferredAudioLanguages(*TrackPrefs.preferring(audioLang, trackPrefs.audioOrder()).toTypedArray())
+        if (textDisabled) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            if (textLang != null) b.setPreferredTextLanguages(*TrackPrefs.preferring(textLang, trackPrefs.textOrder()).toTypedArray())
+        }
+        player.trackSelectionParameters = b.build()
         player.replaceMediaItem(index, mediaItem(item, attempt))
         hostAttempt = attempt
         activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
@@ -1825,8 +2001,34 @@ class PlayerActivity : ComponentActivity() {
         infoPending = true
     }
 
+    private fun canSearchExternalSubtitles(item: PlayItem?): Boolean {
+        if (req.live || item == null || (item.kind != "movie" && item.kind != "episode")) return false
+        if (req.profileId != app.session.profileId) return false
+        if (app.session.profile?.kids != false) return false
+        if (!app.catalog.restrictions(app.session.restrict(app.store.settings)).allows(item)) return false
+        val s = app.store.settings
+        val metas = app.store.addonMeta()
+        return s.addonUrls.any { base ->
+            val id = AddonClient.addonIdentity(base)
+            id !in s.disabledAddonIds && metas[id].let { it == null || it.resources.isEmpty() || "subtitles" in it.resources }
+        }
+    }
+
     private fun openOptions() {
         audioOptions = AudioTracks.options(player.currentTracks)
+        subtitleOptions = SubtitleTracks.options(player.currentTracks)
+        subtitlesDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val key = currentItem()?.key
+        if (key != externalSubtitlesForKey) {
+            subtitleSearchJob?.cancel()
+            subtitleFetchJob?.cancel()
+            externalSubtitles = emptyList()
+            externalSubtitlesError = null
+            externalSubtitlesLoading = false
+            activeExternalSubtitle = null
+            activeSubtitleConfig = null
+            externalSubtitlesForKey = key
+        }
         optionsOpen = true
         optionsView.visibility = View.VISIBLE
         optionsView.requestFocus()
@@ -1837,7 +2039,7 @@ class PlayerActivity : ComponentActivity() {
         optionsOpen = false
         // Hidden only once the panel's window has been taken down: its dialog leaves with the next recomposition,
         // and a view hidden in the same moment left the dialog on screen (the screenshots showed it).
-        handler.postDelayed({ if (!optionsOpen) optionsView.visibility = View.GONE }, 400)
+        handler.postDelayed({ if (!optionsOpen && sourceTarget == null) optionsView.visibility = View.GONE }, 400)
         view.requestFocus()
     }
 
@@ -1851,6 +2053,142 @@ class PlayerActivity : ComponentActivity() {
             .build()
         AppLog.i("Player", "Audio track chosen: ${o.label}")
         closeOptions()
+    }
+
+    private fun pickSubtitle(o: SubtitleTracks.Option) {
+        val group = player.currentTracks.groups.getOrNull(o.group) ?: return
+        if (group.type != C.TRACK_TYPE_TEXT || o.track !in 0 until group.length) return
+        activeExternalSubtitle = null
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, o.track))
+            .build()
+        subtitlesDisabled = false
+        AppLog.i("Player", "Subtitle track chosen: ${o.label}")
+        closeOptions()
+    }
+
+    private fun disableSubtitles() {
+        activeExternalSubtitle = null
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        subtitlesDisabled = true
+        AppLog.i("Player", "Subtitles turned off")
+        closeOptions()
+    }
+
+    private fun searchExternalSubtitles() {
+        val item = currentItem() ?: return
+        if (!canSearchExternalSubtitles(item)) return
+        subtitleSearchJob?.cancel()
+        externalSubtitlesLoading = true
+        externalSubtitlesError = null
+        val targetKey = item.key
+        subtitleSearchJob = lifecycleScope.launch {
+            try {
+                val tv = item.kind == "episode"
+                val coordinates = if (tv) episodeCoordinates(item.subtitle) else null
+                val series = item.seriesId?.let { app.catalog.seriesById[it] }
+                val movie = if (tv) null else item.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
+                val episode = if (tv && coordinates == null && series != null) {
+                    val episodes = app.suggestions.episodesOf(series.id) ?: try {
+                        app.api.seriesInfo(series.id).seasons.values.flatten()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    episodes.firstOrNull { it.id == item.streamId }
+                } else null
+                val season = coordinates?.first ?: episode?.season
+                val number = coordinates?.second ?: episode?.number
+                if (tv && (season == null || number == null)) {
+                    if (externalSubtitlesForKey == targetKey) externalSubtitlesError = "Couldn't identify episode for subtitles."
+                    return@launch
+                }
+                val title = series?.name ?: movie?.name ?: item.title
+                val year = series?.year ?: movie?.year
+                val tmdbId = series?.tmdbId ?: movie?.tmdbId
+                val s = app.store.settings
+                val key = s.tmdbKey
+                val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
+                    ?: key.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
+                val imdbId = item.imdbId ?: app.tmdb.imdbId(key, tv, info)
+                val query = SourcesLookup.Query(
+                    tv = tv,
+                    title = title,
+                    year = year,
+                    imdbId = imdbId,
+                    season = season,
+                    episode = number,
+                    altTitles = app.tmdb.titles(key, tv, info),
+                )
+                val results = app.sourcesLookup.fetchSubtitles(query, s.addonUrls, s.disabledAddonIds, app.store.addonMeta())
+                if (externalSubtitlesForKey != targetKey) return@launch
+                val prefLangs = trackPrefs.textOrder() + trackPrefs.audioOrder()
+                val sorted = results.sortedWith(
+                    compareBy<AddonClient.ExternalSubtitle> { sub ->
+                        val idx = prefLangs.indexOfFirst { it.equals(sub.langCode, ignoreCase = true) }
+                        if (idx >= 0) idx else Int.MAX_VALUE
+                    }.thenBy { it.langCode }.thenBy { it.label },
+                )
+                externalSubtitles = sorted
+                if (sorted.isEmpty()) externalSubtitlesError = "No external subtitles found."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (externalSubtitlesForKey == targetKey) externalSubtitlesError = "Couldn't search subtitles."
+            } finally {
+                if (externalSubtitlesForKey == targetKey) externalSubtitlesLoading = false
+            }
+        }
+    }
+
+    private fun pickExternalSubtitle(sub: AddonClient.ExternalSubtitle) {
+        val targetItem = currentItem() ?: return
+        val targetKey = targetItem.key
+        subtitleFetchJob?.cancel()
+        subtitleFetchJob = lifecycleScope.launch {
+            val downloaded = subtitleFetcher.fetch(sub.url, cacheDir, sub.langCode)
+            if (downloaded == null) {
+                Toast.makeText(this@PlayerActivity, "Couldn't load that subtitle", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val item = currentItem() ?: return@launch
+            if (item.key != targetKey) return@launch
+            val config = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(downloaded.file))
+                .setMimeType(downloaded.mimeType)
+                .setLanguage(downloaded.langCode.ifBlank { sub.langCode }.ifBlank { null })
+                .setLabel(sub.label)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            val idx = player.currentMediaItemIndex
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val playing = player.playWhenReady
+            val audioLang = currentSelectedLanguage(C.TRACK_TYPE_AUDIO)
+            activeExternalSubtitle = sub
+            activeSubtitleConfig = config
+            subtitlesDisabled = false
+            val mi = mediaItem(item, hostAttempt, config)
+            val b = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            config.language?.let { lang ->
+                b.setPreferredTextLanguages(*TrackPrefs.preferring(lang, trackPrefs.textOrder()).toTypedArray())
+            }
+            if (audioLang != null) {
+                b.setPreferredAudioLanguages(*TrackPrefs.preferring(audioLang, trackPrefs.audioOrder()).toTypedArray())
+            }
+            player.trackSelectionParameters = b.build()
+            player.replaceMediaItem(idx, mi)
+            player.seekTo(idx, pos)
+            player.playWhenReady = playing
+            player.prepare()
+            AppLog.i("Player", "External subtitle loaded: ${sub.label}")
+            closeOptions()
+        }
     }
 
     private fun toggleStats() {
@@ -1966,6 +2304,9 @@ class PlayerActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) noteInput()
+        if (sourceTarget != null) {
+            return super.dispatchKeyEvent(event)
+        }
         if (failing && event.keyCode != KeyEvent.KEYCODE_BACK) {
             // Retry / Next channel buttons take the remote while the failure panel is up.
             return super.dispatchKeyEvent(event)
@@ -2134,12 +2475,24 @@ class PlayerActivity : ComponentActivity() {
         record(item, if (finished) dur else player.currentPosition, dur, localDownloadBeingPlayed())
     }
 
-    private fun record(item: PlayItem, position: Long, duration: Long, downloadId: String?) {
+    private fun record(
+        item: PlayItem,
+        position: Long,
+        duration: Long,
+        downloadId: String?,
+        attempt: Int = hostAttempt,
+    ) {
         if (item.kind != "movie" && item.kind != "episode") return
+        val savedSource = when {
+            downloadId != null || item.downloadId != null -> null
+            item.externalUrls > attempt -> item.sourceChoice
+            else -> SavedSource(kind = "iptv", originName = "IPTV", label = "IPTV")
+        }
         val entry = WatchEntry(
             key = item.key, kind = item.kind, title = item.title, subtitle = item.subtitle,
             image = item.image, streamId = item.streamId, ext = item.ext, seriesId = item.seriesId,
             position = position, duration = duration, updated = System.currentTimeMillis(),
+            source = savedSource,
         )
         app.store.record(req.profileId, entry)
         // The first time this title reaches its end in this session: it counts as watched everywhere.
@@ -2243,6 +2596,9 @@ class PlayerActivity : ComponentActivity() {
         app.sync.afterPlayback()
         handler.removeCallbacksAndMessages(null)
         stopTimeshift()
+        subtitleSearchJob?.cancel()
+        subtitleFetchJob?.cancel()
+        runCatching { cacheDir.resolve("subs").deleteRecursively() }
         if (::frameRate.isInitialized) frameRate.restore()
         if (::player.isInitialized) {
             player.removeListener(listener)

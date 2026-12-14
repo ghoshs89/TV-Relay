@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -18,14 +21,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.ContinueItem
 import dev.relay.tv.data.TitleParts
+import dev.relay.tv.data.TmdbImages
+
+object ContinueCardLayout {
+    fun widthDp(availableWidthDp: Float, tv: Boolean): Float =
+        if (tv) 260f.coerceAtMost((availableWidthDp - 96f).coerceAtLeast(180f))
+        else (availableWidthDp * 0.64f).coerceIn(180f, 260f)
+
+    fun artHeightDp(cardWidthDp: Float): Float = cardWidthDp * 9f / 16f
+}
 
 @Composable
 internal fun ContinueCard(
-    item: ContinueItem, hero: HeroFocus.Title, tv: Boolean, focusKey: String,
-    play: () -> Unit, options: () -> Unit, onFocused: () -> Unit,
+    item: ContinueItem,
+    hero: HeroFocus.Title,
+    tv: Boolean,
+    focusKey: String,
+    play: () -> Unit,
+    options: () -> Unit,
+    onFocused: () -> Unit,
+    availableWidthDp: Float = if (tv) 960f else 411f,
 ) {
     val e = item.entry
     val r = hero.ref
@@ -40,38 +59,142 @@ internal fun ContinueCard(
     val badge = if (item.next != null) "Next episode" else ContinueItem.remaining(e.duration, e.position)
     val episode = e.subtitle.takeIf { e.kind == "episode" }
     val title = TitleParts.parse(e.title).title
-    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val width = if (tv) 260.dp else 246.dp
-    Focusable(play, Modifier.width(width).height((width * 9 / 16) * fontScale.coerceAtLeast(1f)),
-        key = focusKey, onLongClick = options, onFocused = onFocused, scaleOnFocus = 1.025f) { focused ->
-        Box(Modifier.fillMaxSize().background(Palette.surface2)) {
-            // Unknown provider artwork can be a portrait even when labelled as an episode still.
-            if (image != null) {
-                if (image != backdrop) {
-                    AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.16f)
+    val progressFraction = if (e.inProgress && e.duration > 0L) e.position.toFloat() / e.duration else 0f
+
+    ContinueCardContent(
+        title = title,
+        episode = episode,
+        badge = badge,
+        image = image,
+        inProgress = e.inProgress,
+        progressFraction = progressFraction,
+        tv = tv,
+        focusKey = focusKey,
+        availableWidthDp = availableWidthDp,
+        play = play,
+        options = options,
+        onFocused = onFocused,
+    )
+}
+
+@Composable
+internal fun ContinueCardContent(
+    title: String,
+    episode: String?,
+    badge: String?,
+    image: String?,
+    inProgress: Boolean,
+    progressFraction: Float,
+    tv: Boolean,
+    focusKey: String,
+    availableWidthDp: Float = if (tv) 960f else 411f,
+    play: () -> Unit,
+    options: () -> Unit,
+    onFocused: () -> Unit,
+) {
+    val cardWidthDp = ContinueCardLayout.widthDp(availableWidthDp, tv)
+    val density = LocalDensity.current
+    val ctx = LocalContext.current
+    val wPx = with(density) { cardWidthDp.dp.roundToPx() }.coerceAtLeast(1)
+    val hPx = with(density) { ContinueCardLayout.artHeightDp(cardWidthDp).dp.roundToPx() }.coerceAtLeast(1)
+    val sizedUrl = remember(image, wPx) { TmdbImages.poster(image, wPx) }
+    val request = remember(sizedUrl, wPx, hPx, ctx) {
+        sizedUrl?.let { ImageRequest.Builder(ctx).data(it).size(wPx, hPx).crossfade(false).build() }
+    }
+
+    Focusable(
+        play,
+        Modifier.width(cardWidthDp.dp),
+        key = focusKey,
+        onLongClick = options,
+        onFocused = onFocused,
+        scaleOnFocus = 1.025f,
+    ) { focused ->
+        Column(Modifier.fillMaxWidth().background(Palette.surface2)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .testTag("continue_card_art"),
+            ) {
+                if (request != null) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
                 }
-                AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = if (image == backdrop && fontScale <= 1f) ContentScale.Crop else ContentScale.Fit)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+                )
+                if (badge != null) {
+                    Text(
+                        badge,
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(start = if (!tv) 52.dp else 9.dp, top = 9.dp, end = 9.dp)
+                            .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("continue_card_badge"),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!tv) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .size(48.dp)
+                            .testTag("continue_card_options")
+                            .semantics { contentDescription = "Options for $title" }
+                            .clickable(onClick = options),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "•••",
+                            Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(5.dp),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
+                if (tv && focused) {
+                    var show by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(800); show = true; kotlinx.coroutines.delay(2400); show = false }
+                    if (show) {
+                        Text(
+                            "Hold OK",
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(9.dp)
+                                .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                                .padding(4.dp),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                if (inProgress) {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.DarkGray)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progressFraction.coerceIn(0f, 1f)).background(Palette.accent))
+                    }
+                }
             }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.95f))))
-            if (badge != null) Text(badge, Modifier.align(Alignment.TopEnd).padding(9.dp)
-                .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (!tv) Box(Modifier.size(48.dp).semantics { contentDescription = "Options for $title" }.clickable(onClick = options), contentAlignment = Alignment.Center) {
-                Text("•••", Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(5.dp), color = Color.White)
-            }
-            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("continue_card_text"),
+            ) {
                 if (episode != null) Label(episode.substringBefore(" · "), false)
                 Label(title, true)
                 episode?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.let { Label(it, false) }
-            }
-            if (e.inProgress) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.DarkGray)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(e.position.toFloat() / e.duration).background(Palette.accent))
-            }
-            if (tv && focused) {
-                var show by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { kotlinx.coroutines.delay(800); show = true; kotlinx.coroutines.delay(2400); show = false }
-                if (show) Text("Hold OK", Modifier.padding(9.dp).background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(6.dp)).padding(4.dp),
-                    color = Color.White, fontSize = 12.sp)
             }
         }
     }

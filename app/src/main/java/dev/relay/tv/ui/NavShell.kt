@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -302,7 +303,15 @@ private fun PhoneBarItem(label: String, accessibleLabel: String, icon: ImageVect
         ) {
             val tint = if (focused) Color.Black else if (active) Palette.accent else Palette.dim
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Text(label, color = if (focused) Color.Black else if (active) Palette.text else Palette.dim, fontSize = Type.label)
+            Text(
+                label,
+                Modifier.testTag("phone_bar_label_$label"),
+                color = if (focused) Color.Black else if (active) Palette.text else Palette.dim,
+                fontSize = Type.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
         }
     }
 }

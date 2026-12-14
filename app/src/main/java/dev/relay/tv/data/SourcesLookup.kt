@@ -123,10 +123,23 @@ class SourcesLookup(
      * (IPTV at once, then the user's TorBox files and each add-on independently), so one slow add-on never blocks
      * the rest of the Sources sheet.
      */
-    suspend fun find(q: Query, key: String, addonUrls: List<String>, onUpdate: (List<Source>) -> Unit = {}): List<Source> =
-        findWithReport(q, key, addonUrls, onUpdate).first
+    suspend fun find(
+        q: Query,
+        key: String,
+        addonUrls: List<String>,
+        onUpdate: (List<Source>) -> Unit = {},
+        disabledAddonIds: Set<String> = emptySet(),
+        addonMetas: Map<String, AddonMeta> = emptyMap(),
+    ): List<Source> = findWithReport(q, key, addonUrls, onUpdate, disabledAddonIds, addonMetas).first
 
-    suspend fun findWithReport(q: Query, key: String, addonUrls: List<String>, onUpdate: (List<Source>) -> Unit = {}): Pair<List<Source>, Report> {
+    suspend fun findWithReport(
+        q: Query,
+        key: String,
+        addonUrls: List<String>,
+        onUpdate: (List<Source>) -> Unit = {},
+        disabledAddonIds: Set<String> = emptySet(),
+        addonMetas: Map<String, AddonMeta> = emptyMap(),
+    ): Pair<List<Source>, Report> {
         val started = System.nanoTime()
         val failures = java.util.Collections.synchronizedList(ArrayList<String>())
         val lock = Any()
@@ -146,8 +159,13 @@ class SourcesLookup(
         val hashCount = AtomicInteger(0)
         val cachedCount = AtomicInteger(0)
 
+        val streamAddons = addonUrls.filter { base ->
+            val id = AddonClient.addonIdentity(base)
+            id !in disabledAddonIds && !isSubtitleOnlyMeta(addonMetas[id])
+        }
+
         var imdbFrom = if (q.imdbId != null) "TMDB" else null
-        val imdb = q.imdbId ?: if (addonUrls.isEmpty() || cinemeta == null) null else
+        val imdb = q.imdbId ?: if (streamAddons.isEmpty() || cinemeta == null) null else
             withTimeoutOrNull(6_000) { cinemeta.imdbId(q.tv, listOf(q.title) + q.altTitles, q.year) }?.also { imdbFrom = "Cinemeta" }
         val qq = q.copy(imdbId = imdb)
 
@@ -158,16 +176,21 @@ class SourcesLookup(
                 if (hits == null) failures += "My TorBox: timeout"
                 else if (hits.isNotEmpty()) emit(hits)
             }
-            val addonJobs = addonUrls.map { base ->
+            val addonJobs = streamAddons.map { base ->
                 async {
                     val id = qq.imdbId ?: return@async
+                    val addonId = AddonClient.addonIdentity(base)
                     val cachedName = synchronized(cacheLock) { addonNames[base] }
-                    val name = cachedName ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest?.name?.also { n ->
-                        synchronized(cacheLock) { addonNames[base] = n }
-                    } ?: "Add-on"
+                    val name = if (cachedName != null) {
+                        cachedName
+                    } else {
+                        val m = (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest
+                        if (m != null && !m.streams) return@async
+                        m?.name?.also { n -> synchronized(cacheLock) { addonNames[base] = n } } ?: "Add-on"
+                    }
                     val ck = "$base|${q.tv}|$id|${q.season}|${q.episode}"
                     val raw = cachedStreams(ck)
-                        ?: when (val res = withTimeoutOrNull(ADDON_TIMEOUT_MS) { addons.fetchStreams(base, name, q.tv, id, q.season, q.episode) }) {
+                        ?: when (val res = withTimeoutOrNull(ADDON_TIMEOUT_MS) { addons.fetchStreams(base, name, q.tv, id, q.season, q.episode, addonId) }) {
                             null -> {
                                 failures += "$name: timeout"
                                 return@async
@@ -200,7 +223,7 @@ class SourcesLookup(
         val list = synchronized(lock) { dedupe(found) }
         return list to Report(
             mine = list.count { it.origin == Source.Origin.MY_TORBOX }, mineSearched = mineSearched, minePart = key.isNotBlank(), mineWords = mineWords,
-            addons = addonUrls.size, addonCopies = addonCopies.get(), hashes = hashCount.get(), cached = cachedCount.get(),
+            addons = streamAddons.size, addonCopies = addonCopies.get(), hashes = hashCount.get(), cached = cachedCount.get(),
             imdb = imdb != null, imdbFrom = imdbFrom, failures = failures.toList(), ms = (System.nanoTime() - started) / 1_000_000,
         )
     }
@@ -366,7 +389,12 @@ class SourcesLookup(
      * add-on's manifest, and a read-only sample stream probe (without adding anything to TorBox). Lines hold names,
      * hosts, counts and TorBox's codes, never a key or an address.
      */
-    suspend fun probe(key: String, addonUrls: List<String>): List<String> {
+    suspend fun probe(
+        key: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
+        addonMetas: Map<String, AddonMeta> = emptyMap(),
+    ): List<String> {
         val out = ArrayList<String>()
         fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
         if (key.isBlank()) out += "TorBox: not signed in"
@@ -384,18 +412,33 @@ class SourcesLookup(
         }
         if (addonUrls.isEmpty()) out += "Add-ons: none. Add AIOStreams, Duck-Tools, or another Stremio add-on to find new copies."
         for (base in addonUrls) {
+            val id = AddonClient.addonIdentity(base)
             val host = runCatching { java.net.URI(base).host }.getOrNull() ?: "add-on"
+            if (id in disabledAddonIds) {
+                val knownName = addonMetas[id]?.name?.takeIf { it.isNotBlank() } ?: "Add-on"
+                out += "$knownName · $host: disabled"
+                continue
+            }
+            if (isSubtitleOnlyMeta(addonMetas[id])) {
+                val knownName = addonMetas[id]?.name?.takeIf { it.isNotBlank() } ?: "Add-on"
+                out += "$knownName · $host: subtitles only"
+                continue
+            }
             val t0 = System.nanoTime()
             when (val m = addons.manifest(base)) {
                 is AddonClient.ManifestCheck.Rejected -> out += "Add-on · $host: ${m.reason}"
                 is AddonClient.ManifestCheck.Ok -> {
+                    if (!m.manifest.streams) {
+                        out += "${m.manifest.name} · $host: OK, subtitles only (${ms(t0)} ms)"
+                        continue
+                    }
                     val types = m.manifest.types
                     val sampleSeries = types.isNotEmpty() && "movie" !in types && "series" in types
                     val sampleId = if (sampleSeries) SAMPLE_SERIES_IMDB else SAMPLE_MOVIE_IMDB
                     val t1 = System.nanoTime()
                     val sampleLine = when (
                         val sr = withTimeoutOrNull(ADDON_TIMEOUT_MS) {
-                            addons.fetchStreams(base, m.manifest.name, sampleSeries, sampleId, if (sampleSeries) 1 else null, if (sampleSeries) 1 else null)
+                            addons.fetchStreams(base, m.manifest.name, sampleSeries, sampleId, if (sampleSeries) 1 else null, if (sampleSeries) 1 else null, id)
                         }
                     ) {
                         null -> "sample stream timed out"
@@ -447,6 +490,182 @@ class SourcesLookup(
         }
         return null
     }
+
+    /**
+     * Resolves a previously chosen [SavedSource] without running a full fan-out search:
+     * - `torbox_file`: direct TorBox download link (1 API call).
+     * - `torbox_hash`: direct TorBox cached torrent resolution (`allowUncached = false`).
+     * - `addon`: targets ONLY the single enabled add-on matching `saved.addonId` (checking warm `streamCache` first)
+     *   and matches the exact stream by `urlHash` -> `infoHash` -> `(label, sizeBytes, height, service, bingeGroup)`.
+     *   Returns `null` if missing (never silently picks a different quality).
+     */
+    suspend fun resolveSavedSource(
+        saved: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
+    ): Pair<Source, Resolved.Play>? {
+        val svc = saved.service?.let { code -> DebridService.entries.firstOrNull { it.code == code } }
+        val traits = MediaTraits(height = saved.height, sizeBytes = saved.sizeBytes)
+        return when (saved.kind) {
+            "torbox_file" -> {
+                val tid = saved.torrentId ?: return null
+                val fid = saved.fileId ?: return null
+                val src = Source(
+                    id = "saved:tbfile:$tid:$fid",
+                    origin = Source.Origin.MY_TORBOX,
+                    originName = saved.originName.ifEmpty { "My TorBox" },
+                    kind = Source.Kind.TorBoxFile(tid, fid, Source.DownloadType.of(saved.downloadType)),
+                    traits = traits,
+                    readiness = Source.Readiness.READY,
+                    label = saved.label,
+                    bingeGroup = saved.bingeGroup,
+                    service = svc,
+                    addonId = saved.addonId,
+                )
+                val r = resolve(src, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                src to r
+            }
+            "torbox_hash" -> {
+                val hash = saved.infoHash?.takeIf { it.isNotBlank() } ?: return null
+                val src = Source(
+                    id = "saved:tbhash:$hash:${saved.fileIdx ?: -1}",
+                    origin = Source.Origin.TORBOX,
+                    originName = saved.originName.ifEmpty { "TorBox" },
+                    kind = Source.Kind.TorBoxHash(hash, saved.fileIdx, saved.fileName, saved.videoSize),
+                    traits = traits,
+                    readiness = Source.Readiness.READY,
+                    label = saved.label,
+                    bingeGroup = saved.bingeGroup,
+                    service = svc,
+                    addonId = saved.addonId,
+                )
+                val r = resolve(src, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                src to r
+            }
+            "addon" -> {
+                val targetAddonId = saved.addonId?.takeIf { it.isNotBlank() && it !in disabledAddonIds } ?: return null
+                val base = addonUrls.firstOrNull { AddonClient.addonIdentity(it) == targetAddonId } ?: return null
+                val imdb = query.imdbId ?: saved.imdbId ?: cinemeta?.let {
+                    withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
+                } ?: return null
+                val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
+                val matched = matchSavedAddonStream(streams, saved) ?: return null
+                val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                matched to r
+            }
+            else -> null
+        }
+    }
+
+    /** Matches `bingeGroup` + `addonId` for next episodes in a series. */
+    suspend fun resolveBingeNext(
+        prev: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
+    ): Pair<Source, Resolved.Play>? {
+        val binge = prev.bingeGroup?.takeIf { it.isNotBlank() } ?: return null
+        val targetAddonId = prev.addonId?.takeIf { it.isNotBlank() && it !in disabledAddonIds } ?: return null
+        val base = addonUrls.firstOrNull { AddonClient.addonIdentity(it) == targetAddonId } ?: return null
+        val imdb = query.imdbId ?: prev.imdbId ?: cinemeta?.let {
+            withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
+        } ?: return null
+        val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
+        val matched = streams.firstOrNull { it.bingeGroup == binge && it.addonId == targetAddonId } ?: return null
+        val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+        return matched to r
+    }
+
+    /** Fetches external subtitles from enabled subtitle-capable add-ons, resolving IMDb ID even if no stream add-on is configured. */
+    suspend fun fetchSubtitles(
+        query: Query,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String>,
+        addonMetas: Map<String, AddonMeta>,
+    ): List<AddonClient.ExternalSubtitle> {
+        val enabled = addonUrls.filter { AddonClient.addonIdentity(it) !in disabledAddonIds }
+        if (enabled.isEmpty()) return emptyList()
+        val imdb = query.imdbId ?: cinemeta?.let {
+            withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
+        } ?: return emptyList()
+        val type = if (query.tv) "series" else "movie"
+        val results = coroutineScope {
+            enabled.map { base ->
+                async {
+                    val id = AddonClient.addonIdentity(base)
+                    val meta = addonMetas[id] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.meta
+                    if (meta != null && meta.resources.isNotEmpty() && "subtitles" !in meta.resources) {
+                        return@async emptyList()
+                    }
+                    val name = meta?.name?.takeIf { it.isNotBlank() }
+                        ?: synchronized(cacheLock) { addonNames[base] }
+                        ?: "Add-on"
+                    withTimeoutOrNull(ADDON_TIMEOUT_MS) {
+                        addons.fetchSubtitles(base, name, type, imdb, query.season, query.episode, meta)
+                    }.orEmpty()
+                }
+            }.awaitAll().flatten()
+        }
+        return results.distinctBy { it.url }
+    }
+
+    private suspend fun fetchSingleAddonStreams(base: String, addonId: String, query: Query, imdbId: String): List<Source> {
+        val ck = "$base|${query.tv}|$imdbId|${query.season}|${query.episode}"
+        cachedStreams(ck)?.let { return it }
+        val cachedName = synchronized(cacheLock) { addonNames[base] }
+        val name = cachedName ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest?.name?.also { n ->
+            synchronized(cacheLock) { addonNames[base] = n }
+        } ?: "Add-on"
+        return when (val res = withTimeoutOrNull(ADDON_TIMEOUT_MS) {
+            addons.fetchStreams(base, name, query.tv, imdbId, query.season, query.episode, addonId)
+        }) {
+            is AddonClient.StreamResult.Ok -> {
+                cacheStreams(ck, res.sources)
+                res.sources
+            }
+            else -> emptyList()
+        }
+    }
+
+    private fun matchSavedAddonStream(streams: List<Source>, saved: SavedSource): Source? {
+        if (streams.isEmpty()) return null
+        if (!saved.urlHash.isNullOrBlank()) {
+            streams.firstOrNull { s ->
+                val url = (s.kind as? Source.Kind.DirectUrl)?.url ?: return@firstOrNull false
+                urlHash16(url) == saved.urlHash
+            }?.let { return it }
+        }
+        if (!saved.infoHash.isNullOrBlank()) {
+            streams.firstOrNull { s ->
+                val h = when (val k = s.kind) {
+                    is Source.Kind.DirectUrl -> k.infoHash
+                    is Source.Kind.TorBoxHash -> k.infoHash
+                    else -> null
+                }
+                h != null && h.equals(saved.infoHash, ignoreCase = true)
+            }?.let { return it }
+        }
+        return streams.firstOrNull { s ->
+            s.label == saved.label &&
+                s.traits.sizeBytes == saved.sizeBytes &&
+                s.traits.height == saved.height &&
+                s.service?.code == saved.service &&
+                s.bingeGroup == saved.bingeGroup
+        }
+    }
+
+    private fun urlHash16(text: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(16)
+        for (i in 0 until 8) sb.append("%02x".format(java.util.Locale.ROOT, bytes[i]))
+        return sb.toString()
+    }
+
+    private fun isSubtitleOnlyMeta(meta: AddonMeta?): Boolean =
+        meta != null && meta.resources.isNotEmpty() && "stream" !in meta.resources
 
     companion object {
         const val STREAM_TTL_MS = 10 * 60_000L

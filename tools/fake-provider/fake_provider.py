@@ -187,6 +187,39 @@ class Handler(BaseHTTPRequestHandler):
                      "behaviorHints": {"bingeGroup": "fake-alt-4k"}},
                 ]
                 self.send_bytes(json.dumps({"streams": streams}).encode(), "application/json")
+            elif u.path == "/addon-subs/manifest.json":
+                self.send_bytes(json.dumps({
+                    "id": "dev.relay.fake.subs",
+                    "name": "Fake Subtitles",
+                    "version": "1.0.0",
+                    "resources": ["subtitles"],
+                    "types": ["movie", "series"],
+                    "idPrefixes": ["tt"],
+                }).encode(), "application/json")
+            elif u.path.startswith("/addon-subs/subtitles/") and u.path.endswith(".json"):
+                subtitles = [
+                    {"id": "sub-en", "url": host + "/subs/en", "lang": "eng"},
+                    {"id": "sub-hi", "url": host + "/subs/hi.vtt", "lang": "hin"},
+                    {"id": "sub-broken", "url": host + "/subs/broken.srt", "lang": "fre"},
+                ]
+                self.send_bytes(json.dumps({"subtitles": subtitles}).encode(), "application/json")
+            elif u.path == "/subs/en":
+                srt = (
+                    "1\n"
+                    "00:00:01,000 --> 00:00:04,000\n"
+                    "Hello world from fake SRT.\n\n"
+                    "2\n"
+                    "00:00:05,000 --> 00:00:08,000\n"
+                    "Second cue in English.\n"
+                )
+                self.send_bytes(srt.encode("utf-8"), "application/x-subrip; charset=utf-8")
+            elif u.path == "/subs/hi.vtt":
+                vtt = (
+                    "WEBVTT\n\n"
+                    "00:00:01.000 --> 00:00:04.000\n"
+                    "नमस्ते दुनिया\n"
+                )
+                self.send_bytes(vtt.encode("utf-8"), "text/vtt; charset=utf-8")
             elif self.hls_dir and u.path.startswith("/addon-hls/"):
                 if self.headers.get("X-Relay-Auth") != "relay-secret-token":
                     return self.send_error(403)

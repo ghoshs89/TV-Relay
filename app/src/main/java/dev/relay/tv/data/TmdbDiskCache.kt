@@ -15,23 +15,33 @@ class TmdbDiskCache(
     private val ttlMs: Long = 7L * 86_400_000L,
     private val maxFiles: Int = 800,
     private val clock: () -> Long = System::currentTimeMillis,
+    maxBytes: Long = Long.MAX_VALUE,
 ) {
     @Serializable
     private class Entry(val at: Long, val v: JsonElement)
 
+    private val lock = Any()
+    @Volatile private var maxBytesLimit: Long = maxBytes.coerceAtLeast(0L)
     @Volatile private var writes = 0
 
     private fun file(key: String): File = File(dir, SyncCodec.sha(key).take(24) + ".json")
+
+    fun setMaxBytes(bytes: Long) {
+        maxBytesLimit = bytes.coerceAtLeast(0L)
+        trim()
+    }
 
     fun <T> read(key: String, ser: KSerializer<T>): T? = try {
         val f = file(key)
         if (!f.isFile) null
         else {
             val e = Jsons.json.decodeFromString(Entry.serializer(), f.readText())
-            if (clock() - e.at > ttlMs) {
+            val now = clock()
+            if (now - e.at > ttlMs) {
                 f.delete()
                 null
             } else {
+                f.setLastModified(now)
                 Jsons.json.decodeFromJsonElement(ser, e.v)
             }
         }
@@ -42,11 +52,12 @@ class TmdbDiskCache(
     fun <T> write(key: String, value: T, ser: KSerializer<T>) {
         try {
             dir.mkdirs()
-            val e = Entry(clock(), Jsons.json.encodeToJsonElement(ser, value))
+            val now = clock()
+            val e = Entry(now, Jsons.json.encodeToJsonElement(ser, value))
             val f = file(key)
             val tmp = File(dir, f.name + ".tmp")
             tmp.writeText(Jsons.json.encodeToString(Entry.serializer(), e))
-            if (!tmp.renameTo(f)) tmp.delete()
+            if (!tmp.renameTo(f)) tmp.delete() else f.setLastModified(now)
             // Once early in each run, then every 50 writes: a short session still sweeps old entries.
             if (writes++ % 50 == 0) trim()
         } catch (_: Exception) {
@@ -55,16 +66,35 @@ class TmdbDiskCache(
 
     /** Forgets everything kept here. */
     fun clear() {
-        dir.listFiles()?.forEach { it.delete() }
+        synchronized(lock) {
+            dir.listFiles()?.forEach { it.delete() }
+        }
     }
 
-    /** Deletes entries older than the time they are kept for (by file date), then keeps the newest [maxFiles]. */
+    /** Sweeps `.tmp` files, deletes expired entries, and enforces [maxFiles] and [maxBytesLimit] (LRU). */
     fun trim() {
-        val now = clock()
-        val files = dir.listFiles()?.filter { it.name.endsWith(".json") } ?: return
-        val (old, kept) = files.partition { now - it.lastModified() > ttlMs }
-        old.forEach { it.delete() }
-        if (kept.size <= maxFiles) return
-        kept.sortedBy { it.lastModified() }.take(kept.size - maxFiles).forEach { it.delete() }
+        synchronized(lock) {
+            val now = clock()
+            val all = dir.listFiles() ?: return
+            all.filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
+            val files = all.filter { it.name.endsWith(".json") }
+            val (old, kept) = files.partition { now - it.lastModified() > ttlMs }
+            old.forEach { it.delete() }
+            if (kept.isEmpty()) return
+            val sorted = kept.sortedBy { it.lastModified() }
+            val overCount = (sorted.size - maxFiles).coerceAtLeast(0)
+            for (i in 0 until overCount) sorted[i].delete()
+            val remaining = sorted.drop(overCount)
+            val limit = maxBytesLimit
+            if (limit < Long.MAX_VALUE) {
+                var total = remaining.sumOf { it.length() }
+                var idx = 0
+                while (total > limit && idx < remaining.size) {
+                    val f = remaining[idx++]
+                    val len = f.length()
+                    if (f.delete()) total -= len
+                }
+            }
+        }
     }
 }

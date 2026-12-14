@@ -104,4 +104,26 @@ class LongPressTest {
         assertFalse(LongPressGuard.swallows(23, 0, 2))
         assertFalse(LongPressGuard.swallows(23, 1, 0))
     }
+
+    @Test
+    fun canceledUpSwallowsWithoutDisarmingAndRealUpDisarms() {
+        LongPressGuard.arm(23)
+        // FLAG_CANCELED ACTION_UP swallows without disarming armedKey.
+        assertTrue(LongPressGuard.swallows(23, 1, 0, canceled = true))
+        // Subsequent repeats and real ACTION_UP still swallow.
+        assertTrue(LongPressGuard.swallows(23, 0, 3))
+        assertTrue(LongPressGuard.swallows(23, 1, 0, canceled = false))
+        // Now disarmed: fresh ACTION_DOWN(repeatCount = 0) passes through.
+        assertFalse(LongPressGuard.swallows(23, 0, 0))
+        assertFalse(LongPressGuard.swallows(23, 1, 0))
+    }
+
+    @Test
+    fun lostRealUpAfterCanceledUpRecoversOnFreshActionDown() {
+        LongPressGuard.arm(23)
+        assertTrue(LongPressGuard.swallows(23, 1, 0, canceled = true))
+        // Even if real ACTION_UP is lost, fresh ACTION_DOWN(repeatCount = 0) disarms and passes through.
+        assertFalse(LongPressGuard.swallows(23, 0, 0))
+        assertFalse(LongPressGuard.swallows(23, 1, 0))
+    }
 }

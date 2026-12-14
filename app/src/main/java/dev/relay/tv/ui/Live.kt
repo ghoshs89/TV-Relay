@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +62,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -365,10 +367,20 @@ fun LiveTab() {
             }
 
             if (!isTv) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Channels", !ui.liveGrid, "tb:channels") { ui.liveGrid = false }
-                    Chip("Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = true }
-                    Chip("Find", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
+                LazyRow(
+                    Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "tb:channels") {
+                        Chip("Channels", !ui.liveGrid, "tb:channels") { ui.liveGrid = false }
+                    }
+                    item(key = "tb:grid") {
+                        Chip("Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = true }
+                    }
+                    item(key = "tb:find") {
+                        Chip("Find", ui.liveFind.isNotBlank(), "tb:find") { finding = true }
+                    }
                 }
             }
 
@@ -684,90 +696,164 @@ private fun ChannelRow(
     val nn = remember(ch.id, loaded, guideRound, catalog.minute) { catalog.nowNext(ch.id) }
     val tv = rememberIsTv()
     val name = remember(ch.name) { ProviderNames.clean(ch.name) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Focusable(
-        onClick, Modifier.weight(1f).heightIn(min = 66.dp), key = "ch:${ch.id}",
-        shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.02f, onFocused = onFocused, onLongClick = onToggleFav,
-    ) { f ->
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 66.dp).background(if (f) Palette.surface2 else Palette.surface)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showNumber && tv) Text(if (ch.num > 0) ch.num.toString() else "", Modifier.width(52.dp), color = Palette.dim, fontSize = Type.small)
-            Box(
-                Modifier.size(width = if (tv) 76.dp else 44.dp, height = 46.dp).background(Palette.bg, RoundedCornerShape(6.dp)),
-                contentAlignment = Alignment.Center,
+    ChannelRowContent(
+        ch = ch,
+        name = name,
+        showNumber = showNumber,
+        tv = tv,
+        fav = fav,
+        nowNext = nn,
+        onInfo = onInfo,
+        onToggleFav = onToggleFav,
+        onFocused = onFocused,
+        focusRequester = focusRequester,
+        onClick = onClick,
+    )
+}
+
+@Composable
+internal fun ChannelRowContent(
+    ch: Channel,
+    name: String,
+    showNumber: Boolean,
+    tv: Boolean,
+    fav: Boolean,
+    nowNext: Pair<EpgEntry?, EpgEntry?>?,
+    onInfo: (() -> Unit)? = null,
+    onToggleFav: () -> Unit,
+    onFocused: () -> Unit = {},
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Focusable(
+            onClick,
+            Modifier.weight(1f).fillMaxHeight().heightIn(min = 66.dp).testTag("channel_row_main"),
+            key = "ch:${ch.id}",
+            shape = RoundedCornerShape(8.dp),
+            focusRequester = focusRequester,
+            scaleOnFocus = 1.02f,
+            onFocused = onFocused,
+            onLongClick = onToggleFav,
+        ) { f ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .heightIn(min = 66.dp)
+                    .background(if (f) Palette.surface2 else Palette.surface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                LogoImage(ch.logo, Modifier.fillMaxSize().padding(4.dp)) {
-                    Text(initials(ch.name), color = Palette.dim, fontSize = Type.small, fontWeight = FontWeight.Bold)
+                if (showNumber && tv) {
+                    Text(
+                        if (ch.num > 0) ch.num.toString() else "",
+                        Modifier.width(52.dp),
+                        color = Palette.dim,
+                        fontSize = Type.small,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
-            }
-            Spacer(Modifier.width(if (tv) 14.dp else 8.dp))
-            Column(Modifier.weight(1f)) {
-                val title = if (!tv && showNumber && ch.num > 0) "${ch.num} · $name" else name
-                Text(title, color = Palette.text, fontSize = Type.bodyLarge, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
-                val cur = nn?.first
-                val next = nn?.second
-                when {
-                    nn == null -> {}
-                    cur == null && next == null -> Text("No guide available", color = Palette.dim, fontSize = Type.label)
-                    else -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                cur?.title ?: "Nothing on now", Modifier.weight(1f, fill = false),
-                                color = Palette.text.copy(alpha = 0.8f), fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            if (tv && next != null) {
+                Box(
+                    Modifier.size(width = if (tv) 76.dp else 44.dp, height = 46.dp).background(Palette.bg, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LogoImage(ch.logo, Modifier.fillMaxSize().padding(4.dp)) {
+                        Text(initials(ch.name), color = Palette.dim, fontSize = Type.small, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.width(if (tv) 14.dp else 8.dp))
+                Column(Modifier.weight(1f)) {
+                    val title = if (!tv && showNumber && ch.num > 0) "${ch.num} · $name" else name
+                    Text(
+                        title,
+                        Modifier.testTag("channel_row_title"),
+                        color = Palette.text,
+                        fontSize = Type.bodyLarge,
+                        maxLines = if (tv) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val cur = nowNext?.first
+                    val next = nowNext?.second
+                    when {
+                        nowNext == null -> {}
+                        cur == null && next == null -> Text(
+                            "No guide available",
+                            Modifier.testTag("channel_row_epg"),
+                            color = Palette.dim,
+                            fontSize = Type.label,
+                        )
+                        else -> {
+                            Row(Modifier.testTag("channel_row_epg"), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "   Next: ${next.title}", color = Palette.dim, fontSize = Type.label,
-                                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    cur?.title ?: "Nothing on now", Modifier.weight(1f, fill = false),
+                                    color = Palette.text.copy(alpha = 0.8f), fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
+                                if (tv && next != null) {
+                                    Text(
+                                        "   Next: ${next.title}", color = Palette.dim, fontSize = Type.label,
+                                        modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
-                        if (cur != null) {
-                            val nowSec = System.currentTimeMillis() / 1000
-                            val p = ((nowSec - cur.start).toFloat() / (cur.end - cur.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                            Box(Modifier.padding(top = 3.dp).fillMaxWidth(0.6f).height(2.dp).background(Palette.bg)) {
-                                Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(Palette.accent))
+                            if (cur != null) {
+                                val nowSec = System.currentTimeMillis() / 1000
+                                val p = ((nowSec - cur.start).toFloat() / (cur.end - cur.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                Box(Modifier.padding(top = 3.dp).fillMaxWidth(0.6f).height(2.dp).background(Palette.bg)) {
+                                    Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(Palette.accent))
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (tv && ch.hasArchive) {
-                Text("CATCH-UP", color = Palette.accent2, fontSize = Type.label, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
+                if (tv && ch.hasArchive) {
+                    Text(
+                        "CATCH-UP",
+                        color = Palette.accent2,
+                        fontSize = Type.label,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
             }
         }
-    }
-    if (onInfo != null) {
+        if (onInfo != null) {
+            Spacer(Modifier.width(6.dp))
+            Focusable(
+                onInfo,
+                Modifier.fillMaxHeight().heightIn(min = 66.dp).width(48.dp).testTag("channel_row_info"),
+                key = "chinfo:${ch.id}",
+                shape = RoundedCornerShape(8.dp),
+                scaleOnFocus = 1.04f,
+            ) { f ->
+                Box(
+                    Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("i", color = Palette.accent2, fontSize = Type.title, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         Spacer(Modifier.width(6.dp))
+        // One press to add or take off Favourites: Right from the row, then OK.
         Focusable(
-            onInfo, Modifier.size(width = 48.dp, height = 66.dp), key = "chinfo:${ch.id}",
-            shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.04f,
+            onToggleFav,
+            Modifier.fillMaxHeight().heightIn(min = 66.dp).width(if (tv) 66.dp else 48.dp).testTag("channel_row_fav"),
+            key = "chfav:${ch.id}",
+            shape = RoundedCornerShape(8.dp),
+            scaleOnFocus = 1.04f,
+            onFocused = onFocused,
         ) { f ->
             Box(
                 Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("i", color = Palette.accent2, fontSize = Type.title, fontWeight = FontWeight.Bold)
+                Text(if (fav) "★" else "☆", color = if (fav) Palette.accent else Palette.dim, fontSize = Type.title)
             }
         }
-    }
-    Spacer(Modifier.width(6.dp))
-    // One press to add or take off Favourites: Right from the row, then OK.
-    Focusable(
-        onToggleFav, Modifier.size(if (tv) 66.dp else 48.dp), key = "chfav:${ch.id}",
-        shape = RoundedCornerShape(8.dp), scaleOnFocus = 1.04f, onFocused = onFocused,
-    ) { f ->
-        Box(
-            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(if (fav) "★" else "☆", color = if (fav) Palette.accent else Palette.dim, fontSize = Type.title)
-        }
-    }
     }
 }
 

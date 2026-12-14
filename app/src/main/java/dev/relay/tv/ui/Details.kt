@@ -72,13 +72,19 @@ import dev.relay.tv.data.Download
 import dev.relay.tv.data.FavItem
 import dev.relay.tv.data.Movie
 import dev.relay.tv.data.MovieInfo
+import dev.relay.tv.data.SavedSource
 import dev.relay.tv.data.Series
 import dev.relay.tv.data.SeriesInfo
+import dev.relay.tv.data.Source
+import dev.relay.tv.data.SourceParser
+import dev.relay.tv.data.SourcesLookup
 import dev.relay.tv.data.Tmdb
 import dev.relay.tv.data.TitleParts
 import dev.relay.tv.data.Trailers
+import dev.relay.tv.data.toSavedSource
 import dev.relay.tv.player.Playback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun MovieDetailScreen(m: Movie) {
@@ -181,17 +187,61 @@ fun MovieDetailScreen(m: Movie) {
     val resumeAt = if (resumable && entry != null) entry.position else 0L
     // Other copies (TorBox, add-ons): looked for only when the household set them up, once the details are in.
     val sources = rememberSources(if (detailsDone) "m:${m.id}" else null, info?.durationSecs) {
-        dev.relay.tv.data.SourcesLookup.Query(
+        SourcesLookup.Query(
             tv = false, title = m.name, year = info?.year ?: m.year,
             imdbId = app.tmdb.imdbId(store.settings.tmdbKey, false, tmdb),
             iptv = iptvSource("m:${m.id}", m.id.toString(), m.name + " " + app.catalog.vodCatName(m.categoryId)),
             altTitles = app.tmdb.titles(store.settings.tmdbKey, false, tmdb),
         )
     }
+    var movieRecovery by remember(m.id, pid) { mutableStateOf<Pair<Playback.ResumeResult.Failed, Long>?>(null) }
+    fun playMovie(pos: Long, restartWithoutSource: Boolean = false) {
+        val saved = entry?.source
+        if (saved != null && saved.kind != "iptv" && entry != null) {
+            playScope.launch {
+                val loaded = matchLoadedSource(sources.ranked, saved)
+                if (loaded != null && (loaded.readiness == Source.Readiness.READY || loaded.readiness == Source.Readiness.UNVERIFIED)) {
+                    val r = app.sourcesLookup.resolve(loaded, store.settings.torboxKey, null, null)
+                    if (r is SourcesLookup.Resolved.Play) {
+                        val imdbId = saved.imdbId ?: app.tmdb.imdbId(store.settings.tmdbKey, false, tmdb)
+                        val label = "${loaded.originName} · ${SourceParser.badge(loaded.traits)}"
+                        Playback.movieFromSource(ctx, m, ext, pos, r.url, r.headers, label, sourceChoice = loaded.toSavedSource(imdbId), imdbId = imdbId)
+                        return@launch
+                    }
+                }
+                val res = Playback.resumeWithSavedSource(ctx, entry, positionMs = pos)
+                if (res is Playback.ResumeResult.Failed) {
+                    movieRecovery = res to pos
+                }
+            }
+            return
+        }
+        if (restartWithoutSource) Playback.movie(ctx, m, ext, pos)
+        else playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, pos) }
+    }
+    movieRecovery?.let { (fail, pos) ->
+        ResumeSourceRecoveryDialog(
+            title = fail.entry.title,
+            reason = fail.reason,
+            onTryAgain = {
+                playScope.launch {
+                    val res = Playback.resumeWithSavedSource(ctx, fail.entry, positionMs = pos)
+                    if (res is Playback.ResumeResult.Failed) movieRecovery = res to pos
+                }
+            },
+            onChooseAnother = { sources.open = true },
+            onPlayIptv = { Playback.movie(ctx, m, ext, pos) },
+            onDismiss = { movieRecovery = null },
+        )
+    }
     SourcesSheet(
         sources, season = null, episode = null,
         playIptv = { Playback.movie(ctx, m, ext, resumeAt) },
         playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
+        onSourcePicked = { chosen, url, headers, label ->
+            val imdbId = app.tmdb.imdbId(store.settings.tmdbKey, false, tmdb)
+            Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label, sourceChoice = chosen.toSavedSource(imdbId), imdbId = imdbId)
+        },
     )
     val playFocus = remember { FocusRequester() }
     InitialFocus(playFocus, onlyIfNoMemory = true)
@@ -255,7 +305,7 @@ fun MovieDetailScreen(m: Movie) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PillButton(
                                     if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
-                                    { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                    { playMovie(resumeAt) },
                                     modifier = Modifier.fillMaxWidth(),
                                     icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
                                 )
@@ -265,13 +315,13 @@ fun MovieDetailScreen(m: Movie) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 PillButton(
                                     if (resumable && entry != null) "Resume ${fmtDuration(entry.position)}" else "Play",
-                                    { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                    { playMovie(resumeAt) },
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play", fill = true,
                                 )
                                 if (showSources) SourcesButton(sources, "md:sources", compact = true)
                                 if (resumable && !showSources) {
-                                    PillButton("Restart", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
+                                    PillButton("Restart", { playMovie(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "md:restart", compact = true)
                                 }
                             }
                         }
@@ -281,7 +331,7 @@ fun MovieDetailScreen(m: Movie) {
                         }
                         val compactActions = buildList {
                             if (resumable && showSources) {
-                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "md:restart") { Playback.movie(ctx, m, ext, 0) })
+                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "md:restart") { playMovie(0L, restartWithoutSource = true) })
                             }
                             if (trailerAllowed) {
                                 if (trailerId != null) {
@@ -323,12 +373,12 @@ fun MovieDetailScreen(m: Movie) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton(
                                 if (resumable && entry != null) "Resume  ${fmtDuration(entry.position)}" else "Play",
-                                { playWithSources(sources, playScope) { Playback.movie(ctx, m, ext, resumeAt) } },
+                                { playMovie(resumeAt) },
                                 icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "md:play",
                             )
                             if (sourcesEnabled()) SourcesButton(sources, "md:sources")
                             if (resumable) {
-                                PillButton("Start over", { Playback.movie(ctx, m, ext, 0) }, icon = Icons.Filled.Refresh, key = "md:restart")
+                                PillButton("Start over", { playMovie(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "md:restart")
                             }
                             // Last in the row, so it appearing later moves nothing that is already there.
                             TrailerButton(
@@ -490,11 +540,19 @@ fun SeriesDetailScreen(s: Series) {
             playIptv = { Playback.episodes(ctx, s, all, index, at) },
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, index, at, url, headers, label) },
             onClose = { episodeSourceId = null }, onlyChosen = true,
+            onSourcePicked = { chosen, url, headers, label ->
+                val imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb)
+                val saved = chosen.toSavedSource(imdbId)
+                Playback.episodesFromSource(
+                    ctx, s, all, index, at, url, headers, label,
+                    sourceChoice = saved, bingeMatch = saved.takeIf { !it.bingeGroup.isNullOrBlank() }, imdbId = imdbId,
+                )
+            },
         )
     }
     val sources = rememberSources(if (detailsDone && nextEp != null) "e:${nextEp.id}" else null, nextEp?.durationSecs) {
         val ep = nextEp ?: return@rememberSources null
-        dev.relay.tv.data.SourcesLookup.Query(
+        SourcesLookup.Query(
             tv = true, title = s.name, year = info?.year ?: s.year,
             imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb),
             season = ep.season, episode = ep.number,
@@ -507,7 +565,77 @@ fun SeriesDetailScreen(s: Series) {
             sources, season = nextEp.season, episode = nextEp.number,
             playIptv = { Playback.episodes(ctx, s, all, nextIdx, nextResume) },
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, nextIdx, nextResume, url, headers, label) },
+            onSourcePicked = { chosen, url, headers, label ->
+                val imdbId = app.tmdb.imdbId(store.settings.tmdbKey, true, tmdb)
+                val saved = chosen.toSavedSource(imdbId)
+                Playback.episodesFromSource(
+                    ctx, s, all, nextIdx, nextResume, url, headers, label,
+                    sourceChoice = saved, bingeMatch = saved.takeIf { !it.bingeGroup.isNullOrBlank() }, imdbId = imdbId,
+                )
+            },
         )
+    }
+    var seriesRecovery by remember(s.id, pid) { mutableStateOf<Triple<Playback.ResumeResult.Failed, Long, Episode?>?>(null) }
+    seriesRecovery?.let { (fail, pos, epForPicker) ->
+        ResumeSourceRecoveryDialog(
+            title = fail.entry.title,
+            reason = fail.reason,
+            onTryAgain = {
+                playScope.launch {
+                    val res = Playback.resumeWithSavedSource(ctx, fail.entry, positionMs = pos)
+                    if (res is Playback.ResumeResult.Failed) seriesRecovery = Triple(res, pos, epForPicker)
+                }
+            },
+            onChooseAnother = {
+                if (epForPicker != null && epForPicker.id != nextEp?.id) episodeSourceId = epForPicker.id
+                else sources.open = true
+            },
+            onPlayIptv = {
+                val idx = epForPicker?.let { all.indexOf(it) }?.takeIf { it >= 0 } ?: nextIdx
+                Playback.episodes(ctx, s, all, idx, pos)
+            },
+            onDismiss = { seriesRecovery = null },
+        )
+    }
+    fun playNextEpisode(pos: Long, restartWithoutSource: Boolean = false) {
+        if (last?.inProgress == true && last.source != null && last.source.kind != "iptv" && nextIdx == lastIdx) {
+            playScope.launch {
+                val res = Playback.resumeWithSavedSource(ctx, last, pos)
+                if (res is Playback.ResumeResult.Failed) {
+                    seriesRecovery = Triple(res, pos, nextEp)
+                }
+            }
+            return
+        }
+        val prevSource = last?.source
+        if (!restartWithoutSource && prevSource?.bingeGroup != null && prevSource.addonId != null && sourcesEnabled() && nextEp != null) {
+            playScope.launch {
+                val tmdbKey = store.settings.tmdbKey
+                val imdbId = prevSource.imdbId ?: app.tmdb.imdbId(tmdbKey, true, tmdb)
+                val query = SourcesLookup.Query(
+                    tv = true, title = s.name, year = info?.year ?: s.year, imdbId = imdbId,
+                    season = nextEp.season, episode = nextEp.number,
+                    altTitles = app.tmdb.titles(tmdbKey, true, tmdb),
+                )
+                val resolved = app.sourcesLookup.resolveBingeNext(
+                    prev = prevSource, query = query, torboxKey = store.settings.torboxKey,
+                    addonUrls = store.settings.addonUrls, disabledAddonIds = store.settings.disabledAddonIds,
+                )
+                if (resolved != null) {
+                    val (src, play) = resolved
+                    val label = "${src.originName} · ${SourceParser.badge(src.traits)}"
+                    Playback.episodesFromSource(
+                        ctx, s, all, nextIdx, pos, play.url, play.headers, label,
+                        sourceChoice = src.toSavedSource(imdbId), bingeMatch = prevSource, imdbId = imdbId,
+                    )
+                    return@launch
+                }
+                playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, pos) }
+            }
+            return
+        }
+        if (restartWithoutSource) Playback.episodes(ctx, s, all, nextIdx, pos)
+        else playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, pos) }
     }
     LaunchedEffect(seasonKeys) {
         if (season == null && seasonKeys.isNotEmpty()) season = nextEp?.season ?: seasonKeys.first()
@@ -674,7 +802,7 @@ fun SeriesDetailScreen(s: Series) {
                             if (showSources && narrow) {
                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PillButton(
-                                        label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                        label, { playNextEpisode(nextResume) },
                                         modifier = Modifier.fillMaxWidth(),
                                         icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
                                     )
@@ -683,13 +811,13 @@ fun SeriesDetailScreen(s: Series) {
                             } else {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     PillButton(
-                                        label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                        label, { playNextEpisode(nextResume) },
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play", fill = true,
                                     )
                                     if (showSources) SourcesButton(sources, "sd:sources", compact = true)
                                     if (nextResume > 0 && !showSources) {
-                                        PillButton("Restart", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
+                                        PillButton("Restart", { playNextEpisode(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "sd:restart", compact = true)
                                     }
                                 }
                             }
@@ -704,7 +832,7 @@ fun SeriesDetailScreen(s: Series) {
                         }
                         val compactActions = buildList {
                             if (nextEp != null && nextResume > 0 && showSources) {
-                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "sd:restart") { Playback.episodes(ctx, s, all, nextIdx, 0) })
+                                add(CompactAction("Restart", Icons.Filled.Refresh, key = "sd:restart") { playNextEpisode(0L, restartWithoutSource = true) })
                             }
                             if (trailerAllowed) {
                                 if (trailerId != null) {
@@ -743,12 +871,12 @@ fun SeriesDetailScreen(s: Series) {
                                 val label = if (lastIdx >= 0) (if (nextResume > 0) "Resume S${nextEp.season} E${nextEp.number}" else "Continue S${nextEp.season} E${nextEp.number}")
                                 else "Play S${nextEp.season} E${nextEp.number}"
                                 PillButton(
-                                    label, { playWithSources(sources, playScope) { Playback.episodes(ctx, s, all, nextIdx, nextResume) } },
+                                    label, { playNextEpisode(nextResume) },
                                     icon = Icons.Filled.PlayArrow, focusRequester = playFocus, primary = true, key = "sd:play",
                                 )
                                 if (sourcesEnabled()) SourcesButton(sources, "sd:sources")
                                 if (nextResume > 0) {
-                                    PillButton("Start over", { Playback.episodes(ctx, s, all, nextIdx, 0) }, icon = Icons.Filled.Refresh, key = "sd:restart")
+                                    PillButton("Start over", { playNextEpisode(0L, restartWithoutSource = true) }, icon = Icons.Filled.Refresh, key = "sd:restart")
                                 }
                             } else if (info == null && !failed) {
                                 CircularProgressIndicator(Modifier.size(28.dp), color = Palette.accent, strokeWidth = 2.dp)
@@ -826,7 +954,18 @@ fun SeriesDetailScreen(s: Series) {
                             PosterCard(
                                 title = "E${e.number}  ${e.title}",
                                 image = e.image ?: s.cover,
-                                onClick = { Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L) },
+                                onClick = {
+                                    if (h?.inProgress == true && h.source != null && h.source.kind != "iptv") {
+                                        playScope.launch {
+                                            val res = Playback.resumeWithSavedSource(ctx, h, h.position)
+                                            if (res is Playback.ResumeResult.Failed) {
+                                                seriesRecovery = Triple(res, h.position, e)
+                                            }
+                                        }
+                                    } else {
+                                        Playback.episodes(ctx, s, all, idx, if (h?.inProgress == true) (h?.position ?: 0L) else 0L)
+                                    }
+                                },
                                 onLongClick = { episodeMenu = e },
                                 key = "ep:${e.id}",
                                 parseTitle = false,
@@ -1126,3 +1265,31 @@ private fun MoreLikeThis(ref: dev.relay.tv.data.TitleRef?, keyPrefix: String, si
         }
     }
 }
+
+private fun matchLoadedSource(ranked: List<Source>, saved: SavedSource): Source? {
+    if (ranked.isEmpty()) return null
+    if (!saved.infoHash.isNullOrBlank()) {
+        ranked.firstOrNull { s ->
+            val h = when (val k = s.kind) {
+                is Source.Kind.DirectUrl -> k.infoHash
+                is Source.Kind.TorBoxHash -> k.infoHash
+                else -> null
+            }
+            h != null && h.equals(saved.infoHash, ignoreCase = true)
+        }?.let { return it }
+    }
+    if (saved.torrentId != null && saved.fileId != null) {
+        ranked.firstOrNull { s ->
+            val k = s.kind as? Source.Kind.TorBoxFile
+            k != null && k.torrentId == saved.torrentId && k.fileId == saved.fileId
+        }?.let { return it }
+    }
+    return ranked.firstOrNull { s ->
+        s.origin != Source.Origin.IPTV &&
+            s.label == saved.label &&
+            s.traits.sizeBytes == saved.sizeBytes &&
+            s.traits.height == saved.height &&
+            s.service?.code == saved.service
+    }
+}
+

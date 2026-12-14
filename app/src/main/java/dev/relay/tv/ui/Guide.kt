@@ -42,8 +42,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +68,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 
 private const val DP_PER_MIN = 4f // 1 hour = 240 dp
 private val CHANNEL_COL = 170.dp
-private val ROW_HEIGHT = 60.dp
+
+object GuideLayout {
+    fun rowHeightDp(fontScale: Float): Float = (60f * fontScale.coerceAtLeast(1f)).coerceAtLeast(60f)
+    fun rulerHeightDp(fontScale: Float): Float = maxOf(30f, 24f * fontScale.coerceAtLeast(1f) + 8f)
+}
 
 /**
  * TiviMate-style guide: channels down the side, time across. D-pad moves cell to cell and the
@@ -116,6 +122,8 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
         val viewportMin = ((maxWidth - CHANNEL_COL).value / DP_PER_MIN).coerceAtLeast(1f)
         val maxOffset = (totalMin - viewportMin).coerceAtLeast(0f)
         val pxPerMin = with(density) { DP_PER_MIN.dp.toPx() }
+        val rowHeight = GuideLayout.rowHeightDp(density.fontScale).dp
+        val rulerHeight = GuideLayout.rulerHeightDp(density.fontScale).dp
         val shown = remember(animatedAnchor, shiftMin, maxOffset) {
             derivedStateOf { (animatedAnchor.value - shiftMin).coerceIn(0f, maxOffset) }
         }
@@ -139,7 +147,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
         ) {
             PillButton("Jump to now", { anchorMin = (now - initialStart) / 60f - viewportMin / 4 }, compact = true)
             // Time ruler
-            Row(Modifier.fillMaxWidth().height(30.dp)) {
+            Row(Modifier.fillMaxWidth().height(rulerHeight)) {
                 Box(Modifier.width(CHANNEL_COL).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     Text(
                         dayFormat.format(Date(now * 1000)),
@@ -184,6 +192,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                         shown = shown,
                         reminders = reminders,
                         pxPerMin = pxPerMin,
+                        rowHeight = rowHeight,
                         onReveal = ::reveal,
                         onWatch = { Playback.live(ctx, channels, i) },
                         onMessage = { message = it },
@@ -296,6 +305,7 @@ private fun GuideRow(
     shown: State<Float>,
     reminders: Set<Pair<Int, Long>>,
     pxPerMin: Float,
+    rowHeight: Dp = GuideLayout.rowHeightDp(LocalDensity.current.fontScale).dp,
     onReveal: (Float, Float) -> Unit,
     onWatch: () -> Unit,
     onMessage: (String) -> Unit,
@@ -341,7 +351,7 @@ private fun GuideRow(
         }
     }
 
-    Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) {
+    Row(Modifier.fillMaxWidth().height(rowHeight)) {
         Focusable(onWatch, Modifier.width(CHANNEL_COL - 6.dp).fillMaxHeight(), key = "gch:${ch.id}", shape = RoundedCornerShape(8.dp), scaleOnFocus = 1f) { f ->
             Row(
                 Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.surface).padding(horizontal = 8.dp),
@@ -449,12 +459,14 @@ private fun GuideRow(
                                         }
                                         Text(
                                             e.title,
+                                            Modifier.testTag("guide_prog_title"),
                                             color = fg, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                                         )
                                     }
                                     Text(
                                         "${hhmm(e.start)} – ${hhmm(e.end)}",
+                                        Modifier.testTag("guide_prog_time"),
                                         color = if (f) Color.Black else Palette.dim, fontSize = Type.label, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

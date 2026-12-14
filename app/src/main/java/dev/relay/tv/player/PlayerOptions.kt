@@ -24,6 +24,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import dev.relay.tv.data.AddonClient
 import dev.relay.tv.ui.Focusable
 import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.Palette
@@ -69,6 +70,31 @@ object AudioTracks {
         val format = listOfNotNull(codec, if (atmos) "Atmos" else null, ch).joinToString(" ").ifBlank { null }
         val name = f.label?.takeIf { it.isNotBlank() && !it.equals(lang, true) }
         return listOfNotNull(lang, format, name).joinToString(" · ")
+    }
+}
+
+/** The embedded subtitle tracks of what is playing, as the viewer sees them. */
+@OptIn(UnstableApi::class)
+object SubtitleTracks {
+    data class Option(val group: Int, val track: Int, val label: String, val selected: Boolean, val supported: Boolean)
+
+    fun options(tracks: Tracks): List<Option> {
+        val out = ArrayList<Option>()
+        tracks.groups.forEachIndexed { gi, g ->
+            if (g.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+            for (i in 0 until g.length) {
+                out += Option(gi, i, label(g.getTrackFormat(i)), g.isTrackSelected(i), g.isTrackSupported(i))
+            }
+        }
+        return out
+    }
+
+    fun label(f: Format): String {
+        val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { code ->
+            Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).takeIf { it.isNotBlank() && !it.equals(code, true) } ?: code.uppercase()
+        } ?: "Unknown language"
+        val name = f.label?.takeIf { it.isNotBlank() && !it.equals(lang, true) }
+        return listOfNotNull(lang, name).joinToString(" · ")
     }
 }
 
@@ -169,6 +195,17 @@ fun PlayerOptionsPanel(
     onToggleStats: () -> Unit,
     onDismiss: () -> Unit,
     onChooseSource: (() -> Unit)? = null,
+    subtitles: List<SubtitleTracks.Option> = emptyList(),
+    subtitlesDisabled: Boolean = false,
+    onPickSubtitle: (SubtitleTracks.Option) -> Unit = {},
+    onDisableSubtitles: () -> Unit = {},
+    canSearchExternalSubtitles: Boolean = false,
+    externalSubtitles: List<AddonClient.ExternalSubtitle> = emptyList(),
+    externalSubtitlesLoading: Boolean = false,
+    externalSubtitlesError: String? = null,
+    activeExternalSubtitleId: String? = null,
+    onSearchExternalSubtitles: () -> Unit = {},
+    onPickExternalSubtitle: (AddonClient.ExternalSubtitle) -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
@@ -194,10 +231,70 @@ fun PlayerOptionsPanel(
                 }
             }
         }
+        Text("Subtitles", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val offSelected = subtitlesDisabled || (subtitles.none { it.selected } && activeExternalSubtitleId == null)
+            Focusable(
+                onDisableSubtitles,
+                Modifier.fillMaxWidth(),
+                key = "opt:sub:off",
+                shape = RoundedCornerShape(8.dp),
+                focusRequester = if (audio.isEmpty()) first else null,
+            ) { f ->
+                Row(
+                    Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (offSelected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                    Text("Off", color = Palette.text, fontSize = Type.body)
+                }
+            }
+            subtitles.forEach { o ->
+                val selected = o.selected && !subtitlesDisabled && activeExternalSubtitleId == null
+                Focusable({ onPickSubtitle(o) }, Modifier.fillMaxWidth(), key = "opt:sub:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp)) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
+                            if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+                        }
+                    }
+                }
+            }
+            if (canSearchExternalSubtitles) {
+                PillButton(
+                    if (externalSubtitlesLoading) "Searching subtitles…" else "Search external subtitles",
+                    { if (!externalSubtitlesLoading) onSearchExternalSubtitles() },
+                    key = "opt:sub:search",
+                    compact = true,
+                )
+            }
+            if (externalSubtitlesError != null) {
+                Text(externalSubtitlesError, fontSize = Type.small, color = Palette.dim)
+            }
+            externalSubtitles.forEach { sub ->
+                val selected = sub.id == activeExternalSubtitleId
+                Focusable({ onPickExternalSubtitle(sub) }, Modifier.fillMaxWidth(), key = "opt:extsub:${sub.id}", shape = RoundedCornerShape(8.dp)) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(sub.label, color = Palette.text, fontSize = Type.body)
+                            val meta = listOfNotNull(sub.langCode.takeIf { it.isNotBlank() }?.uppercase(), sub.addonName.takeIf { it.isNotBlank() }).joinToString(" · ")
+                            if (meta.isNotBlank()) Text(meta, color = Palette.dim, fontSize = Type.caption)
+                        }
+                    }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 if (statsOn) "Hide stats for nerds" else "Stats for nerds", onToggleStats, key = "opt:stats",
-                focusRequester = if (audio.isEmpty()) first else null,
             )
             PillButton("Close", onDismiss, key = "opt:close")
         }

@@ -118,6 +118,28 @@ data class FavItem(
 )
 
 @Serializable
+data class SavedSource(
+    val kind: String, // "iptv" | "torbox_file" | "torbox_hash" | "addon"
+    val originName: String = "",
+    val label: String = "",
+    val sourceLabel: String? = null,
+    val addonId: String? = null,
+    val infoHash: String? = null,
+    val bingeGroup: String? = null,
+    val sizeBytes: Long? = null,
+    val height: Int? = null,
+    val service: String? = null,
+    val imdbId: String? = null,
+    val urlHash: String? = null,
+    val torrentId: Long? = null,
+    val fileId: Long? = null,
+    val downloadType: String? = null,
+    val fileIdx: Int? = null,
+    val fileName: String? = null,
+    val videoSize: Long? = null,
+)
+
+@Serializable
 data class WatchEntry(
     val key: String,
     val kind: String, // live | movie | episode
@@ -130,6 +152,7 @@ data class WatchEntry(
     val position: Long = 0,
     val duration: Long = 0,
     val updated: Long = 0,
+    val source: SavedSource? = null,
 ) {
     val inProgress: Boolean
         get() = duration > 0 && position > 30_000 && position < duration * 0.95
@@ -224,6 +247,31 @@ data class Settings(
     val downloadWifiOnly: Boolean = false,
     /** Delete a download once it has been watched to the end. */
     val downloadDeleteWatched: Boolean = false,
+    val cacheProfile: String = "auto",
+    val timeshiftMaxMb: Int = 256,
+    val disabledAddonIds: Set<String> = emptySet(),
+    val sourcePlayPolicy: String = "smart",
+    val sourceMaxHeight: Int = 0,
+    val sourcePrefer: String = "quality",
+)
+
+@Serializable
+data class AddonMeta(
+    val id: String,
+    val name: String = "",
+    val version: String = "",
+    val description: String = "",
+    val logo: String = "",
+    val resources: List<String> = emptyList(),
+    val types: List<String> = emptyList(),
+    val idPrefixes: List<String> = emptyList(),
+    val configurable: Boolean = false,
+    val configurationRequired: Boolean = false,
+    val compatible: Boolean = true,
+    val compatibilityNote: String = "",
+    val lastCheckedAt: Long = 0L,
+    val lastOkAt: Long = 0L,
+    val lastError: String = "",
 )
 
 /** A programme the viewer wants to be told about when it starts. Times are as shown in the guide. */
@@ -384,6 +432,9 @@ data class PlayItem(
     /** Request headers an add-on asked for, per address (`behaviorHints.proxyHeaders`). */
     val urlHeaders: Map<String, Map<String, String>> = emptyMap(),
     val downloadId: String? = null,
+    val sourceChoice: SavedSource? = null,
+    val bingeMatch: SavedSource? = null,
+    val imdbId: String? = null,
 )
 
 data class PlayRequest(

@@ -75,7 +75,14 @@ object Backups {
         settings = stripSettings(b.settings),
     )
 
-    fun stripSettings(s: Settings): Settings = s.copy(tmdbKey = "", ratingsKey = "", torboxKey = "", addonUrls = emptyList(), logUntil = 0L)
+    fun stripSettings(s: Settings): Settings = s.copy(
+        tmdbKey = "",
+        ratingsKey = "",
+        torboxKey = "",
+        addonUrls = emptyList(),
+        disabledAddonIds = emptySet(),
+        logUntil = 0L,
+    )
 
     fun encode(b: BackupFile): String = pretty.encodeToString(BackupFile.serializer(), sanitize(b))
 
@@ -111,7 +118,9 @@ object Backups {
         if (b.profiles.isEmpty()) throw BackupException("The backup has no profiles.")
         if (ids.any { it.isBlank() } || ids.toSet().size != ids.size) throw BackupException("The backup's profiles are damaged.")
         if (b.profiles.any { it.name.isBlank() || it.color < 0 }) throw BackupException("The backup's profiles are damaged.")
-        if (b.settings.timeshiftMinutes !in 1..240 || b.settings.subSize !in 0..3) {
+        if (b.settings.timeshiftMinutes !in 1..240 || b.settings.subSize !in 0..3 ||
+            b.settings.timeshiftMaxMb < 0 || b.settings.sourceMaxHeight < 0
+        ) {
             throw BackupException("The backup's settings are damaged.")
         }
     }

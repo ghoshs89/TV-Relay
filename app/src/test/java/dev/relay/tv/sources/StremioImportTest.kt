@@ -75,21 +75,23 @@ class StremioImportTest {
 
     @After fun stop() = server.shutdown()
 
-    @Test fun loginImportsOnlyStreamAddonsAndLogsOutImmediately() = runBlocking {
+    @Test fun loginImportsStreamAndSubtitleAddonsAndLogsOutImmediately() = runBlocking {
         val importer = StremioImport(OkHttpClient(), server.url("/"))
         val res = importer.importWithLogin("good@example.com", "secret-pw") as StremioImport.ImportResult.Ok
-        assertEquals(2, res.addons.size)
-        assertEquals(2, res.skippedCount)
-        assertEquals("https://aiostreams.elfhosted.com/stremio/abc123def456", res.addons[0].baseUrl)
-        assertEquals("AIOStreams | Duck", res.addons[0].name)
-        assertEquals("https://torrentio.strem.fun/torbox=secret123", res.addons[1].baseUrl)
+        assertEquals(3, res.addons.size)
+        assertEquals(1, res.skippedCount)
+        assertEquals("https://opensubtitles-v3.strem.io", res.addons[0].baseUrl)
+        assertEquals("OpenSubtitles v3", res.addons[0].name)
+        assertEquals("https://aiostreams.elfhosted.com/stremio/abc123def456", res.addons[1].baseUrl)
+        assertEquals("AIOStreams | Duck", res.addons[1].name)
+        assertEquals("https://torrentio.strem.fun/torbox=secret123", res.addons[2].baseUrl)
         assertEquals(listOf("/api/login", "/api/addonCollectionGet", "/api/logout"), calls)
     }
 
     @Test fun authKeyImportDoesNotLogOutUsersBrowserSession() = runBlocking {
         val importer = StremioImport(OkHttpClient(), server.url("/"))
         val res = importer.importWithAuthKey("\"browser-auth-key\"") as StremioImport.ImportResult.Ok
-        assertEquals(2, res.addons.size)
+        assertEquals(3, res.addons.size)
         assertFalse("/api/logout" in calls)
     }
 

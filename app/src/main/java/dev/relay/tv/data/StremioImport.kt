@@ -145,13 +145,11 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
         val DEFAULT_BASE: HttpUrl = "https://api.strem.io/".toHttpUrl()
         private val JSON = "application/json".toMediaType()
 
-        /** Built-in Stremio metadata/subtitle/external-link add-ons that don't provide direct playback streams here. */
+        /** Built-in Stremio metadata/external-link add-ons that don't provide streams or subtitles here. */
         private val SKIP_IDS = setOf(
             "com.linvo.cinemeta",
             "org.stremio.watchhub",
             "org.stremio.local",
-            "com.stremio.opensubtitles",
-            "org.stremio.opensubtitlesv3",
             "com.stremio.youtube",
             "org.stremio.publicdomainmovies",
         )
@@ -165,7 +163,7 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
                 val transportUrl = obj["transportUrl"].str().orEmpty()
                 val manifestEl = obj["manifest"]
                 val manifest = manifestEl?.let { AddonClient.parseManifest(it) }
-                if (manifest == null || !manifest.streams || manifest.id.lowercase() in SKIP_IDS) {
+                if (manifest == null || (!manifest.streams && !manifest.subtitles) || manifest.id.lowercase() in SKIP_IDS) {
                     skipped++
                     continue
                 }

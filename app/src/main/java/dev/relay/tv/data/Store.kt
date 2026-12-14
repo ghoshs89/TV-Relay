@@ -159,7 +159,9 @@ class Store(ctx: Context) {
             val shared = updated !== stamps
             if (shared) write("settings_at", updated, sync = false)
             withMdbConsent { write("settings", v, sync = shared) }
-            if (old.torboxKey != v.torboxKey || old.addonUrls != v.addonUrls) onSourcesConfigChanged?.invoke()
+            if (old.torboxKey != v.torboxKey || old.addonUrls != v.addonUrls || old.disabledAddonIds != v.disabledAddonIds) {
+                onSourcesConfigChanged?.invoke()
+            }
         }
 
     /** A random name for this screen in the sync file; made once and kept. */
@@ -187,6 +189,32 @@ class Store(ctx: Context) {
         }
 
     val hasParentPin: Boolean get() = !parentPin.isNullOrEmpty()
+
+    // ---------- Device-local storage & add-on metadata ----------
+
+    private val storagePrefs by lazy { appCtx.getSharedPreferences("relay_storage", Context.MODE_PRIVATE) }
+
+    var lastCleanedVersionCode: Int
+        get() = storagePrefs.getInt("last_cleaned_version_code", 0)
+        set(value) { storagePrefs.edit().putInt("last_cleaned_version_code", value).apply() }
+
+    fun setLastCleanedVersionCode(code: Int) {
+        lastCleanedVersionCode = code
+    }
+
+    fun addonMeta(): Map<String, AddonMeta> = read<Map<String, AddonMeta>>("addon_meta", emptyMap())
+
+    fun setAddonMeta(id: String, meta: AddonMeta) {
+        val cur = addonMeta()
+        if (cur[id] == meta) return
+        write("addon_meta", cur + (id to meta), sync = false)
+    }
+
+    fun pruneAddonMeta(keepIds: Set<String>) {
+        val cur = addonMeta()
+        val next = cur.filterKeys { it in keepIds }
+        if (next.size != cur.size) write("addon_meta", next, sync = false)
+    }
 
     // ---------- Favourites ----------
 
@@ -524,6 +552,9 @@ class Store(ctx: Context) {
         val local = settings
         val newSettings = b.settings.copy(
             tmdbKey = local.tmdbKey, ratingsKey = local.ratingsKey, torboxKey = local.torboxKey, addonUrls = local.addonUrls,
+            disabledAddonIds = local.disabledAddonIds,
+            cacheProfile = local.cacheProfile,
+            timeshiftMaxMb = local.timeshiftMaxMb,
             logUntil = local.logUntil,
             // A drive that was on the other device's list isn't on this one.
             downloadDir = local.downloadDir,
@@ -592,7 +623,7 @@ class Store(ctx: Context) {
         private val REPLACED_PREFIXES = listOf("fav_", "hist_", "trk_", "lastcat_", "dis_", "marks_")
 
         /** Shared settings a restore leaves as this screen had them. */
-        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "torboxKey", "addonUrls")
+        private val RESTORE_KEEPS = setOf("tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "disabledAddonIds")
 
         /**
          * Applies incoming shared settings field-by-field onto [current], leaving per-screen settings and
@@ -729,7 +760,10 @@ class Store(ctx: Context) {
         val settingsChanged = if (mergedSettings != cur.settings) {
             // Not through the setter: a change that came from another screen is not a change made here.
             withMdbConsent { write("settings", mergedSettings) }
-            if (cur.settings.torboxKey != mergedSettings.torboxKey || cur.settings.addonUrls != mergedSettings.addonUrls) {
+            if (cur.settings.torboxKey != mergedSettings.torboxKey ||
+                cur.settings.addonUrls != mergedSettings.addonUrls ||
+                cur.settings.disabledAddonIds != mergedSettings.disabledAddonIds
+            ) {
                 onSourcesConfigChanged?.invoke()
             }
             changes++

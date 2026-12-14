@@ -61,14 +61,17 @@ object LongPressGuard {
     }
 
     /** True when this key event belongs to a long press that already acted and must be dropped. */
-    fun swallows(keyCode: Int, action: Int, repeatCount: Int): Boolean {
+    fun swallows(keyCode: Int, action: Int, repeatCount: Int, canceled: Boolean = false): Boolean {
         if (armedKey != keyCode) return false
         if (action == ACTION_DOWN && repeatCount == 0) {
             // A new press: the earlier key-up was lost (a window took focus, say).
             armedKey = -1
             return false
         }
-        if (action == ACTION_UP) armedKey = -1
+        if (action == ACTION_UP) {
+            if (!canceled) armedKey = -1
+            return true
+        }
         return true
     }
 

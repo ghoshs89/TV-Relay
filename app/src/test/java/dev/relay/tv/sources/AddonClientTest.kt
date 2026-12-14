@@ -113,4 +113,81 @@ class AddonClientTest {
         val hdrs = (list[0].kind as Source.Kind.DirectUrl).headers
         assertEquals(mapOf("X-Ok" to "abc"), hdrs)
     }
+
+    @Test fun subtitleOnlyManifestIsAcceptedAndCatalogOnlyIsRejected() = kotlinx.coroutines.runBlocking {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse = when (request.path) {
+                "/subs/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setBody("""{"id":"org.subs","name":"OpenSubtitles","resources":["subtitles"],"types":["movie","series"]}""")
+                "/cat/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setBody("""{"id":"org.cat","name":"CatalogOnly","resources":["catalog","meta"],"types":["movie"]}""")
+                else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val http = okhttp3.OkHttpClient.Builder()
+                .dns(okhttp3.Dns { listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
+                .build()
+            val client = AddonClient(http)
+            val port = server.port
+
+            val subsRes = client.manifest("http://addon.example.test:$port/subs")
+            assertTrue(subsRes is AddonClient.ManifestCheck.Ok)
+            val ok = subsRes as AddonClient.ManifestCheck.Ok
+            assertTrue(ok.manifest.subtitles)
+            assertFalse(ok.manifest.streams)
+            assertEquals("Subtitles only", ok.meta?.compatibilityNote)
+
+            val catRes = client.manifest("http://addon.example.test:$port/cat")
+            assertTrue(catRes is AddonClient.ManifestCheck.Rejected)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun rateLimit429ParsesRetryAfterAndRedirectsRejectSsrf() = kotlinx.coroutines.runBlocking {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse = when (request.path) {
+                "/rl/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(429)
+                    .addHeader("Retry-After", "30")
+                "/ssrf-loopback/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(302)
+                    .addHeader("Location", "http://127.0.0.1/secret")
+                "/ssrf-linklocal/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(302)
+                    .addHeader("Location", "http://169.254.169.254/latest/meta-data")
+                "/ssrf-private/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(302)
+                    .addHeader("Location", "http://192.168.1.50/manifest.json")
+                "/ssrf-http-public/manifest.json" -> okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(302)
+                    .addHeader("Location", "http://other.example.com/manifest.json")
+                else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val http = okhttp3.OkHttpClient.Builder()
+                .dns(okhttp3.Dns { listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
+                .build()
+            val client = AddonClient(http)
+            val port = server.port
+
+            val rl = client.manifest("http://addon.example.test:$port/rl") as AddonClient.ManifestCheck.Rejected
+            assertEquals(30, rl.retryAfterSec)
+            assertTrue(rl.reason.contains("429"))
+
+            for (path in listOf("ssrf-loopback", "ssrf-linklocal", "ssrf-private", "ssrf-http-public")) {
+                val r = client.manifest("http://addon.example.test:$port/$path")
+                assertTrue("$path should be rejected", r is AddonClient.ManifestCheck.Rejected)
+                assertTrue((r as AddonClient.ManifestCheck.Rejected).reason.contains("blocked"))
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
 }

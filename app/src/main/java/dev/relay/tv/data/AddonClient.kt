@@ -3,9 +3,11 @@ package dev.relay.tv.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,6 +29,7 @@ class AddonClient(client: OkHttpClient) {
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(false)
         .followSslRedirects(false)
         .build()
 
@@ -36,6 +39,7 @@ class AddonClient(client: OkHttpClient) {
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(false)
         .followSslRedirects(false)
         .build()
 
@@ -45,11 +49,29 @@ class AddonClient(client: OkHttpClient) {
         val types: List<String>,
         val streams: Boolean,
         val metadataOnly: Boolean = false,
+        val subtitles: Boolean = false,
+        val version: String = "",
+        val description: String = "",
+        val logo: String = "",
+        val resources: List<String> = emptyList(),
+        val idPrefixes: List<String> = emptyList(),
+        val configurable: Boolean = false,
+        val configurationRequired: Boolean = false,
+    )
+
+    @Serializable
+    data class ExternalSubtitle(
+        val id: String,
+        val url: String,
+        val langCode: String,
+        val rawLang: String,
+        val label: String,
+        val addonName: String,
     )
 
     sealed interface ManifestCheck {
-        data class Ok(val manifest: Manifest) : ManifestCheck
-        data class Rejected(val reason: String) : ManifestCheck
+        data class Ok(val manifest: Manifest, val meta: AddonMeta? = null) : ManifestCheck
+        data class Rejected(val reason: String, val retryAfterSec: Int? = null) : ManifestCheck
     }
 
     sealed interface StreamResult {
@@ -61,7 +83,7 @@ class AddonClient(client: OkHttpClient) {
         configurePageHint(base)?.let { return@withContext ManifestCheck.Rejected(it) }
         val url = "$base/manifest.json".toHttpUrlOrNull() ?: return@withContext ManifestCheck.Rejected("Not a web address")
         when (val resp = fetch(manifestHttp, url.toString())) {
-            is FetchResult.Failed -> ManifestCheck.Rejected(resp.reason)
+            is FetchResult.Failed -> ManifestCheck.Rejected(resp.reason, resp.retryAfterSec)
             is FetchResult.Ok -> {
                 if (looksLikeHtml(resp.body)) {
                     return@withContext ManifestCheck.Rejected(
@@ -72,15 +94,39 @@ class AddonClient(client: OkHttpClient) {
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
                 val m = parseManifest(parsed)
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
-                if (!m.streams) {
+                if (!m.streams && !m.subtitles) {
                     val reason = if (m.metadataOnly) {
                         "${m.name} is a metadata/catalog add-on and doesn't offer streams—paste your AIOStreams manifest URL instead."
                     } else {
-                        "${m.name} doesn't offer streams"
+                        "${m.name} doesn't offer streams or subtitles"
                     }
                     ManifestCheck.Rejected(reason)
                 } else {
-                    ManifestCheck.Ok(m)
+                    val now = System.currentTimeMillis()
+                    val compatible = (m.streams || m.subtitles) && !m.configurationRequired
+                    val note = when {
+                        m.configurationRequired -> "Configuration required"
+                        !m.streams && m.subtitles -> "Subtitles only"
+                        else -> ""
+                    }
+                    val meta = AddonMeta(
+                        id = addonIdentity(base),
+                        name = m.name,
+                        version = m.version,
+                        description = m.description,
+                        logo = m.logo,
+                        resources = m.resources,
+                        types = m.types,
+                        idPrefixes = m.idPrefixes,
+                        configurable = m.configurable,
+                        configurationRequired = m.configurationRequired,
+                        compatible = compatible,
+                        compatibilityNote = note,
+                        lastCheckedAt = now,
+                        lastOkAt = now,
+                        lastError = "",
+                    )
+                    ManifestCheck.Ok(m, meta)
                 }
             }
         }
@@ -112,6 +158,54 @@ class AddonClient(client: OkHttpClient) {
         }
     }
 
+    /**
+     * Subtitles for a film (`tt…`) or an episode (`tt…:season:episode`). Checks [meta] capabilities when provided.
+     * Rejects `file://`, loopback, and link-local subtitle URLs.
+     */
+    suspend fun fetchSubtitles(
+        base: String,
+        addonName: String,
+        type: String,
+        imdbId: String,
+        season: Int? = null,
+        episode: Int? = null,
+        meta: AddonMeta? = null,
+    ): List<ExternalSubtitle> = withContext(Dispatchers.IO) {
+        if (!IMDB.matches(imdbId)) return@withContext emptyList()
+        if (meta != null) {
+            if (meta.resources.isNotEmpty() && "subtitles" !in meta.resources) return@withContext emptyList()
+            if (meta.types.isNotEmpty() && type !in meta.types) return@withContext emptyList()
+            if (meta.idPrefixes.isNotEmpty() && meta.idPrefixes.none { imdbId.startsWith(it) }) return@withContext emptyList()
+        }
+        val id = if (type == "series" && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
+        val resp = fetch(streamHttp, "$base/subtitles/$type/$id.json") as? FetchResult.Ok ?: return@withContext emptyList()
+        val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull() ?: return@withContext emptyList()
+        val arr = parsed.at("subtitles").arr() ?: return@withContext emptyList()
+        val addonId = addonIdentity(base)
+        val seen = HashSet<String>()
+        arr.mapIndexedNotNull { i, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val subUrl = o["url"].str()?.trim() ?: return@mapIndexedNotNull null
+            val httpUrl = subUrl.toHttpUrlOrNull() ?: return@mapIndexedNotNull null
+            if (isLoopbackOrLinkLocal(httpUrl.host)) return@mapIndexedNotNull null
+            if (httpUrl.scheme == "http" && !isLanHost(httpUrl.host)) return@mapIndexedNotNull null
+            if (!seen.add(subUrl)) return@mapIndexedNotNull null
+            val rawLang = (o["lang"].str() ?: o["language"].str()).orEmpty().trim()
+            val langCode = SubtitleFetcher.normalizeLangCode(rawLang)
+            val subId = o["id"].str() ?: "$addonId:$langCode:$i"
+            val label = (o["name"].str() ?: o["title"].str())?.takeIf { it.isNotBlank() }
+                ?: langCode.ifEmpty { rawLang.ifEmpty { "Subtitle" } }
+            ExternalSubtitle(
+                id = subId,
+                url = subUrl,
+                langCode = langCode,
+                rawLang = rawLang,
+                label = label.take(120),
+                addonName = addonName,
+            )
+        }
+    }
+
     /** Convenience wrapper returning an empty list on failure. */
     suspend fun streams(base: String, addonName: String, series: Boolean, imdbId: String, season: Int? = null, episode: Int? = null): List<Source> =
         when (val r = fetchStreams(base, addonName, series, imdbId, season, episode)) {
@@ -121,21 +215,53 @@ class AddonClient(client: OkHttpClient) {
 
     private sealed interface FetchResult {
         data class Ok(val body: String) : FetchResult
-        data class Failed(val reason: String) : FetchResult
+        data class Failed(val reason: String, val retryAfterSec: Int? = null) : FetchResult
     }
 
     private fun fetch(client: OkHttpClient, url: String): FetchResult {
-        val req = Request.Builder().url(url).header("Accept", "application/json").build()
+        var current = url.toHttpUrlOrNull() ?: return FetchResult.Failed("not a web address")
+        if (isLoopbackOrLinkLocal(current.host)) return FetchResult.Failed("blocked address")
         return try {
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return FetchResult.Failed("HTTP ${r.code}")
-                val body = r.body ?: return FetchResult.Failed("empty response")
-                if (body.contentLength() > MAX_BYTES) return FetchResult.Failed("response too large")
-                val src = body.source()
-                src.request(MAX_BYTES + 1)
-                if (src.buffer.size > MAX_BYTES) return FetchResult.Failed("response too large")
-                FetchResult.Ok(src.buffer.readUtf8())
+            var hops = 0
+            while (true) {
+                val req = Request.Builder().url(current).header("Accept", "application/json").build()
+                client.newCall(req).execute().use { r ->
+                    if (r.code in 300..399 && r.code != 304) {
+                        val loc = r.header("Location")?.trim()
+                        if (loc.isNullOrEmpty()) return FetchResult.Failed("HTTP ${r.code}")
+                        if (++hops > MAX_REDIRECTS) return FetchResult.Failed("too many redirects")
+                        val next = current.resolve(loc) ?: return FetchResult.Failed("bad redirect")
+                        if (isLoopbackOrLinkLocal(next.host)) return FetchResult.Failed("blocked redirect")
+                        if (!next.host.equals(current.host, ignoreCase = true) && privateHost(next.host)) {
+                            return FetchResult.Failed("blocked redirect")
+                        }
+                        if (next.scheme == "http" && !privateHost(next.host)) {
+                            return FetchResult.Failed("blocked redirect")
+                        }
+                        current = next
+                        return@use
+                    }
+                    if (r.code == 429) {
+                        val retryRaw = r.header("Retry-After")?.trim()
+                        val retrySec = retryRaw?.toIntOrNull()?.takeIf { it > 0 }
+                        val reason = when {
+                            retrySec != null -> "HTTP 429 (retry after ${retrySec}s)"
+                            !retryRaw.isNullOrEmpty() -> "HTTP 429 (retry after $retryRaw)"
+                            else -> "HTTP 429"
+                        }
+                        return FetchResult.Failed(reason, retrySec)
+                    }
+                    if (!r.isSuccessful) return FetchResult.Failed("HTTP ${r.code}")
+                    val body = r.body ?: return FetchResult.Failed("empty response")
+                    if (body.contentLength() > MAX_BYTES) return FetchResult.Failed("response too large")
+                    val src = body.source()
+                    src.request(MAX_BYTES + 1)
+                    if (src.buffer.size > MAX_BYTES) return FetchResult.Failed("response too large")
+                    return FetchResult.Ok(src.buffer.readUtf8())
+                }
             }
+            @Suppress("UNREACHABLE_CODE")
+            FetchResult.Failed("didn't answer")
         } catch (e: CancellationException) {
             throw e
         } catch (_: SocketTimeoutException) {
@@ -149,6 +275,7 @@ class AddonClient(client: OkHttpClient) {
 
     companion object {
         private const val MAX_BYTES = 2L * 1024 * 1024
+        private const val MAX_REDIRECTS = 3
         val IMDB = Regex("^tt\\d{5,10}$")
         const val MAX_ADDONS = 10
 
@@ -224,6 +351,32 @@ class AddonClient(client: OkHttpClient) {
             }
         }
 
+        internal fun isLoopbackOrLinkLocal(host: String): Boolean {
+            val h = host.trim().trim('[', ']').lowercase()
+            if (h.isEmpty()) return true
+            if (h == "localhost" || h == "::1" || h == "0.0.0.0" || h == "::") return true
+            if (h.startsWith("127.") || h.startsWith("169.254.") || h.startsWith("fe80:") || h.startsWith("fe80%")) return true
+            if (!h.matches(Regex("^[0-9.]+$|^[0-9a-fA-F:]+$"))) return false
+            return try {
+                val a = InetAddress.getByName(h)
+                a.isLoopbackAddress || a.isLinkLocalAddress || a.isAnyLocalAddress
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun isLanHost(host: String): Boolean {
+            if (isLoopbackOrLinkLocal(host)) return false
+            val h = host.trim().trim('[', ']').lowercase()
+            if (h.endsWith(".local")) return true
+            if (!h.matches(Regex("^[0-9.]+$|^[0-9a-fA-F:]+$"))) return false
+            return try {
+                InetAddress.getByName(h).isSiteLocalAddress
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun parseManifest(e: JsonElement): Manifest? {
             val o = e as? JsonObject ?: return null
             val id = o["id"].str() ?: return null
@@ -232,8 +385,30 @@ class AddonClient(client: OkHttpClient) {
             val resources = o["resources"].arr().orEmpty()
             val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }
             val streams = resourceNames.any { it == "stream" }
+            val subtitles = resourceNames.any { it == "subtitles" }
             val metadataOnly = !streams && resourceNames.any { it == "meta" || it == "catalog" }
-            return Manifest(id, name.take(60), types, streams, metadataOnly)
+            val hints = o["behaviorHints"] as? JsonObject
+            val configurable = hints?.get("configurable")?.flag() == true
+            val configurationRequired = hints?.get("configurationRequired")?.flag() == true
+            val version = o["version"].str().orEmpty().take(32)
+            val description = o["description"].str().orEmpty().take(300)
+            val logo = o["logo"].str()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }.orEmpty().take(500)
+            val idPrefixes = o["idPrefixes"].arr()?.mapNotNull { it.str() }.orEmpty()
+            return Manifest(
+                id = id,
+                name = name.take(60),
+                types = types,
+                streams = streams,
+                metadataOnly = metadataOnly,
+                subtitles = subtitles,
+                version = version,
+                description = description,
+                logo = logo,
+                resources = resourceNames,
+                idPrefixes = idPrefixes,
+                configurable = configurable,
+                configurationRequired = configurationRequired,
+            )
         }
 
         /**
@@ -294,6 +469,7 @@ class AddonClient(client: OkHttpClient) {
                         id = "addon:$addonId:$i", origin = Source.Origin.ADDON, originName = addonName,
                         kind = Source.Kind.DirectUrl(url, headersOf(hints), hashOf(o["infoHash"].str(), url)), traits = traits,
                         readiness = direct.first, label = label, bingeGroup = binge, why = direct.second, service = service,
+                        addonId = addonId,
                     )
                     hash != null -> Source(
                         // The add-on is part of the id: two add-ons returning the same torrent must not share a list key.
@@ -301,6 +477,7 @@ class AddonClient(client: OkHttpClient) {
                         kind = Source.Kind.TorBoxHash(hash, o["fileIdx"].int(), fileName, size), traits = traits,
                         // Until TorBox says it is cached.
                         readiness = Source.Readiness.NEEDS_FETCH, label = label, bingeGroup = binge, service = service,
+                        addonId = addonId,
                     )
                     // externalUrl (opens a browser) and ytId (YouTube) can't play here.
                     else -> null
@@ -331,5 +508,36 @@ class AddonClient(client: OkHttpClient) {
                 if (!isValidHeaderName(k) || k.lowercase() in BLOCKED_HEADERS || !isValidHeaderValue(s)) null else k to s
             }.take(8).toMap()
         }
+    }
+}
+
+object AddonInstallIntent {
+    data class Parsed(val baseUrl: String, val host: String, val isLan: Boolean)
+
+    fun parse(uri: String?): Parsed? {
+        val raw = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val isStremio = raw.startsWith("stremio://", ignoreCase = true)
+        val isHttps = raw.startsWith("https://", ignoreCase = true)
+        val isHttp = raw.startsWith("http://", ignoreCase = true)
+        if (!isStremio && !isHttps && !isHttp) return null
+
+        val candidate = when {
+            isStremio -> "https://" + raw.substring("stremio://".length)
+            else -> raw
+        }
+        val initial = candidate.toHttpUrlOrNull() ?: return null
+        if (AddonClient.isLoopbackOrLinkLocal(initial.host)) return null
+        val isLan = AddonClient.isLanHost(initial.host)
+        if (isHttp && !isLan) return null
+
+        val normalizedInput = if (isStremio && isLan) {
+            "http://" + raw.substring("stremio://".length)
+        } else {
+            candidate
+        }
+        if (AddonClient.configurePageHint(normalizedInput) != null) return null
+        val baseUrl = AddonClient.normalise(normalizedInput) ?: return null
+        val parsed = baseUrl.toHttpUrlOrNull() ?: return null
+        return Parsed(baseUrl = baseUrl, host = parsed.host, isLan = isLan)
     }
 }

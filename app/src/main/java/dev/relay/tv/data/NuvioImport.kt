@@ -272,8 +272,6 @@ class NuvioImport(
             "com.linvo.cinemeta",
             "org.stremio.watchhub",
             "org.stremio.local",
-            "com.stremio.opensubtitles",
-            "org.stremio.opensubtitlesv3",
             "com.stremio.youtube",
             "org.stremio.publicdomainmovies",
         )
@@ -281,8 +279,6 @@ class NuvioImport(
             "cinemeta",
             "watchhub",
             "local files",
-            "opensubtitles",
-            "opensubtitles v3",
             "youtube",
             "public domain movies",
         )

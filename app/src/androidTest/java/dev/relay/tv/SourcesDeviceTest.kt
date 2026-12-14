@@ -1,7 +1,11 @@
 package dev.relay.tv
 
+import android.content.Intent
+import android.net.Uri
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -21,18 +26,26 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.relay.tv.data.Account
 import dev.relay.tv.data.DeviceCaps
 import dev.relay.tv.data.MediaTraits
+import dev.relay.tv.data.ParentPin
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
 import dev.relay.tv.data.Profile
+import dev.relay.tv.data.SavedSource
 import dev.relay.tv.data.Source
 import dev.relay.tv.data.SourceRank
 import dev.relay.tv.data.SourcesLookup
+import dev.relay.tv.data.WatchEntry
+import dev.relay.tv.data.toSavedSource
+import dev.relay.tv.player.Playback
 import dev.relay.tv.player.PlayerActivity
 import dev.relay.tv.ui.RelayTheme
 import dev.relay.tv.ui.SourcesSheet
 import dev.relay.tv.ui.SourcesState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +56,7 @@ import org.junit.runner.RunWith
  * and read, identical display names keep distinct picker keys, header-protected HLS playlists and segments authenticate
  * cleanly, external copies play, and missing external copies fall back to the library's IPTV copy without add-on headers.
  */
+@OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class SourcesDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -216,6 +230,409 @@ class SourcesDeviceTest {
             assertTrue("The movie must start playing", playing)
             scenario.onActivity { a -> check(checkNotNull(findPlayerView(a.window.decorView)?.player)) }
         }
+    }
+
+    @Test fun movieAndEpisodeSameSourceResumePlaysRememberedExternalUrlAtSavedPosition() {
+        val addons = listOf("$provider/addon")
+        configure(addons)
+        runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+        val found = runBlocking {
+            app.sourcesLookup.find(
+                SourcesLookup.Query(tv = false, title = "Test movie", year = null, imdbId = "tt0000001"),
+                "",
+                addons,
+            )
+        }
+        val filmSrc = found.first { it.label.contains("WEB-DL") }
+        val saved = filmSrc.toSavedSource("tt0000001")
+
+        // Movie same-source resume
+        val movie = app.catalog.movies.first()
+        val movieEntry = WatchEntry(
+            key = "movie:${movie.id}",
+            kind = "movie",
+            title = movie.name,
+            subtitle = movie.year,
+            image = movie.poster,
+            streamId = movie.id.toString(),
+            ext = movie.ext,
+            position = 60_000L,
+            duration = 5_400_000L,
+            updated = System.currentTimeMillis(),
+            source = saved,
+        )
+        val movieRes = runBlocking(Dispatchers.Main) { Playback.resumeWithSavedSource(app, movieEntry) }
+        assertTrue("Movie resume must succeed: $movieRes", movieRes is Playback.ResumeResult.Played)
+        val moviePlayer = awaitCurrentPlayerPlaying()
+        instrumentation.runOnMainSync {
+            val a = checkNotNull(PlayerActivity.current?.get())
+            val p = checkNotNull(findPlayerView(a.window.decorView)?.player)
+            assertTrue(
+                "Movie must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
+                p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
+            )
+            assertTrue("Movie must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 45_000L)
+            a.finish()
+        }
+        assertTrue(moviePlayer)
+        awaitPlayerCleared()
+
+        // Episode same-source resume
+        val series = app.catalog.series.first()
+        val ep = runBlocking { app.api.seriesInfo(series.id) }.seasons.values.flatten().first()
+        val epEntry = WatchEntry(
+            key = "ep:${ep.id}",
+            kind = "episode",
+            title = series.name,
+            subtitle = "S${ep.season} E${ep.number} · ${ep.title}",
+            image = series.cover,
+            streamId = ep.id,
+            ext = ep.ext,
+            seriesId = series.id,
+            position = 45_000L,
+            duration = 2_700_000L,
+            updated = System.currentTimeMillis(),
+            source = saved,
+        )
+        val epRes = runBlocking(Dispatchers.Main) { Playback.resumeWithSavedSource(app, epEntry) }
+        assertTrue("Episode resume must succeed: $epRes", epRes is Playback.ResumeResult.Played)
+        val epPlayer = awaitCurrentPlayerPlaying()
+        instrumentation.runOnMainSync {
+            val a = checkNotNull(PlayerActivity.current?.get())
+            val p = checkNotNull(findPlayerView(a.window.decorView)?.player)
+            assertTrue(
+                "Episode must play remembered external URL, got ${p.currentMediaItem?.localConfiguration?.uri}",
+                p.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/cdn/film.ts"),
+            )
+            assertTrue("Episode must resume near saved position, got ${p.currentPosition}", p.currentPosition >= 30_000L)
+            a.finish()
+        }
+        assertTrue(epPlayer)
+        awaitPlayerCleared()
+    }
+
+    @Test fun midPlaySwitchFromIptvToHeaderProtectedHlsPlaysAndRecordsNewSource() {
+        configure()
+        runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+        val movieItem = PlayItem(
+            "movie:100001", "movie", "Test movie", streamId = "100001", ext = "ts",
+            urls = app.api.streamUrls("movie", "100001", "ts"),
+        )
+        instrumentation.runOnMainSync {
+            app.pendingPlay = PlayRequest(adult.id, listOf(movieItem), 0)
+        }
+        val hlsUrl = "$provider/addon-hls/master.m3u8"
+        val authHeaders = mapOf("X-Relay-Auth" to "relay-secret-token")
+        val newSaved = SavedSource(
+            kind = "addon",
+            originName = "Fake add-on",
+            label = "Fake HLS",
+            sourceLabel = "Fake add-on · HLS",
+            height = 1080,
+        )
+
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            var playing = false
+            for (attempt in 0 until 150) {
+                scenario.onActivity { a -> playing = findPlayerView(a.window.decorView)?.player?.isPlaying == true }
+                if (playing) break
+                Thread.sleep(200)
+            }
+            assertTrue("Initial IPTV stream must start playing", playing)
+
+            scenario.onActivity { activity ->
+                val targetClass = Class.forName("${PlayerActivity::class.java.name}\$SourceTarget")
+                val ctor = targetClass.getDeclaredConstructor(Int::class.javaPrimitiveType, PlayItem::class.java).apply {
+                    isAccessible = true
+                }
+                val target = ctor.newInstance(0, movieItem)
+                val switchMethod = PlayerActivity::class.java.getDeclaredMethod(
+                    "switchVodSource",
+                    targetClass,
+                    String::class.java,
+                    Map::class.java,
+                    String::class.java,
+                    SavedSource::class.java,
+                ).apply { isAccessible = true }
+                switchMethod.invoke(activity, target, hlsUrl, authHeaders, "Fake add-on · HLS", newSaved)
+            }
+
+            var hlsPlaying = false
+            var hasDuration = false
+            for (attempt in 0 until 150) {
+                scenario.onActivity { a ->
+                    val p = findPlayerView(a.window.decorView)?.player
+                    val uri = p?.currentMediaItem?.localConfiguration?.uri?.toString()
+                    if (uri?.endsWith("/addon-hls/master.m3u8") == true && p.isPlaying) {
+                        hlsPlaying = true
+                        hasDuration = p.duration != C.TIME_UNSET && p.duration > 0L
+                    }
+                }
+                if (hlsPlaying) break
+                Thread.sleep(200)
+            }
+            assertTrue("Mid-play switch to header-protected HLS must play", hlsPlaying)
+
+            scenario.onActivity { a ->
+                val saveMethod = PlayerActivity::class.java.getDeclaredMethod("saveProgress", Boolean::class.javaPrimitiveType).apply {
+                    isAccessible = true
+                }
+                saveMethod.invoke(a, false)
+            }
+            if (hasDuration) {
+                var recorded: SavedSource? = null
+                instrumentation.runOnMainSync { recorded = app.store.entry(adult.id, "movie:100001")?.source }
+                assertEquals("Fake add-on", recorded?.originName)
+                assertEquals("Fake HLS", recorded?.label)
+            }
+        }
+    }
+
+    @Test fun midPlayExternalSourceFailurePausesAtFailurePanel() {
+        configure()
+        runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+        val movie = app.catalog.movies.first()
+        instrumentation.runOnMainSync {
+            val item = PlayItem(
+                "movie:${movie.id}", "movie", movie.name, streamId = movie.id.toString(), ext = movie.ext,
+                urls = listOf("$provider/cdn/missing.ts") + app.api.streamUrls("movie", movie.id.toString(), movie.ext),
+                externalUrls = 1, sourceLabel = "Fake add-on · 4K",
+            )
+            app.pendingPlay = PlayRequest(adult.id, listOf(item), 0)
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            var shown = false
+            for (attempt in 0 until 100) {
+                scenario.onActivity { a ->
+                    val labels = visibleTextViewTexts(a.window.decorView)
+                    shown = "Retry" in labels &&
+                        "Choose another source" in labels &&
+                        "Play IPTV copy" in labels &&
+                        "Return to details" in labels
+                }
+                if (shown) break
+                Thread.sleep(200)
+            }
+            assertTrue("FailurePanel must show Retry, Choose another source, Play IPTV copy, Return to details", shown)
+
+            scenario.onActivity { a ->
+                findVisibleTextView(a.window.decorView, "Play IPTV copy")?.performClick()
+            }
+            var iptvPlaying = false
+            for (attempt in 0 until 150) {
+                scenario.onActivity { a ->
+                    val p = findPlayerView(a.window.decorView)?.player
+                    if (p?.isPlaying == true && p.currentMediaItem?.localConfiguration?.uri.toString().contains("/movie/")) {
+                        iptvPlaying = true
+                    }
+                }
+                if (iptvPlaying) break
+                Thread.sleep(200)
+            }
+            assertTrue("Play IPTV copy from FailurePanel must start IPTV playback", iptvPlaying)
+        }
+    }
+
+    @Test fun sourcesSheetDisplaysRecommendedBadgeAndFilters() {
+        val addons = listOf("$provider/addon-gallery")
+        configure(addons)
+        val iptv = Source("iptv:m:100001", Source.Origin.IPTV, "IPTV", Source.Kind.Iptv("100001"), MediaTraits(height = 1080), Source.Readiness.IPTV, "Test movie")
+        val q = SourcesLookup.Query(tv = false, title = "Test movie", year = null, imdbId = "tt0000001", iptv = iptv)
+        val found = runBlocking { app.sourcesLookup.find(q, "", addons) }
+        val caps = DeviceCaps(dolbyVision = false, hevc = true, av1 = false)
+        val ranked = SourceRank.rank(found, caps, null)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val state = SourcesState().apply {
+                    this.caps = caps
+                    this.ranked = ranked
+                    open = true
+                }
+                activity.setContent {
+                    RelayTheme {
+                        Box(Modifier.fillMaxSize()) {
+                            SourcesSheet(state, season = null, episode = null, playIptv = {}, playResolved = { _, _, _ -> })
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("RECOMMENDED").assertIsDisplayed()
+            compose.onNodeWithText("4K").assertIsDisplayed()
+            compose.onNodeWithText("1080p").assertIsDisplayed()
+            compose.onNodeWithText("Ready only").assertIsDisplayed()
+
+            compose.onNodeWithText("4K").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO").assertExists()
+            compose.onNodeWithText("Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO").assertDoesNotExist()
+
+            compose.onNodeWithText("1080p").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Film.2024.1080p.WEB-DL.DDP5.1.H264.ENG.HIN-DEMO").assertExists()
+            compose.onNodeWithText("Film.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-DEMO").assertDoesNotExist()
+
+            compose.onNodeWithText("Ready only").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Film.2024.1080p.BluRay.x264.DTS-HD.MA.5.1-DEMO").assertDoesNotExist()
+
+            compose.onNodeWithText("All").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("RECOMMENDED").assertIsDisplayed()
+        }
+    }
+
+    @Test fun onDemandExternalSubtitleSelectionAndBrokenSubtitleNonFatal() {
+        configure(listOf("$provider/addon", "$provider/addon-subs"))
+        runBlocking { withTimeout(45_000) { app.catalog.load(force = true) } }
+        val movie = app.catalog.movies.first()
+        instrumentation.runOnMainSync {
+            val item = PlayItem(
+                "movie:${movie.id}", "movie", movie.name, streamId = movie.id.toString(), ext = movie.ext,
+                urls = listOf("$provider/cdn/film.ts") + app.api.streamUrls("movie", movie.id.toString(), movie.ext),
+                externalUrls = 1, sourceLabel = "Fake add-on · 4K",
+                imdbId = "tt0000001",
+            )
+            app.pendingPlay = PlayRequest(adult.id, listOf(item), 0)
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            var playing = false
+            for (attempt in 0 until 150) {
+                scenario.onActivity { a -> playing = findPlayerView(a.window.decorView)?.player?.isPlaying == true }
+                if (playing) break
+                Thread.sleep(200)
+            }
+            assertTrue("Movie must start playing", playing)
+
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodesWithText("Search external subtitles").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Search external subtitles").performClick()
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText("EN · Fake Subtitles").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("FR · Fake Subtitles").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 404 subtitle must be non-fatal and leave options open.
+            compose.onNodeWithText("FR · Fake Subtitles").performClick()
+            Thread.sleep(1_200)
+            scenario.onActivity { a ->
+                assertTrue("404 subtitle must keep options open", a.optionsShownForTest)
+            }
+
+            // Valid SRT subtitle must attach and select C.TRACK_TYPE_TEXT.
+            compose.onNodeWithText("EN · Fake Subtitles").performClick()
+            compose.waitUntil(timeoutMillis = 10_000) {
+                var selected = false
+                scenario.onActivity { a ->
+                    val p = findPlayerView(a.window.decorView)?.player
+                    selected = !a.optionsShownForTest && p?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == true
+                }
+                selected
+            }
+        }
+    }
+
+    @Test fun stremioInstallIntentSecurityGates() {
+        configure(emptyList())
+        val kids = Profile("kids-gate", "Kiddo", kids = true)
+        instrumentation.runOnMainSync {
+            app.store.profiles = listOf(adult, kids)
+            app.store.lastProfileId = kids.id
+            app.session.profile = kids
+            app.pendingAddonInstall.value = null
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("stremio://10.0.2.2:8099/addon/manifest.json")).apply {
+            setClass(app, MainActivity::class.java)
+        }
+        ActivityScenario.launch<MainActivity>(intent).use {
+            // 1) Kids profile refuses stremio:// install intent.
+            compose.waitUntil(timeoutMillis = 10_000) { app.pendingAddonInstall.value == null }
+            compose.onAllNodesWithText("Install Stremio add-on?").fetchSemanticsNodes().let {
+                assertTrue("Kids profile must not show add-on install dialog", it.isEmpty())
+            }
+            assertFalse(app.store.settings.addonUrls.any { it.contains("10.0.2.2:8099/addon") })
+
+            // 2) Adult profile with parent PIN requires PIN before showing host confirmation.
+            instrumentation.runOnMainSync {
+                app.session.profile = adult
+                app.store.lastProfileId = adult.id
+                app.store.parentPin = ParentPin.hashV2("1234")
+                app.pendingAddonInstall.value = "stremio://10.0.2.2:8099/addon/manifest.json"
+            }
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText("Parent PIN to install add-on").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(
+                "Install dialog must stay gated behind Parent PIN",
+                compose.onAllNodesWithText("Install Stremio add-on?").fetchSemanticsNodes().isEmpty(),
+            )
+
+            // 3) Adult profile without PIN shows LAN/host confirmation and installs on confirm.
+            instrumentation.runOnMainSync {
+                app.pendingAddonInstall.value = null
+                app.store.parentPin = null
+            }
+            compose.waitForIdle()
+            instrumentation.runOnMainSync {
+                app.pendingAddonInstall.value = "stremio://10.0.2.2:8099/addon/manifest.json"
+            }
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText("Install Stremio add-on?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Host: 10.0.2.2").assertIsDisplayed()
+            compose.onNodeWithText("LAN / Local network address", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Inspect add-on").performClick()
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText("Install Fake add-on?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Install").performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                app.store.settings.addonUrls.any { it.contains("10.0.2.2:8099/addon") }
+            }
+        }
+    }
+
+    private fun awaitCurrentPlayerPlaying(): Boolean {
+        for (attempt in 0 until 150) {
+            var playing = false
+            instrumentation.runOnMainSync {
+                val a = PlayerActivity.current?.get()
+                if (a != null) playing = findPlayerView(a.window.decorView)?.player?.isPlaying == true
+            }
+            if (playing) return true
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    private fun awaitPlayerCleared() {
+        for (attempt in 0 until 50) {
+            var cleared = false
+            instrumentation.runOnMainSync { cleared = PlayerActivity.current?.get() == null }
+            if (cleared) return
+            Thread.sleep(100)
+        }
+    }
+
+    private fun visibleTextViewTexts(view: View): Set<String> {
+        val out = HashSet<String>()
+        if (view is TextView && view.visibility == View.VISIBLE) {
+            out += view.text?.toString().orEmpty()
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) out += visibleTextViewTexts(view.getChildAt(i))
+        }
+        return out
+    }
+
+    private fun findVisibleTextView(view: View, label: String): TextView? {
+        if (view is TextView && view.visibility == View.VISIBLE && view.text?.toString() == label) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) findVisibleTextView(view.getChildAt(i), label)?.let { return it }
+        }
+        return null
     }
 
     @OptIn(UnstableApi::class)

@@ -165,7 +165,13 @@ class CompanionServer(
                     val settings = store.settings
                     if (idx == null || idx !in settings.addonUrls.indices) false
                     else {
-                        store.settings = settings.copy(addonUrls = settings.addonUrls.filterIndexed { i, _ -> i != idx })
+                        val updated = settings.addonUrls.filterIndexed { i, _ -> i != idx }
+                        val keepIds = updated.map { dev.relay.tv.data.AddonClient.addonIdentity(it) }.toSet()
+                        store.settings = settings.copy(
+                            addonUrls = updated,
+                            disabledAddonIds = settings.disabledAddonIds.intersect(keepIds),
+                        )
+                        store.pruneAddonMeta(keepIds)
                         true
                     }
                 }

@@ -8,7 +8,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.companion.QrCode
 import dev.relay.tv.data.AddonClient
+import dev.relay.tv.data.AddonMeta
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.NuvioImport
 import dev.relay.tv.data.SourcesForm
@@ -67,6 +72,7 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
     var plan by remember { mutableStateOf<String?>(null) }
     var probe by remember { mutableStateOf<List<String>?>(null) }
     var probing by remember { mutableStateOf(false) }
+    var refreshingId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(s.torboxKey) {
@@ -123,18 +129,145 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 fontSize = Type.body, color = Palette.accent2,
             )
         } else {
+            val metas = store.addonMeta()
             Text("Add-ons (${s.addonUrls.size}):", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.addonUrls.forEachIndexed { idx, base ->
+                    val id = AddonClient.addonIdentity(base)
+                    val meta = metas[id]
                     val host = AddonClient.displayName("", base).removePrefix(" · ")
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(host, fontSize = Type.small, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(10.dp))
-                        PillButton("Remove", {
-                            val updated = store.settings.addonUrls.filterIndexed { i, _ -> i != idx }
-                            store.settings = store.settings.copy(addonUrls = updated)
-                            AppLog.i("Sources", "Removed add-on · $host")
-                        }, key = "tb:rm:$idx", danger = true)
+                    val title = meta?.name?.takeIf { it.isNotBlank() } ?: host
+                    val version = meta?.version?.takeIf { it.isNotBlank() }?.let { "v$it" }
+                    val isDisabled = id in s.disabledAddonIds
+                    val hasStreams = meta != null && ("stream" in meta.resources || (meta.resources.isEmpty() && meta.compatibilityNote != "Subtitles only"))
+                    val hasSubtitles = meta != null && "subtitles" in meta.resources
+                    val statusLine = when {
+                        isDisabled -> "Disabled"
+                        meta?.lastError?.isNotBlank() == true -> "Error: ${meta.lastError}"
+                        meta != null && meta.lastCheckedAt > 0L ->
+                            "Checked ${DateUtils.getRelativeTimeSpanString(meta.lastCheckedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
+                        else -> "Not checked yet"
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Palette.surface, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                buildString {
+                                    append(title)
+                                    if (version != null) append(" · $version")
+                                },
+                                fontSize = Type.body,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDisabled) Palette.dim else Palette.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (hasStreams) {
+                                Text(
+                                    "Streams",
+                                    fontSize = Type.label,
+                                    color = Palette.accent,
+                                    modifier = Modifier
+                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (hasSubtitles) {
+                                Text(
+                                    "Subtitles",
+                                    fontSize = Type.label,
+                                    color = Palette.accent2,
+                                    modifier = Modifier
+                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (meta?.configurationRequired == true) {
+                                Text(
+                                    "Config required",
+                                    fontSize = Type.label,
+                                    color = Palette.danger,
+                                    modifier = Modifier
+                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            "$host · $statusLine",
+                            fontSize = Type.caption,
+                            color = if (!isDisabled && meta?.lastError?.isNotBlank() == true) Palette.danger else Palette.dim,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(
+                                if (isDisabled) "Enable" else "Disable",
+                                {
+                                    val cur = store.settings.disabledAddonIds
+                                    val next = if (id in cur) cur - id else cur + id
+                                    store.settings = store.settings.copy(disabledAddonIds = next)
+                                    AppLog.i("Sources", "${if (id in cur) "Enabled" else "Disabled"} add-on · $host")
+                                },
+                                key = "tb:toggle:$idx:$id",
+                            )
+                            PillButton(
+                                if (refreshingId == id) "Refreshing…" else "Refresh",
+                                {
+                                    if (refreshingId == null) {
+                                        refreshingId = id
+                                        scope.launch {
+                                            try {
+                                                val now = System.currentTimeMillis()
+                                                when (val check = app.addons.manifest(base)) {
+                                                    is AddonClient.ManifestCheck.Ok -> {
+                                                        check.meta?.let { store.setAddonMeta(id, it) }
+                                                    }
+                                                    is AddonClient.ManifestCheck.Rejected -> {
+                                                        val prev = store.addonMeta()[id]
+                                                        store.setAddonMeta(
+                                                            id,
+                                                            (prev ?: AddonMeta(id = id, name = host)).copy(
+                                                                lastCheckedAt = now,
+                                                                lastError = check.reason,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            } finally {
+                                                refreshingId = null
+                                            }
+                                        }
+                                    }
+                                },
+                                key = "tb:refresh:$idx:$id",
+                            )
+                            PillButton(
+                                "Remove",
+                                {
+                                    val updated = store.settings.addonUrls.filterIndexed { i, _ -> i != idx }
+                                    val keepIds = updated.map { AddonClient.addonIdentity(it) }.toSet()
+                                    store.settings = store.settings.copy(
+                                        addonUrls = updated,
+                                        disabledAddonIds = store.settings.disabledAddonIds.intersect(keepIds),
+                                    )
+                                    store.pruneAddonMeta(keepIds)
+                                    AppLog.i("Sources", "Removed add-on · $host")
+                                },
+                                key = "tb:rm:$idx",
+                                danger = true,
+                            )
+                        }
                     }
                 }
             }
@@ -207,7 +340,8 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
             }
             if (s.addonUrls.size > 1) {
                 PillButton("Remove all add-ons", {
-                    store.settings = store.settings.copy(addonUrls = emptyList())
+                    store.settings = store.settings.copy(addonUrls = emptyList(), disabledAddonIds = emptySet())
+                    store.pruneAddonMeta(emptySet())
                     AppLog.i("Sources", "All add-ons removed")
                 }, key = "tb:rmaddons", danger = true)
             }
@@ -239,17 +373,24 @@ private fun AddAddonDialog(onDismiss: () -> Unit) {
         busy = true
         feedback = listOf("Checking add-on manifest…")
         scope.launch {
+            val capturedMetas = mutableListOf<AddonMeta>()
             val res = SourcesIntake.process(
                 form = SourcesForm(addons = urlText, existingAddons = store.settings.addonUrls),
                 checkTorbox = { app.torbox.account(it) },
                 checkAddon = { base ->
                     when (val m = app.addons.manifest(base)) {
-                        is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                        is AddonClient.ManifestCheck.Ok -> {
+                            m.meta?.let { capturedMetas += it }
+                            SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                        }
                         is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
                     }
                 },
                 apply = { _, addons ->
-                    if (addons != null) store.settings = store.settings.copy(addonUrls = addons)
+                    if (addons != null) {
+                        store.settings = store.settings.copy(addonUrls = addons)
+                        capturedMetas.forEach { store.setAddonMeta(it.id, it) }
+                    }
                 },
             )
             feedback = res.lines
@@ -348,16 +489,23 @@ private fun StremioImportDialog(onDismiss: () -> Unit) {
                     feedback = listOf(fetched.message)
                 }
                 is StremioImport.ImportResult.Ok -> {
+                    val capturedMetas = mutableListOf<AddonMeta>()
                     val merged = SourcesIntake.mergeImported(
                         existingAddons = store.settings.addonUrls,
                         imported = fetched.addons,
                         checkAddon = { base ->
                             when (val m = app.addons.manifest(base)) {
-                                is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                                is AddonClient.ManifestCheck.Ok -> {
+                                    m.meta?.let { capturedMetas += it }
+                                    SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                                }
                                 is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
                             }
                         },
-                        apply = { updated -> store.settings = store.settings.copy(addonUrls = updated) },
+                        apply = { updated ->
+                            store.settings = store.settings.copy(addonUrls = updated)
+                            capturedMetas.forEach { store.setAddonMeta(it.id, it) }
+                        },
                     )
                     feedback = merged.lines
                     if (merged.changed) AppLog.i("Sources", "Imported stream add-ons from Stremio")
@@ -459,16 +607,23 @@ private fun NuvioImportDialog(onDismiss: () -> Unit) {
     }
 
     suspend fun mergeAndFinish(ok: NuvioImport.ImportResult.Ok, skippedLocked: Int = 0) {
+        val capturedMetas = mutableListOf<AddonMeta>()
         val merged = SourcesIntake.mergeImported(
             existingAddons = store.settings.addonUrls,
             imported = ok.addons,
             checkAddon = { base ->
                 when (val m = app.addons.manifest(base)) {
-                    is AddonClient.ManifestCheck.Ok -> SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                    is AddonClient.ManifestCheck.Ok -> {
+                        m.meta?.let { capturedMetas += it }
+                        SourcesIntake.AddonCheck.Ok(m.manifest.name)
+                    }
                     is AddonClient.ManifestCheck.Rejected -> SourcesIntake.AddonCheck.Rejected(m.reason)
                 }
             },
-            apply = { updated -> store.settings = store.settings.copy(addonUrls = updated) },
+            apply = { updated ->
+                store.settings = store.settings.copy(addonUrls = updated)
+                capturedMetas.forEach { store.setAddonMeta(it.id, it) }
+            },
             sourceName = "Nuvio",
         )
         val extra = if (skippedLocked > 0) listOf("$skippedLocked PIN-locked Nuvio profile(s) skipped.") else emptyList()

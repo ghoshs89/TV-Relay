@@ -122,4 +122,46 @@ class SourceGroupsTest {
             server.shutdown()
         }
     }
+
+    @Test fun qualityChipAndLanguageFiltersWorkWithCounts() {
+        val s4kHdr = Source(
+            "4k", Source.Origin.ADDON, "AIOStreams", Source.Kind.Iptv("4k"),
+            MediaTraits(height = 2160, hdr = dev.relay.tv.data.Hdr.HDR10, languages = listOf("ENG", "BEN")),
+            Readiness.READY, "4k",
+        )
+        val s1080 = Source(
+            "1080", Source.Origin.ADDON, "AIOStreams", Source.Kind.Iptv("1080"),
+            MediaTraits(height = 1080, languages = listOf("HIN")),
+            Readiness.READY, "1080",
+        )
+        val s720 = Source(
+            "720", Source.Origin.IPTV, "IPTV", Source.Kind.Iptv("720"),
+            MediaTraits(height = 720, languages = listOf("ENG")),
+            Readiness.IPTV, "720",
+        )
+        val items = listOf(s4kHdr, s1080, s720)
+
+        assertFalse(SourceGroups.Filter().active)
+        assertTrue(SourceGroups.Filter(quality = SourceGroups.QualityChip.UHD_4K).active)
+        assertTrue(SourceGroups.Filter(lang = "BEN").active)
+
+        assertEquals(listOf("4k"), SourceGroups.apply(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.UHD_4K)).map { it.id })
+        assertEquals(listOf("1080"), SourceGroups.apply(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.FHD_1080)).map { it.id })
+        assertEquals(listOf("720"), SourceGroups.apply(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.HD_720)).map { it.id })
+        assertEquals(listOf("4k"), SourceGroups.apply(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.HDR)).map { it.id })
+        assertEquals(listOf("4k", "720"), SourceGroups.apply(items, SourceGroups.Filter(lang = "ENG")).map { it.id })
+        assertEquals(listOf("4k"), SourceGroups.apply(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.HDR, lang = "BEN")).map { it.id })
+
+        val qCounts = SourceGroups.qualityCounts(items, SourceGroups.Filter(lang = "ENG"))
+        assertEquals(2, qCounts[SourceGroups.QualityChip.ALL])
+        assertEquals(1, qCounts[SourceGroups.QualityChip.UHD_4K])
+        assertEquals(0, qCounts[SourceGroups.QualityChip.FHD_1080])
+        assertEquals(1, qCounts[SourceGroups.QualityChip.HD_720])
+        assertEquals(1, qCounts[SourceGroups.QualityChip.HDR])
+
+        val lCounts = SourceGroups.langCounts(items, SourceGroups.Filter(quality = SourceGroups.QualityChip.UHD_4K)).toMap()
+        assertEquals(1, lCounts["ENG"])
+        assertEquals(1, lCounts["BEN"])
+        assertEquals(0, lCounts["HIN"])
+    }
 }
