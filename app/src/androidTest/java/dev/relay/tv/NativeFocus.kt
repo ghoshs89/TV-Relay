@@ -1,52 +1,53 @@
 package dev.relay.tv
 
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.ComposeTestRule
 
 /**
- * Reads which control has input focus from the accessibility tree, as a person's remote sees it.
- * Relay's Focusable tags each keyed control and the window roots expose test tags as resource ids,
- * so the key is the focused node's resource name. Replaces the old in-app FocusProbe.
+ * Reads which control has focus from Compose's own focus state (the Focused semantics of every window,
+ * dialogs included). Relay's Focusable tags each keyed control with its key, so the key is the focused
+ * node's test tag. Replaces the old in-app FocusProbe: nothing in the app records focus for tests.
  */
 object NativeFocus {
     /** A control has focus but carries no key (the sidebar's items, for example). */
     const val NO_KEY = "(no key)"
 
+    /** Set by each test class from its compose rule. */
+    @Volatile var rule: ComposeTestRule? = null
+
+    private val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
+
     /** The focused control's key, [NO_KEY] for a focused control without one, or null when nothing has focus. */
     val key: String? get() = runCatching { read() }.getOrNull()
 
     private fun read(): String? {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val info = automation.serviceInfo
-        if (info != null && info.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
-            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            automation.serviceInfo = info
-        }
-        val windows = automation.windows
-        val roots = (windows.filter { it.isFocused } + windows.filter { it.isActive && !it.isFocused })
-            .mapNotNull { it.root }
-            .ifEmpty { listOfNotNull(automation.rootInActiveWindow) }
-        for (root in roots) {
-            val node = find(root) ?: continue
-            return node.viewIdResourceName?.substringAfterLast(":id/")?.takeIf { it.isNotEmpty() } ?: NO_KEY
-        }
-        return null
+        val compose = rule ?: error("NativeFocus.rule is not set")
+        val nodes = compose.onAllNodes(focused, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        // A dialog's window is added after the screen under it: its focus is the one the remote acts on.
+        val node = nodes.lastOrNull() ?: return null
+        return tagOf(node) ?: NO_KEY
     }
 
-    private fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isFocused) return node
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            find(child)?.let { return it }
+    private fun tagOf(node: SemanticsNode): String? {
+        var n: SemanticsNode? = node
+        repeat(3) {
+            val tag = n?.config?.getOrNull(SemanticsProperties.TestTag)
+            if (tag != null) return tag
+            n = n?.parent
         }
         return null
     }
 
     /** The id of the title the Home hero describes, from its "hero:<id>" tag. */
     fun heroTitleId(): Int? {
-        val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val hero = device.findObject(androidx.test.uiautomator.By.res(java.util.regex.Pattern.compile("(.*:id/)?hero:.*"))) ?: return null
-        return hero.resourceName?.substringAfterLast("hero:")?.toIntOrNull()
+        val compose = rule ?: return null
+        val hero = runCatching {
+            compose.onAllNodes(SemanticsMatcher("hero") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("hero:") == true }, useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        }.getOrNull()?.firstOrNull() ?: return null
+        return hero.config.getOrNull(SemanticsProperties.TestTag)?.substringAfter("hero:")?.toIntOrNull()
     }
 }

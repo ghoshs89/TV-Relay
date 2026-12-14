@@ -63,6 +63,7 @@ import org.junit.runner.RunWith
 @OptIn(UnstableApi::class)
 class DocumentationScreenshotsTest {
     @get:Rule val compose = createEmptyComposeRule()
+    init { NativeFocus.rule = compose }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
