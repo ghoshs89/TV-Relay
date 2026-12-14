@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run on a fresh, rootable AOSP emulator before the APK is published.
 set -euo pipefail
+trap 'rc=$?; echo "::error::reliability-test.sh failed (exit $rc) at line $LINENO: $BASH_COMMAND"' ERR
 apk=$1
 shift
 # Every remaining argument is a signed APK to upgrade from (the last pre-release, and the stable release).
@@ -33,6 +34,8 @@ for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", r
             print(f"::error::{tc.get(\"classname\")}.{tc.get(\"name\")}: " + " | ".join(msg))
 ' || true
   adb logcat -d -v brief | grep -E 'Relay/(Player|Timeshift|Focus|Epg)' | tail -120 || true
+  crash=$(adb logcat -d -b crash 2>/dev/null | grep -E 'FATAL EXCEPTION|Process:|java\.|kotlin\.' | head -8 | tr '\n' ' ' || true)
+  [ -n "$crash" ] && echo "::error::androidTest crash: ${crash:0:300}"
   exit 1
 fi
 if adb shell pm path dev.relay.tv | grep -q '^package:'; then
