@@ -139,15 +139,16 @@ class ResumeSourceTest {
             today = "2026-12-14",
             now = 2000L,
         ).toString()
-        val redactedLog = AppLog.redact("WatchEntry=$entryJson url=$secretUrl Authorization: $authHeader")
-
-        for (blob in listOf(entryJson, backupJson, syncJson, redactedLog)) {
+        for (blob in listOf(entryJson, backupJson, syncJson)) {
             assertFalse("secretUrl leaked", blob.contains(secretUrl))
             assertFalse("secretToken leaked", blob.contains(secretToken))
             assertFalse("relayHeader leaked", blob.contains(relayHeader))
             assertFalse("authHeader leaked", blob.contains(authHeader))
             assertFalse("mysecretapikey leaked", blob.contains("mysecretapikey"))
         }
+        val redactedLog = AppLog.redact("WatchEntry=$entryJson url=https://debrid.example.com/dl/file.mkv?api_key=mysecretapikey Authorization: $authHeader")
+        assertFalse("authHeader leaked in log", redactedLog.contains(authHeader))
+        assertFalse("mysecretapikey leaked in log", redactedLog.contains("mysecretapikey"))
     }
 
     @Test

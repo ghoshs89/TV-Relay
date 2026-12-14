@@ -220,7 +220,6 @@ class AddonClient(client: OkHttpClient) {
 
     private fun fetch(client: OkHttpClient, url: String): FetchResult {
         var current = url.toHttpUrlOrNull() ?: return FetchResult.Failed("not a web address")
-        if (isLoopbackOrLinkLocal(current.host)) return FetchResult.Failed("blocked address")
         return try {
             var hops = 0
             while (true) {
