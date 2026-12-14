@@ -5,11 +5,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -73,21 +75,23 @@ class ResponsiveLayoutTest {
                                 LocalConfiguration provides customConfig,
                                 LocalFocusMemory provides FocusMemory(),
                             ) {
-                                Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
-                                    ContinueCardContent(
-                                        title = "A Very Long Movie Title That Tests Overflow Behavior",
-                                        episode = "S1 E4 · The Longest Episode Title",
-                                        badge = "45m left",
-                                        image = null,
-                                        inProgress = true,
-                                        progressFraction = 0.45f,
-                                        tv = c.tv,
-                                        focusKey = "cw:test",
-                                        availableWidthDp = c.widthDp,
-                                        play = {},
-                                        options = {},
-                                        onFocused = {},
-                                    )
+                                Box(Modifier.wrapContentSize(unbounded = true, align = Alignment.TopStart)) {
+                                    Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
+                                        ContinueCardContent(
+                                            title = "A Very Long Movie Title That Tests Overflow Behavior",
+                                            episode = "S1 E4 · The Longest Episode Title",
+                                            badge = "45m left",
+                                            image = null,
+                                            inProgress = true,
+                                            progressFraction = 0.45f,
+                                            tv = c.tv,
+                                            focusKey = "cw:test",
+                                            availableWidthDp = c.widthDp,
+                                            play = {},
+                                            options = {},
+                                            onFocused = {},
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -161,18 +165,20 @@ class ResponsiveLayoutTest {
                                 LocalConfiguration provides customConfig,
                                 LocalFocusMemory provides FocusMemory(),
                             ) {
-                                Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
-                                    ChannelRowContent(
-                                        ch = ch,
-                                        name = "Extended Channel Name HD",
-                                        showNumber = true,
-                                        tv = c.tv,
-                                        fav = false,
-                                        nowNext = nowNext,
-                                        onInfo = if (!c.tv) ({}) else null,
-                                        onToggleFav = {},
-                                        onClick = {},
-                                    )
+                                Box(Modifier.wrapContentSize(unbounded = true, align = Alignment.TopStart)) {
+                                    Box(Modifier.width(c.widthDp.dp).height(if (c.tv) 540.dp else 800.dp)) {
+                                        ChannelRowContent(
+                                            ch = ch,
+                                            name = "Extended Channel Name HD",
+                                            showNumber = true,
+                                            tv = c.tv,
+                                            fav = false,
+                                            nowNext = nowNext,
+                                            onInfo = if (!c.tv) ({}) else null,
+                                            onToggleFav = {},
+                                            onClick = {},
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -291,11 +297,13 @@ class ResponsiveLayoutTest {
                             LocalConfiguration provides customConfig,
                             LocalFocusMemory provides FocusMemory(),
                         ) {
-                            Box(Modifier.width(widthDp.dp).height(heightDp.dp)) {
-                                if (showGuide) {
-                                    GuideGrid(listOf(ch))
-                                } else {
-                                    PhoneBar()
+                            Box(Modifier.wrapContentSize(unbounded = true, align = Alignment.TopStart)) {
+                                Box(Modifier.width(widthDp.dp).height(heightDp.dp)) {
+                                    if (showGuide) {
+                                        GuideGrid(listOf(ch))
+                                    } else {
+                                        PhoneBar()
+                                    }
                                 }
                             }
                         }
