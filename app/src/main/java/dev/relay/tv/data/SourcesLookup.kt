@@ -127,18 +127,18 @@ class SourcesLookup(
         q: Query,
         key: String,
         addonUrls: List<String>,
-        onUpdate: (List<Source>) -> Unit = {},
         disabledAddonIds: Set<String> = emptySet(),
         addonMetas: Map<String, AddonMeta> = emptyMap(),
-    ): List<Source> = findWithReport(q, key, addonUrls, onUpdate, disabledAddonIds, addonMetas).first
+        onUpdate: (List<Source>) -> Unit = {},
+    ): List<Source> = findWithReport(q, key, addonUrls, disabledAddonIds, addonMetas, onUpdate).first
 
     suspend fun findWithReport(
         q: Query,
         key: String,
         addonUrls: List<String>,
-        onUpdate: (List<Source>) -> Unit = {},
         disabledAddonIds: Set<String> = emptySet(),
         addonMetas: Map<String, AddonMeta> = emptyMap(),
+        onUpdate: (List<Source>) -> Unit = {},
     ): Pair<List<Source>, Report> {
         val started = System.nanoTime()
         val failures = java.util.Collections.synchronizedList(ArrayList<String>())

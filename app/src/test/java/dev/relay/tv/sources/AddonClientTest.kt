@@ -128,7 +128,7 @@ class AddonClientTest {
         server.start()
         try {
             val http = okhttp3.OkHttpClient.Builder()
-                .dns(okhttp3.Dns { listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
+                .dns(object : okhttp3.Dns { override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
                 .build()
             val client = AddonClient(http)
             val port = server.port
@@ -172,7 +172,7 @@ class AddonClientTest {
         server.start()
         try {
             val http = okhttp3.OkHttpClient.Builder()
-                .dns(okhttp3.Dns { listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
+                .dns(object : okhttp3.Dns { override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
                 .build()
             val client = AddonClient(http)
             val port = server.port

@@ -35,7 +35,7 @@ import java.net.InetAddress
 class ResumeSourceTest {
 
     private fun localDnsClient(): OkHttpClient = OkHttpClient.Builder()
-        .dns(Dns { listOf(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
+        .dns(object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) })
         .build()
 
     @Test
