@@ -529,9 +529,9 @@ fun HomeTab() {
             Text(r.title, fontSize = Type.bodyLarge, color = Palette.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(r.confirm, {
+                    confirmed[0] = rememberedTv
                     r.run()
                     if (rememberedTv) {
-                        confirmed[0] = true
                         if (removalAnchor == null) pendingRowRemoval = removalMemory.lastRow as? String
                     }
                     removal = null
@@ -667,7 +667,7 @@ fun HomeTab() {
                 ?: src.label.takeIf { it.isNotBlank() }
             lbl?.let { "Last source: $it" }
         }
-        TvDialog({ selected = null }) {
+        TvDialog({ selected = null }, restoreOnClose = { removal == null }) {
             InitialFocus(first, item.key)
             Text(e.title, color = Palette.text, fontSize = Type.title)
             e.subtitle?.let { Text(it, color = Palette.dim) }
