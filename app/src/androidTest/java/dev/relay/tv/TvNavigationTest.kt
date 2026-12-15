@@ -226,7 +226,7 @@ class TvNavigationTest {
                 if (!opened) {
                     scenario.onActivity { app.ui.tab = 1 }
                     Thread.sleep(600)
-                    opened = waitFor((By.textContains("Sort & filter")), 8_000) ||
+                    opened = waitFor((By.textContains("Sort & filter")), 8_000) != null ||
                         onScreen().any { it.contains("Sort & filter") }
                 }
             }
@@ -350,7 +350,7 @@ class TvNavigationTest {
             if (!opened) {
                 scenario.onActivity { app.ui.tab = tab }
                 Thread.sleep(600)
-                opened = waitFor((By.textContains(ready)), 8_000) ||
+                opened = waitFor((By.textContains(ready)), 8_000) != null ||
                     onScreen().any { it.contains(ready) }
             }
         }

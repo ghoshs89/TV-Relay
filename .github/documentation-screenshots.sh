@@ -45,7 +45,7 @@ adb logcat -d -s RelayTest:I | tail -40 || true
 echo "::endgroup::"
 
 mkdir -p "gallery-$layout"
-adb shell run-as dev.relay.tv ls "files/gallery-$layout" | tr -d '\r' | while IFS= read -r image; do
+(adb shell run-as dev.relay.tv ls "files/gallery-$layout" 2>/dev/null || true) | tr -d '\r' | while IFS= read -r image; do
   if [[ "$image" == *.jpg ]]; then
     adb exec-out run-as dev.relay.tv cat "files/gallery-$layout/$image" < /dev/null > "gallery-$layout/$image"
     test -s "gallery-$layout/$image"
