@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -392,7 +393,9 @@ class ResponsiveLayoutTest {
             assertTrue("Landscape rail must be present and non-empty", railNode.boundsInRoot.height > 0f)
             for (d in Dest.PHONE_BAR) {
                 val label = if (d == Dest.LIVE) "Live" else d.label
-                val itemNode = compose.onNodeWithTag("phone_bar_label_$label", useUnmergedTree = true).fetchSemanticsNode()
+                val nodeInteraction = compose.onNodeWithTag("phone_bar_label_$label", useUnmergedTree = true)
+                nodeInteraction.performScrollTo()
+                val itemNode = nodeInteraction.fetchSemanticsNode()
                 assertNoTextHeightOverflow(itemNode, "Landscape rail '$label'")
             }
             val landscapeField = compose.onNodeWithTag("search_field", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
