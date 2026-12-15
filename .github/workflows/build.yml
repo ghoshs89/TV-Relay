@@ -89,7 +89,19 @@ jobs:
           python3 .github/lint-gate.py app/build/reports/lint/lint.xml
 
       - name: Compile instrumentation tests
-        run: ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon
+        run: |
+          set +e
+          ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon 2>&1 | tee /tmp/android-test-compile.log
+          STATUS=${PIPESTATUS[0]}
+          if [ $STATUS -ne 0 ]; then
+            python3 - <<'PY'
+          for line in open("/tmp/android-test-compile.log", errors="replace"):
+              s = line.strip()
+              if s.startswith("e: ") or "FAILURE:" in s or "Exception:" in s or "Could not " in s:
+                  print(f"::error::{s[:300]}")
+          PY
+          fi
+          exit $STATUS
 
       - name: Keep test and lint reports
         if: always()

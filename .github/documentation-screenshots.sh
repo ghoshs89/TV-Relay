@@ -25,7 +25,12 @@ python3 tools/fake-provider/fake_provider.py --port 8099 --ts "$fixture/demo.ts"
 provider=$!
 trap 'kill "$provider" 2>/dev/null || true' EXIT
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:8099/player_api.php > /dev/null
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+if ! ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee "$fixture/gradle.log"; then
+  grep -E "^e: |FAILURE:|Exception:|Could not " "$fixture/gradle.log" | head -n 15 | while IFS= read -r line; do
+    echo "::error::${line:0:300}"
+  done
+  exit 1
+fi
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
