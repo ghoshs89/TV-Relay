@@ -1,5 +1,12 @@
 # Relay: what the plans did, and what they found out
 
+## After 2.0.328 on a real TV
+
+| Report | Cause | Now |
+|---|---|---|
+| Down from the first Continue watching card jumped to the 4th card | An episode's card has two extra lines, so it was taller than the film cards beside it; Compose counts a taller card in the same row as "below" the focused one | When the row holds an episode every card keeps room for those lines, so all are one height and Down leaves the row ([`ContinueCard`](../app/src/main/java/dev/relay/tv/ui/ContinueCard.kt)); a TV test repeats the reported case |
+| Two crashes with only "Java crash" in the log | Almost certainly out of memory (a 264,000-title library near a 384 MB limit); writing the crash report needed memory too, so none was saved | A 2 MB reserve is freed first so the report is always written, with heap and native memory; the minute frame line also logs memory, to find the cause from the next log |
+
 ## Review batches 3 and 4
 
 Status tables, file by file, are in [`TV_RELAY_REVIEW.md`](../TV_RELAY_REVIEW.md). In short:
