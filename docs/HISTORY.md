@@ -6,7 +6,7 @@ Status tables, file by file, are in [`TV_RELAY_REVIEW.md`](../TV_RELAY_REVIEW.md
 
 | Area | Now |
 |---|---|
-| Home | Recommendation rows stay put while new ones are worked out, and show from the first frame after a restart (last good set kept per profile) |
+| Home | Recommendation rows stay put while new ones are worked out, and show from the first frame after a restart (last good set kept per profile and provider, so another provider's ids are never reused) |
 | TV hero | 30% of the screen instead of 40%, ratings on the metadata line; on Movies and Series the hero and chip bar share that 30% |
 | Player controls | Relay's own layout: green played bar, discs behind the centre buttons, no Media3 gear or CC. "Options" (was "Audio · Info") is the one settings entry and gains Playback speed |
 | Player panels | Top bar, failure panel, timeshift bar, Up next and reminder drawn in one Compose layer in Relay's style; Up/Down hand focus between it and the controls, and no panel lets the remote slip off its edge |
