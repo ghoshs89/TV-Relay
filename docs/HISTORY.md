@@ -1,5 +1,18 @@
 # Relay: what the plans did, and what they found out
 
+## Review batches 3 and 4
+
+Status tables, file by file, are in [`TV_RELAY_REVIEW.md`](../TV_RELAY_REVIEW.md). In short:
+
+| Area | Now |
+|---|---|
+| Home | Recommendation rows stay put while new ones are worked out, and show from the first frame after a restart (last good set kept per profile) |
+| TV hero | 30% of the screen instead of 40%, ratings on the metadata line; on Movies and Series the hero and chip bar share that 30% |
+| Player controls | Relay's own layout: green played bar, discs behind the centre buttons, no Media3 gear or CC. "Options" (was "Audio · Info") is the one settings entry and gains Playback speed |
+| Player panels | Top bar, failure panel, timeshift bar, Up next and reminder drawn in one Compose layer in Relay's style; Up/Down hand focus between it and the controls, and no panel lets the remote slip off its edge |
+| Phone page | 3 s to send a request (15 s once it is for the page's secret address), up to 8 at once with extra connections turned away, `Referrer-Policy: no-referrer`, and a note that the backup goes over plain HTTP on the home network |
+| Design tokens | One text scale (`Type`) and palette (`Palette`, `BrandColors`); the player's panels follow the neutral theme; a unit test stops new hard-coded sizes or colours |
+
 ## Review batches 1 and 2 (after the functional and UI audit)
 
 The audit is in [`TV_RELAY_REVIEW.md`](../TV_RELAY_REVIEW.md); each batch's status table there lists file by file what changed. In short:
