@@ -409,20 +409,8 @@ object Playback {
         val title = series?.name ?: movie?.name ?: entry.title
         val year = series?.year ?: movie?.year
         val tmdbId = series?.tmdbId ?: movie?.tmdbId
-        val tmdbKey = s.tmdbKey
-        val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
-            ?: tmdbKey.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
-        val imdbId = saved.imdbId ?: app.tmdb.imdbId(tmdbKey, tv, info)
-        val altTitles = app.tmdb.titles(tmdbKey, tv, info)
-        val query = SourcesLookup.Query(
-            tv = tv,
-            title = title,
-            year = year,
-            imdbId = imdbId,
-            season = season,
-            episode = number,
-            altTitles = altTitles,
-        )
+        val query = dev.relay.tv.data.SourceQueries.forTitle(app, tv, title, year, tmdbId, season, number, knownImdbId = saved.imdbId)
+        val imdbId = query.imdbId
 
         val resolved = app.sourcesLookup.resolveSavedSource(
             saved = saved,

@@ -257,15 +257,40 @@ class DownloadService : Service() {
             return
         }
         if (app.api.account != app.store.account || !still()) return
-        val urls = app.api.streamUrls(d.kind, d.streamId, d.ext)
+        // A copy chosen in Sources (or, for a season, the one matching the first episode's pick): its link is found
+        // again on every start, since debrid links expire. The file keeps one identity across renewed links.
+        var urls: List<String> = emptyList()
+        var headers: Map<String, String> = emptyMap()
+        var identity: String? = null
+        val chosen = d.source ?: d.match
+        if (chosen != null) {
+            val found = resolveChosen(app, d)
+            if (found != null) {
+                urls = listOf(found.first)
+                headers = found.second
+                identity = dev.relay.tv.data.SourceQueries.identity(chosen)
+            } else if (d.source != null) {
+                AppLog.w("Downloads", "${d.key}: the chosen source is no longer available")
+                changeRunning(id) {
+                    it.copy(state = Download.FAILED, error = "This source is no longer available. Choose another source or the provider copy.")
+                }
+                return
+            } else {
+                AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
+                d = changeRunning(id, durable = true) { it.copy(match = null, sourceLabel = "Provider copy (no matching copy)") } ?: d
+            }
+        }
+        if (urls.isEmpty()) {
+            urls = app.api.streamUrls(d.kind, d.streamId, d.ext)
+            headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
+        }
         if (urls.isEmpty()) {
             changeRunning(id) { it.copy(state = Download.FAILED, error = "No provider address available") }
             return
         }
         val downloader = Downloader(app.http)
-        val headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
         for (url in urls) {
-            val urlId = Downloader.urlIdentity(url)
+            val urlId = identity ?: Downloader.urlIdentity(url)
             var attempt = 0
             while (attempt < DownloadRetry.MAX_TRIES) {
                 if (gateClosed(app) && still()) {
@@ -287,6 +312,7 @@ class DownloadService : Service() {
                         transfer.stop ?: if (!still() || gateClosed(app)) Downloader.Stop.PAUSE else null
                     },
                     representation = d.representation, validator = d.validator, expectedTotal = d.total,
+                    identity = urlId,
                     onCall = transfer::attach,
                     onResponse = { validator, total ->
                         d = changeRunning(id, durable = true) {
@@ -325,7 +351,38 @@ class DownloadService : Service() {
                 }
             }
         }
-        changeRunning(id) { it.copy(state = Download.FAILED, error = "The provider could not finish the download") }
+        val who = if (identity != null) "The source" else "The provider"
+        changeRunning(id) { it.copy(state = Download.FAILED, error = "$who could not finish the download") }
+    }
+
+    /** The chosen copy's current link and headers, or null when it can't be found any more. Runs on the worker thread. */
+    private fun resolveChosen(app: RelayApp, d: Download): Pair<String, Map<String, String>>? = try {
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(45_000) {
+                val tv = d.kind == "episode"
+                val series = d.seriesId?.let { app.catalog.seriesById[it] }
+                val movie = if (!tv) d.streamId.toIntOrNull()?.let { app.catalog.movieById[it] } else null
+                val saved = d.source ?: d.match ?: return@withTimeoutOrNull null
+                val query = dev.relay.tv.data.SourceQueries.forTitle(
+                    app, tv,
+                    title = series?.name ?: movie?.name ?: d.title,
+                    year = series?.year ?: movie?.year ?: d.year,
+                    tmdbId = series?.tmdbId ?: movie?.tmdbId,
+                    season = d.season, episode = d.episode,
+                    knownImdbId = saved.imdbId,
+                )
+                val s = app.store.settings
+                val found = if (d.source != null) {
+                    app.sourcesLookup.resolveSavedSource(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
+                } else {
+                    app.sourcesLookup.resolveBingeNext(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
+                }
+                found?.second?.let { it.url to it.headers }
+            }
+        }
+    } catch (e: Exception) {
+        AppLog.w("Downloads", "${d.key}: looking up the chosen source failed", e)
+        null
     }
 
     private fun gateClosed(app: RelayApp) = DownloadGate.closed(app.store.settings, DownloadCenter.metered(applicationContext))

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.relay.tv.data.Account
 import dev.relay.tv.data.Download
+import dev.relay.tv.data.toSavedSource
 import dev.relay.tv.data.DownloadCenter
 import dev.relay.tv.data.MarkActions
 import dev.relay.tv.data.Marks
@@ -69,6 +70,49 @@ class DownloadsAndMarksDeviceTest {
         } finally {
             folder.deleteRecursively()
         }
+    }
+
+    /** Plan 12: a film downloaded from a copy chosen in Sources, and a chosen copy that has gone. */
+    @Test fun aFilmDownloadsFromAChosenSourceAndAGoneSourceSaysSo() {
+        configure()
+        instrumentation.runOnMainSync {
+            app.store.settings = app.store.settings.copy(addonUrls = listOf("$provider/addon"), disabledAddonIds = emptySet())
+        }
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(45_000) { app.catalog.load(force = true) } }
+        val iptv = dev.relay.tv.data.Source(
+            "iptv:m:100001", dev.relay.tv.data.Source.Origin.IPTV, "IPTV", dev.relay.tv.data.Source.Kind.Iptv("100001"),
+            dev.relay.tv.data.MediaTraits(height = 1080), dev.relay.tv.data.Source.Readiness.IPTV, "Test movie",
+        )
+        val q = dev.relay.tv.data.SourcesLookup.Query(tv = false, title = "Test movie", year = null, imdbId = "tt0000002", iptv = iptv)
+        val found = kotlinx.coroutines.runBlocking { app.sourcesLookup.find(q, "", listOf("$provider/addon")) }
+        val good = found.first { it.label == "Film.2160p.WEB-DL.HEVC.DDP5.1" }.toSavedSource("tt0000002")
+        val key = "movie:100001"
+
+        fun run(d: Download): Download? {
+            instrumentation.runOnMainSync { DownloadCenter.remove(key) }
+            DownloadCenter.flushForTest()
+            instrumentation.runOnMainSync { DownloadCenter.enqueue(app, listOf(d)) }
+            val deadline = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < deadline && DownloadCenter.get(key)?.done != true && DownloadCenter.get(key)?.state != Download.FAILED) {
+                Thread.sleep(500)
+            }
+            return DownloadCenter.get(key)
+        }
+
+        val film = Download(key = key, kind = "movie", title = "Demo film", subtitle = "2026", streamId = "100001", ext = "ts", year = "2026")
+        val fromSource = run(film.copy(source = good, sourceLabel = "Fake add-on · 4K"))
+        assertTrue("The download from the chosen source should finish, not ${fromSource?.state}: ${fromSource?.error}", fromSource?.done == true)
+        assertEquals("Fake add-on · 4K", fromSource?.sourceLabel)
+        val file = DownloadCenter.ready(key)?.uri?.let { java.io.File(android.net.Uri.parse(it).path.orEmpty()) }
+        assertTrue("The finished file should exist", file != null && file.length() > 0)
+
+        // A copy the add-on no longer lists: it fails and says so, rather than quietly fetching something else.
+        val gone = good.copy(urlHash = "0000000000000000", infoHash = null, label = "Film.Gone.2160p", sizeBytes = 1L)
+        val failed = run(film.copy(source = gone, sourceLabel = "Fake add-on · gone"))
+        assertEquals(Download.FAILED, failed?.state)
+        assertTrue("The reason should say the source is gone: ${failed?.error}", failed?.error.orEmpty().contains("no longer available"))
+        instrumentation.runOnMainSync { DownloadCenter.remove(key) }
+        DownloadCenter.flushForTest()
     }
 
     @Test fun aFilmDownloadsAndItsFileIsThere() {

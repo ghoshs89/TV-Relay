@@ -41,7 +41,10 @@ import dev.relay.tv.data.DownloadPlaces
 import dev.relay.tv.player.Playback
 
 /** The words under a download's title. */
-internal fun downloadStatus(d: Download): String = when (d.state) {
+/** The status line, with where the file comes from when it is a chosen source ("… · Torrentio RD · 4K DV"). */
+internal fun downloadStatus(d: Download): String = downloadState(d) + (d.sourceLabel?.let { " · $it" } ?: "")
+
+private fun downloadState(d: Download): String = when (d.state) {
     Download.DONE -> "Ready to watch · " + sizeWords(d.total.coerceAtLeast(d.bytes))
     Download.RUNNING -> if (d.total > 0) "Downloading ${(d.fraction * 100).toInt()}% · ${sizeWords(d.bytes)} of ${sizeWords(d.total)}" else "Downloading · ${sizeWords(d.bytes)}"
     Download.QUEUED -> "Waiting in line"
@@ -173,6 +176,7 @@ private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit
 @Composable
 internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val nav = LocalNav.current
     val isKids = RelayApp.instance.session.profile?.kids != false
     val first = remember { FocusRequester() }
     InitialFocus(first)
@@ -197,6 +201,23 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
                 d.active -> PillButton("Pause", { if (DownloadCenter.get(d.key)?.localId == d.localId) DownloadCenter.pause(d.key); onDismiss() }, icon = Icons.Filled.Close, key = "dla:pause", focusRequester = first, fill = true)
                 else -> PillButton(if (d.state == Download.FAILED) "Try again" else "Resume", { if (DownloadCenter.get(d.key)?.localId == d.localId) DownloadCenter.resume(ctx, d.key); onDismiss() }, icon = Icons.Filled.Refresh, key = "dla:resume", focusRequester = first, fill = true)
             }
+            // A chosen source that can't be found any more: the provider's copy instead, or back to the title to pick again.
+            if (d.state == Download.FAILED && (d.source != null || d.match != null)) {
+                PillButton("Use provider copy", {
+                    DownloadCenter.update(d.localId) {
+                        it.copy(source = null, match = null, sourceLabel = null, representation = null, validator = null, bytes = 0L, total = 0L)
+                    }
+                    DownloadCenter.resume(ctx, d.key)
+                    onDismiss()
+                }, key = "dla:provider", fill = true)
+                PillButton("Choose another source", {
+                    val catalog = RelayApp.instance.catalog
+                    DownloadCenter.removeId(d.localId)
+                    onDismiss()
+                    if (d.kind == "episode") d.seriesId?.let { catalog.seriesById[it] }?.let { nav.push(Route.SeriesDetail(it)) }
+                    else d.streamId.toIntOrNull()?.let { catalog.movieById[it] }?.let { nav.push(Route.MovieDetail(it)) }
+                }, key = "dla:another", fill = true)
+            }
             PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.removeId(d.localId); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
             PillButton("Back", onDismiss, key = "dla:back", fill = true)
         }
@@ -213,6 +234,30 @@ fun rememberDownloadStarter(retryExisting: Boolean = true): (List<Download>) -> 
     var noDrive by remember { mutableStateOf(false) }
     if (noDrive) NoDriveDialog { noDrive = false }
     return { wanted -> if (DownloadCenter.enqueue(ctx, wanted, retryExisting) == DownloadCenter.Start.NO_DRIVE) noDrive = true }
+}
+
+/**
+ * Before a download on a grown-up profile with sources set up: the provider's copy as before, or a copy chosen in
+ * Sources (and with it the quality). For a season, the pick is for the first episode; the others use the copy from
+ * the same add-on and release, or the provider's copy where there is none.
+ */
+@Composable
+fun DownloadFromDialog(season: Boolean, onProvider: () -> Unit, onChoose: () -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    InitialFocus(first)
+    TvDialog(onDismiss, width = 560.dp) {
+        Text(if (season) "Download the season from" else "Download from", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            if (season) "Choose a source for the first episode; the others use the same release where it has them."
+            else "The provider's copy, or one you choose in Sources, with the quality you want.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Choose a source…", { onDismiss(); onChoose() }, key = "dlfrom:choose", focusRequester = first, fill = true)
+            PillButton("Provider copy", { onDismiss(); onProvider() }, key = "dlfrom:provider", fill = true)
+            PillButton("Cancel", onDismiss, key = "dlfrom:cancel", fill = true)
+        }
+    }
 }
 
 @Composable

@@ -234,13 +234,40 @@ fun MovieDetailScreen(m: Movie) {
             onDismiss = { movieRecovery = null },
         )
     }
+    // Download: the provider's copy, or one picked in the same sheet (then queued instead of played).
+    var askDownloadFrom by remember { mutableStateOf(false) }
+    var pickingForDownload by remember { mutableStateOf(false) }
+    fun queueMovie(saved: dev.relay.tv.data.SavedSource?, label: String?) {
+        if (!canQueue()) return
+        val d = movieDownload(m, ext)
+        startDownload(listOf(if (saved == null) d else d.copy(source = saved, sourceLabel = label, ext = dev.relay.tv.data.DownloadNames.extensionOf(saved.fileName, "mkv"))))
+    }
+    fun askToDownload() {
+        if (!canQueue()) return
+        if (sourcesOffered() && sourcesEnabled()) askDownloadFrom = true else queueMovie(null, null)
+    }
+    if (askDownloadFrom) {
+        DownloadFromDialog(
+            season = false,
+            onProvider = { queueMovie(null, null) },
+            onChoose = { pickingForDownload = true; sources.open = true },
+            onDismiss = { askDownloadFrom = false },
+        )
+    }
     SourcesSheet(
         sources, season = null, episode = null,
-        playIptv = { Playback.movie(ctx, m, ext, resumeAt) },
+        playIptv = { if (pickingForDownload) { pickingForDownload = false; queueMovie(null, null) } else Playback.movie(ctx, m, ext, resumeAt) },
         playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
+        onClose = { pickingForDownload = false },
         onSourcePicked = { chosen, url, headers, label ->
             val imdbId = sources.imdbId
-            Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label, sourceChoice = chosen.toSavedSource(imdbId), imdbId = imdbId)
+            if (pickingForDownload) {
+                pickingForDownload = false
+                sources.open = false
+                queueMovie(chosen.toSavedSource(imdbId).takeIf { it.kind != "iptv" }, label)
+            } else {
+                Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label, sourceChoice = chosen.toSavedSource(imdbId), imdbId = imdbId)
+            }
         },
     )
     val playFocus = remember { FocusRequester() }
@@ -360,7 +387,7 @@ fun MovieDetailScreen(m: Movie) {
                                 val dl = DownloadCenter.get(mKey)
                                 add(CompactAction(compactDownloadLabel(dl), RelayIcons.Download, active = dl?.done == true, key = "md:download") {
                                     if (dl == null) {
-                                        if (canQueue()) startDownload(listOf(movieDownload(m, ext)))
+                                        askToDownload()
                                     } else {
                                         downloadActions = dl
                                     }
@@ -408,7 +435,7 @@ fun MovieDetailScreen(m: Movie) {
                             )
                             if (canDownload) {
                                 DownloadPill(
-                                    mKey, "md:download", { if (canQueue()) startDownload(listOf(movieDownload(m, ext))) }, { downloadActions = it },
+                                    mKey, "md:download", { askToDownload() }, { downloadActions = it },
                                 )
                             }
                         }
@@ -522,6 +549,9 @@ fun SeriesDetailScreen(s: Series) {
     val nextResume = if (lastIdx == nextIdx && last?.inProgress == true) (last?.position ?: 0L) else 0L
     val playScope = rememberCoroutineScope()
     var episodeSourceId by remember(s.id, pid) { mutableStateOf<String?>(null) }
+    // Download from a chosen source: the episodes being downloaded (the sheet picks for the first), and the pick.
+    var downloadPick by remember(s.id, pid) { mutableStateOf<List<Episode>?>(null) }
+    var pickedForDownload by remember(s.id, pid) { mutableStateOf<Pair<dev.relay.tv.data.SavedSource?, String?>?>(null) }
     val chosenEpisode = all.firstOrNull { it.id == episodeSourceId }
     val chosenSources = rememberSources(chosenEpisode?.id, chosenEpisode?.durationSecs, initiallyOpen = true) {
         val ep = chosenEpisode ?: return@rememberSources null
@@ -537,12 +567,25 @@ fun SeriesDetailScreen(s: Series) {
         val index = all.indexOf(ep)
         val at = history.firstOrNull { it.key == "ep:${ep.id}" && it.inProgress }?.position ?: 0L
         SourcesSheet(chosenSources, ep.season, ep.number,
-            playIptv = { Playback.episodes(ctx, s, all, index, at) },
+            playIptv = {
+                if (downloadPick != null) {
+                    pickedForDownload = null to null
+                    episodeSourceId = null
+                } else {
+                    Playback.episodes(ctx, s, all, index, at)
+                }
+            },
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, index, at, url, headers, label) },
-            onClose = { episodeSourceId = null }, onlyChosen = true,
+            onClose = { episodeSourceId = null; if (pickedForDownload == null) downloadPick = null }, onlyChosen = true,
             onSourcePicked = { chosen, url, headers, label ->
                 val imdbId = chosenSources.imdbId
                 val saved = chosen.toSavedSource(imdbId)
+                if (downloadPick != null) {
+                    pickedForDownload = saved.takeIf { it.kind != "iptv" } to label
+                    chosenSources.open = false
+                    episodeSourceId = null
+                    return@SourcesSheet
+                }
                 Playback.episodesFromSource(
                     ctx, s, all, index, at, url, headers, label,
                     sourceChoice = saved, bingeMatch = saved.takeIf { !it.bingeGroup.isNullOrBlank() }, imdbId = imdbId,
@@ -680,10 +723,44 @@ fun SeriesDetailScreen(s: Series) {
     val owner = remember(s.id, pid) { DownloadCenter.accountId() }
     fun canQueue() = owner != null && owner == DownloadCenter.accountId() &&
         pid == app.session.profileId && app.session.profile?.kids == false
+    // Asked first on a grown-up profile with sources set up: the provider's copy, or a source picked for the first episode.
+    var askDownloadFor by remember(s.id, pid) { mutableStateOf<List<Episode>?>(null) }
+    fun queueEpisodes(episodes: List<Episode>, saved: dev.relay.tv.data.SavedSource?, label: String?) {
+        if (!canQueue() || episodes.isEmpty()) return
+        val ext = dev.relay.tv.data.DownloadNames.extensionOf(saved?.fileName, "mkv")
+        startDownload(episodes.mapIndexed { i, e ->
+            val d = episodeDownload(s, e)
+            when {
+                saved == null -> d
+                i == 0 -> d.copy(source = saved, sourceLabel = label, ext = ext)
+                // The rest of the season: the copy from the same add-on and release, found when its turn comes.
+                else -> d.copy(match = saved, sourceLabel = label?.let { "$it (matched)" }, ext = ext)
+            }
+        })
+    }
+    fun askToDownload(episodes: List<Episode>) {
+        if (!canQueue() || episodes.isEmpty()) return
+        if (sourcesOffered() && sourcesEnabled()) askDownloadFor = episodes else queueEpisodes(episodes, null, null)
+    }
+    askDownloadFor?.let { episodes ->
+        DownloadFromDialog(
+            season = episodes.size > 1,
+            onProvider = { queueEpisodes(episodes, null, null) },
+            onChoose = { downloadPick = episodes; pickedForDownload = null; episodeSourceId = episodes.first().id },
+            onDismiss = { askDownloadFor = null },
+        )
+    }
+    // The sheet (declared above) hands its pick over here, where the download helpers are.
+    LaunchedEffect(pickedForDownload) {
+        val pick = pickedForDownload ?: return@LaunchedEffect
+        downloadPick?.let { queueEpisodes(it, pick.first, pick.second) }
+        downloadPick = null
+        pickedForDownload = null
+    }
     fun downloadEpisode(e: Episode) {
         if (!canQueue()) return
         val existing = DownloadCenter.get("ep:${e.id}")
-        if (existing == null) startDownload(listOf(episodeDownload(s, e))) else downloadActions = existing
+        if (existing == null) askToDownload(listOf(e)) else downloadActions = existing
     }
     if (choosing && canDownload && seasonNow != null) {
         SeriesDownloadDialog(seasons, seasonNow, onDismiss = { choosing = false }, onEpisode = {
@@ -691,7 +768,7 @@ fun SeriesDetailScreen(s: Series) {
             downloadEpisode(it)
         }, onSeason = { episodes ->
             choosing = false
-            if (canQueue()) startDownload(episodes.map { episodeDownload(s, it) })
+            askToDownload(episodes)
         }, onView = {
             choosing = false
             nav.pop(app.ui.focus)

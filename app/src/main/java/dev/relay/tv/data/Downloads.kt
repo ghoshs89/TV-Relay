@@ -42,6 +42,12 @@ data class Download(
     val finalizingBytes: Long = 0,
     val representation: String? = null,
     val validator: String? = null,
+    /** A copy chosen in Sources: fetched from it (its link found again each start) instead of the provider. */
+    val source: SavedSource? = null,
+    /** A season download: this episode's copy is the one matching the first episode's pick (same add-on and release). */
+    val match: SavedSource? = null,
+    /** Where the file comes from, for the Downloads list ("Torrentio RD · 4K DV"); null for the provider's copy. */
+    val sourceLabel: String? = null,
 ) {
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
@@ -64,6 +70,14 @@ object DownloadNames {
     fun clean(s: String): String = s.replace(bad, " ").replace(Regex("\\s+"), " ").trim().trim('.').take(80).ifBlank { "Untitled" }
 
     fun extension(ext: String): String = ext.trim().trimStart('.').lowercase().filter { it.isLetterOrDigit() }.ifBlank { "mp4" }
+
+    /** A chosen copy's container, from its file name ("….2160p.DV.mkv" → "mkv"); [fallback] when it doesn't say. */
+    fun extensionOf(fileName: String?, fallback: String): String {
+        val e = fileName?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.length in 2..4 }
+        return if (e != null && e in VIDEO_EXTENSIONS) e else fallback
+    }
+
+    private val VIDEO_EXTENSIONS = setOf("mkv", "mp4", "m4v", "avi", "ts", "webm", "mov")
 
     /** `Relay/Movies/Title (Year).ext` */
     fun movie(title: String, year: String?, ext: String): String {
@@ -181,12 +195,14 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
         representation: String? = null,
         validator: String? = null,
         expectedTotal: Long = 0,
+        /** What [representation] is compared with: the URL's hash, or a chosen copy's own name when its link renews. */
+        identity: String = urlIdentity(url),
         onCall: (okhttp3.Call?) -> Unit = {},
         onResponse: (String?, Long) -> Unit = { _, _ -> },
         progress: (Long, Long) -> Unit,
     ): Outcome {
         var have = 0L
-        val urlId = urlIdentity(url)
+        val urlId = identity
         try {
             have = part.length()
             val canResume = have > 0 && representation == urlId && (validator != null || expectedTotal > 0)
