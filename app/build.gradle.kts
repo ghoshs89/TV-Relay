@@ -96,6 +96,8 @@ android {
         buildConfig = true
     }
     lint {
+        // Release builds carry ARM code only (TVs and phones; see ndk.abiFilters); ChromeOS isn't a target.
+        disable += "ChromeOsAbiSupport"
         // CI runs lint as its own step and fails only on the crash-class issues listed in
         // .github/lint-gate.py; the full report is kept with each build.
         checkReleaseBuilds = false
