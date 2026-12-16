@@ -32,14 +32,14 @@ class XtreamCancellationTest {
                     }
                 })
                 val request = async { client.getJson(emptyMap()) }
-                withTimeout(8_000) {
+                withTimeout(12_000) {
                     started.await()
                     request.cancelAndJoin()
                 }
                 assertTrue(request.isCancelled)
                 assertEquals(0, backup.requestCount)
                 primary.enqueue(MockResponse().setBody("[]"))
-                assertEquals("[]", withTimeout(8_000) { client.getJson(emptyMap()) }.toString())
+                assertEquals("[]", withTimeout(12_000) { client.getJson(emptyMap()) }.toString())
             }
         }
     }

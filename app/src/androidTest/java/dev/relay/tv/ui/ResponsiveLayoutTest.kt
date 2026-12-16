@@ -3,8 +3,11 @@ package dev.relay.tv.ui
 import android.content.res.Configuration
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,12 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -329,6 +334,75 @@ class ResponsiveLayoutTest {
             val timeNode = compose.onAllNodesWithTag("guide_prog_time", useUnmergedTree = true).fetchSemanticsNodes().first()
             assertNoTextHeightOverflow(titleNode, "guide_prog_title at 1.5f")
             assertNoTextHeightOverflow(timeNode, "guide_prog_time at 1.5f")
+        }
+    }
+
+    @Test fun searchFieldFillsWidthAndLandscapeRailNeverClipsAtShortHeight() {
+        var landscape by mutableStateOf(false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val baseDensity = LocalDensity.current
+                    val baseConfig = LocalConfiguration.current
+                    val widthDp = if (landscape) 860 else 360
+                    val heightDp = if (landscape) 380 else 760
+                    val customConfig = Configuration(baseConfig).apply {
+                        screenWidthDp = widthDp
+                        screenHeightDp = heightDp
+                        fontScale = 1.0f
+                    }
+                    RelayTheme {
+                        CompositionLocalProvider(
+                            LocalDensity provides Density(density = baseDensity.density, fontScale = 1.0f),
+                            LocalConfiguration provides customConfig,
+                            LocalFocusMemory provides FocusMemory(),
+                        ) {
+                            Box(Modifier.wrapContentSize(unbounded = true, align = Alignment.TopStart)) {
+                                Box(Modifier.width(widthDp.dp).height(heightDp.dp)) {
+                                    NavFrame(tv = false, sidebar = {}, onProfile = {}) {
+                                        Row(Modifier.fillMaxWidth()) {
+                                            TvTextField(
+                                                value = "",
+                                                onValueChange = {},
+                                                label = "Search channels, movies and series",
+                                                modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp).testTag("search_field"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            compose.waitForIdle()
+            var density = 1f
+            scenario.onActivity { density = it.resources.displayMetrics.density }
+            val portraitField = compose.onNodeWithTag("search_field", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Portrait Search field (${portraitField.width}px) must fill 360dp width (>= 320dp)",
+                portraitField.width >= 320f * density,
+            )
+
+            scenario.onActivity { landscape = true }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodesWithTag("phone_rail", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            val railNode = compose.onNodeWithTag("phone_rail", useUnmergedTree = true).fetchSemanticsNode()
+            assertTrue("Landscape rail must be present and non-empty", railNode.boundsInRoot.height > 0f)
+            for (d in Dest.PHONE_BAR) {
+                val label = if (d == Dest.LIVE) "Live" else d.label
+                val nodeInteraction = compose.onNodeWithTag("phone_bar_label_$label", useUnmergedTree = true)
+                nodeInteraction.performScrollTo()
+                val itemNode = nodeInteraction.fetchSemanticsNode()
+                assertNoTextHeightOverflow(itemNode, "Landscape rail '$label'")
+            }
+            val landscapeField = compose.onNodeWithTag("search_field", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Landscape Search field (${landscapeField.width}px) must expand beyond 280dp (>= 500dp)",
+                landscapeField.width >= 500f * density,
+            )
         }
     }
 

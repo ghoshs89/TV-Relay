@@ -25,7 +25,12 @@ python3 tools/fake-provider/fake_provider.py --port 8099 --ts "$fixture/demo.ts"
 provider=$!
 trap 'kill "$provider" 2>/dev/null || true' EXIT
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:8099/player_api.php > /dev/null
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+if ! ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee "$fixture/gradle.log"; then
+  grep -E "^e: |FAILURE:|Exception:|Could not " "$fixture/gradle.log" | head -n 15 | while IFS= read -r line; do
+    echo "::error::${line:0:300}"
+  done
+  exit 1
+fi
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
@@ -45,7 +50,7 @@ adb logcat -d -s RelayTest:I | tail -40 || true
 echo "::endgroup::"
 
 mkdir -p "gallery-$layout"
-adb shell run-as dev.relay.tv ls "files/gallery-$layout" | tr -d '\r' | while IFS= read -r image; do
+(adb shell run-as dev.relay.tv ls "files/gallery-$layout" 2>/dev/null || true) | tr -d '\r' | while IFS= read -r image; do
   if [[ "$image" == *.jpg ]]; then
     adb exec-out run-as dev.relay.tv cat "files/gallery-$layout/$image" < /dev/null > "gallery-$layout/$image"
     test -s "gallery-$layout/$image"

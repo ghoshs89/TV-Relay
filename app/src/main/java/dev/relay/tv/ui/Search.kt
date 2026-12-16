@@ -228,10 +228,10 @@ fun SearchTab() {
             contentPadding = PaddingValues(top = 12.dp, bottom = if (tv) 180.dp else 48.dp),
         ) {
             item(key = "s:field") {
-                Row(Modifier.padding(horizontal = searchPadding, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = searchPadding, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TvTextField(
                         ui.query, { ui.query = it }, "Search channels, movies and series",
-                        Modifier.weight(1f, fill = false).widthIn(max = 680.dp), imeAction = ImeAction.Search,
+                        Modifier.weight(1f).widthIn(max = 680.dp), imeAction = ImeAction.Search,
                         focusRequester = entry, autoOpen = false,
                         // Keyboard closes on the search key; focus jumps to the first result.
                         onDone = { focusManager.moveFocus(FocusDirection.Down) },

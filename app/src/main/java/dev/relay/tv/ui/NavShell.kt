@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
@@ -339,7 +341,7 @@ private fun TabletRail(onProfile: () -> Unit) {
     val ui = app.ui
     val pending = Updater.pending != null
     androidx.compose.material3.NavigationRail(
-        Modifier.fillMaxHeight(),
+        Modifier.fillMaxHeight().testTag("phone_rail"),
         containerColor = Palette.surface,
         header = {
             Focusable(onProfile, Modifier.padding(vertical = 8.dp).semantics { contentDescription = "Switch profile" }, shape = CircleShape, scaleOnFocus = 1f) { f ->
@@ -347,26 +349,32 @@ private fun TabletRail(onProfile: () -> Unit) {
             }
         },
     ) {
-        Dest.entries.forEach { d ->
-            androidx.compose.material3.NavigationRailItem(
-                selected = d.isActive(ui),
-                onClick = { d.open(ui) },
-                icon = {
-                    Box {
-                        Icon(d.icon, contentDescription = null)
-                        if (d == Dest.SETTINGS && pending) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(Palette.accent, CircleShape))
-                    }
-                },
-                label = { Text(if (d == Dest.LIVE) "Live" else d.label, maxLines = 1, fontSize = Type.label) },
-                modifier = Modifier.semantics { contentDescription = d.label },
-                colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
-                    selectedIconColor = Color.Black,
-                    selectedTextColor = Palette.text,
-                    indicatorColor = Palette.accent,
-                    unselectedIconColor = Palette.dim,
-                    unselectedTextColor = Palette.dim,
-                ),
-            )
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Dest.entries.forEach { d ->
+                val label = if (d == Dest.LIVE) "Live" else d.label
+                androidx.compose.material3.NavigationRailItem(
+                    selected = d.isActive(ui),
+                    onClick = { d.open(ui) },
+                    icon = {
+                        Box {
+                            Icon(d.icon, contentDescription = null)
+                            if (d == Dest.SETTINGS && pending) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(Palette.accent, CircleShape))
+                        }
+                    },
+                    label = { Text(label, Modifier.testTag("phone_bar_label_$label"), maxLines = 1, fontSize = Type.label) },
+                    modifier = Modifier.semantics { contentDescription = d.label },
+                    colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                        selectedIconColor = Color.Black,
+                        selectedTextColor = Palette.text,
+                        indicatorColor = Palette.accent,
+                        unselectedIconColor = Palette.dim,
+                        unselectedTextColor = Palette.dim,
+                    ),
+                )
+            }
         }
     }
 }
@@ -383,7 +391,15 @@ fun PhoneBar() {
 }
 
 @Composable
-private fun PhoneBarItem(label: String, accessibleLabel: String, icon: ImageVector, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PhoneBarItem(
+    label: String,
+    accessibleLabel: String,
+    icon: ImageVector,
+    active: Boolean,
+    modifier: Modifier,
+    minHeight: androidx.compose.ui.unit.Dp = 56.dp,
+    onClick: () -> Unit,
+) {
     Focusable(
         onClick,
         modifier.semantics { contentDescription = accessibleLabel; selected = active },
@@ -391,9 +407,9 @@ private fun PhoneBarItem(label: String, accessibleLabel: String, icon: ImageVect
         scaleOnFocus = 1f,
     ) { focused ->
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            Modifier.fillMaxWidth().heightIn(min = minHeight)
                 .background(if (focused) Palette.accent else if (active) Palette.surface2 else Color.Transparent)
-                .padding(vertical = 6.dp),
+                .padding(vertical = if (minHeight < 56.dp) 4.dp else 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
