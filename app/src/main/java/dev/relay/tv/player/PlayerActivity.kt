@@ -270,7 +270,16 @@ class PlayerActivity : ComponentActivity() {
     }
 
     // Stuck-buffering recovery, and the panel shown when a stream can't be recovered.
-    private val liveWatch = StallWatchdog(StallWatchdog.LIVE_MS) { SystemClock.elapsedRealtime() }
+    private val liveWatch = StallWatchdog({ StallWatchdog.liveLimit(liveStalls) }) { SystemClock.elapsedRealtime() }
+    /** Live: a picture that stopped while the player says it is playing. */
+    private val frozenWatch = FrozenPictureWatch { SystemClock.elapsedRealtime() }
+    /** Live: freezes on the channel being watched, to move to another version after the second in a minute. */
+    private val liveFreezes = LiveFreezes { SystemClock.elapsedRealtime() }
+    /** When the current live freeze began and why, for one log line when it is over. */
+    private var freezeStartedAt = 0L
+    private var freezeCause = ""
+    /** The viewer paused or went back in the live pause buffer, so being behind live is on purpose. */
+    private var viewerShifted = false
     private val vodWatch = StallWatchdog(StallWatchdog.VOD_MS) { SystemClock.elapsedRealtime() }
     private var liveStalls = 0
     /** This channel version has played at least once since it was tuned. */
@@ -447,8 +456,10 @@ class PlayerActivity : ComponentActivity() {
         skipForwardSec = SkipSizes.clean(s.skipForwardSec, SkipSizes.DEFAULT_FORWARD)
         // Streams give up after 15 s without data (menus keep the longer default) so recovery starts sooner.
         val installHeaderScope = !req.live
+        // Live gives up on a silent connection after 6 s: a frozen channel reconnects sooner than a film, which has
+        // a large read-ahead to play from meanwhile.
         val streamHttp = app.http.newBuilder()
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(if (req.live) 6L else 15L, java.util.concurrent.TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val url = chain.request().url.toString()
                 val response = chain.proceed(chain.request())
@@ -1119,17 +1130,34 @@ class PlayerActivity : ComponentActivity() {
         if (!::player.isInitialized || failing || stoppedInBackground) return
         val buffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
         val watch = if (req.live) liveWatch else vodWatch
-        if (watch.tick(buffering)) onStall()
+        if (watch.tick(buffering)) {
+            onStall("buffering")
+            return
+        }
+        if (req.live) {
+            // A picture that stopped while the player still says it is playing: no buffering to notice.
+            val shouldMove = player.playbackState == Player.STATE_READY && player.playWhenReady && firstFrameSeen &&
+                player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            val frames = player.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount }
+            if (frozenWatch.tick(shouldMove, frames)) onStall("frozen picture")
+        }
     }
 
-    private fun onStall() {
+    private fun onStall(cause: String = "buffering") {
         val item = currentItem() ?: return
         lastErrorName = "STALL"
         lastHttp = null
         val urls = if (req.live) liveUrls else urlsFor(item)
         if (req.live) {
             liveStalls++
-            AppLog.w("Player", "Live '${item.title}' stuck buffering (reconnect $liveStalls of ${StallWatchdog.LIVE_TRIES})")
+            if (freezeStartedAt == 0L) {
+                freezeStartedAt = SystemClock.elapsedRealtime()
+                freezeCause = cause
+            }
+            AppLog.w("Player", "Live '${item.title}' froze ($cause; reconnect $liveStalls of ${StallWatchdog.LIVE_TRIES})")
+            frozenWatch.reset()
+            // The second freeze in a minute: this version is unreliable right now, so try another version first.
+            if (liveFreezes.record() && tryNextVersion()) return
             if (liveStalls > StallWatchdog.LIVE_TRIES || (!liveReady && liveStalls > 1)) {
                 if (tryNextVersion()) return
                 showFailure("This channel isn't responding")
@@ -1255,6 +1283,10 @@ class PlayerActivity : ComponentActivity() {
         liveStalls = 0
         liveReady = false
         liveWatch.reset()
+        frozenWatch.reset()
+        if (!keepRetries) liveFreezes.clear()
+        freezeStartedAt = 0L
+        viewerShifted = false
         if (failing) hideFailure()
         val item = req.items[liveIndex]
         stopTimeshift()
@@ -1332,6 +1364,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun tsSeek(deltaSec: Int) {
         val b = timeshift ?: return
+        viewerShifted = true
         val rate = b.bytesPerSecond
         if (rate <= 0) {
             showOverlay("Pause buffer is still filling…")
@@ -1349,6 +1382,7 @@ class PlayerActivity : ComponentActivity() {
     /** Back to live: the buffer again, [TimeshiftMath.LIVE_LEAD_SEC] behind the newest byte so it starts at once. */
     private fun tsGoLive() {
         val b = timeshift ?: return
+        viewerShifted = false
         val rate = b.bytesPerSecond
         if (rate <= 0) {
             showOverlay("Pause buffer is still filling…")
@@ -1366,7 +1400,18 @@ class PlayerActivity : ComponentActivity() {
         updateTsBar()
     }
 
+    /** After rebuffering has left live playback far behind (and not by the viewer's choice), jump back near live. */
+    private fun catchUpWithLive() {
+        if (timeshift == null || !::player.isInitialized) return
+        val behind = tsBehindSec()
+        if (LiveCatchUp.shouldJump(behind, player.isPlaying, viewerShifted)) {
+            AppLog.i("Player", "Live fell $behind s behind after rebuffering; catching up")
+            tsGoLive()
+        }
+    }
+
     private fun updateTsBar() {
+        catchUpWithLive()
         val b = timeshift
         if (b == null || channelOverlayOpen) {
             vm.timeshift(null)
@@ -1450,6 +1495,11 @@ class PlayerActivity : ComponentActivity() {
     // ---------- Events ----------
 
     private val listener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Paused by the viewer on live TV: playing behind live from now on is their choice, not a lag to fix.
+            if (req.live && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) viewerShifted = true
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             playingDownloadId = null
             val previous = previousSource
@@ -1532,6 +1582,11 @@ class PlayerActivity : ComponentActivity() {
                 behindLiveRetries = 0
                 liveStalls = 0
                 vodStalls = 0
+                if (freezeStartedAt > 0L) {
+                    AppLog.i("Player", "Live freeze over after ${(SystemClock.elapsedRealtime() - freezeStartedAt) / 100 / 10.0} s ($freezeCause)")
+                    freezeStartedAt = 0L
+                }
+                frozenWatch.reset()
                 if (req.live) {
                     liveReady = true
                     // Clear the retry count only once the stream stays up for a few seconds, so a stream

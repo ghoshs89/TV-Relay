@@ -76,9 +76,12 @@ class RecorderPolicy(private val hostCount: Int, private val clock: () -> Long) 
 
 /**
  * Notices playback stuck buffering. [tick] is called about once a second; it returns true once
- * buffering has lasted [limitMs] (and then starts counting again). Paused playback never counts.
+ * buffering has lasted [limit] (and then starts counting again). Paused playback never counts.
+ * The limit is asked each time, so live TV can reconnect sooner the first time ([LIVE_FIRST_MS]).
  */
-class StallWatchdog(private val limitMs: Long, private val clock: () -> Long) {
+class StallWatchdog(private val limit: () -> Long, private val clock: () -> Long) {
+    constructor(limitMs: Long, clock: () -> Long) : this({ limitMs }, clock)
+
     private var since = 0L
 
     fun tick(buffering: Boolean): Boolean {
@@ -91,7 +94,7 @@ class StallWatchdog(private val limitMs: Long, private val clock: () -> Long) {
             since = now
             return false
         }
-        if (now - since >= limitMs) {
+        if (now - since >= limit()) {
             since = 0L
             return true
         }
@@ -103,8 +106,16 @@ class StallWatchdog(private val limitMs: Long, private val clock: () -> Long) {
     }
 
     companion object {
+        /**
+         * A live channel's first reconnect: most IPTV freezes are a dead connection, and a fresh one at the live
+         * edge mends them, so it isn't worth 20 s of a frozen picture.
+         */
+        const val LIVE_FIRST_MS = 6_000L
         const val LIVE_MS = 20_000L
         const val VOD_MS = 30_000L
+
+        /** The live limit for the next stall, given how many reconnects this channel has had since it last played. */
+        fun liveLimit(stallsSoFar: Int): Long = if (stallsSoFar == 0) LIVE_FIRST_MS else LIVE_MS
 
         /** Live reconnects before giving up and showing Retry / Next channel. */
         const val LIVE_TRIES = 3
@@ -127,4 +138,72 @@ object TimeshiftSupport {
         val s = String(head, skip, minOf(n - skip, 16), Charsets.ISO_8859_1).trimStart(' ', '\r', '\n', '\t')
         return s.startsWith("#EXTM3U")
     }
+}
+
+/**
+ * A live picture that stopped while the player still says it is playing (the decoder gets nothing, the stream sent
+ * only sound, or the server keeps the connection open without video). [tick] gets whether the picture should be
+ * moving and the count of frames drawn so far; it returns true once that count hasn't moved for [limitMs].
+ */
+class FrozenPictureWatch(private val limitMs: Long = LIMIT_MS, private val clock: () -> Long) {
+    private var last = -1
+    private var since = 0L
+
+    fun tick(shouldMove: Boolean, framesDrawn: Int?): Boolean {
+        if (!shouldMove || framesDrawn == null) {
+            reset()
+            return false
+        }
+        val now = clock()
+        if (framesDrawn != last) {
+            last = framesDrawn
+            since = now
+            return false
+        }
+        if (now - since >= limitMs) {
+            since = now
+            return true
+        }
+        return false
+    }
+
+    fun reset() {
+        last = -1
+        since = 0L
+    }
+
+    companion object {
+        const val LIMIT_MS = 5_000L
+    }
+}
+
+/**
+ * Freezes on the channel being watched. The second within [WINDOW_MS] means this version is unreliable right now,
+ * so the player tries another version of the channel rather than reconnecting to the same one again.
+ */
+class LiveFreezes(private val clock: () -> Long) {
+    private val times = ArrayDeque<Long>()
+
+    /** Records a freeze; true when it is at least the second within [WINDOW_MS]. */
+    fun record(): Boolean {
+        val now = clock()
+        times.addLast(now)
+        while (times.isNotEmpty() && now - times.first() > WINDOW_MS) times.removeFirst()
+        return times.size >= 2
+    }
+
+    fun clear() = times.clear()
+
+    companion object {
+        const val WINDOW_MS = 60_000L
+    }
+}
+
+/** Catching up with live after rebuffering has left playback behind (pause buffer only). */
+object LiveCatchUp {
+    /** Behind by more than this, without the viewer having paused or gone back, playback jumps forward. */
+    const val BEHIND_SEC = 15
+
+    fun shouldJump(behindSec: Int, playing: Boolean, viewerShifted: Boolean): Boolean =
+        playing && !viewerShifted && behindSec > BEHIND_SEC
 }

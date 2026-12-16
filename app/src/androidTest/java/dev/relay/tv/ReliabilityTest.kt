@@ -269,6 +269,34 @@ class ReliabilityTest {
         }
     }
 
+    /**
+     * A live channel whose server goes silent with the connection still open (fake channel 3 does this after about
+     * 6 s on its first connection). Playback must come back on its own well before the old 20 s watchdog: the live
+     * read timeout and the first reconnect are 6 s now.
+     */
+    @Test @OptIn(UnstableApi::class)
+    fun aFrozenLiveChannelReconnectsWithinFourteenSeconds() {
+        val frozen = PlayItem("live:3", "live", "Freezing channel", streamId = "3", ext = "ts")
+        instrumentation.runOnMainSync {
+            app.store.profiles = listOf(adult)
+            app.store.parentPin = null
+            app.session.profile = adult
+            configureProvider()
+            app.store.settings = app.store.settings.copy(timeshift = false, liveExt = "ts")
+            app.pendingPlay = PlayRequest(adult.id, listOf(frozen), 0, live = true)
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            awaitPlayer(scenario, "The channel should start") { it.isPlaying }
+            // Wait for the freeze: the buffer runs out a few seconds after the server goes silent.
+            awaitPlayer(scenario, "The channel should freeze once the server goes silent", timeoutMs = 20_000) { !it.isPlaying }
+            val frozeAt = android.os.SystemClock.elapsedRealtime()
+            awaitPlayer(scenario, "The channel should come back by itself", timeoutMs = 20_000) { it.isPlaying }
+            val tookMs = android.os.SystemClock.elapsedRealtime() - frozeAt
+            android.util.Log.i("RelayTest", "Frozen live channel recovered after $tookMs ms")
+            assertTrue("A frozen live channel must recover within 14 s (took $tookMs ms)", tookMs <= 14_000)
+        }
+    }
+
     /** Deliver remote input to the active player, independent of the emulator's system media buttons. */
     private fun sendPlayerKey(scenario: ActivityScenario<PlayerActivity>, key: Int) {
         scenario.onActivity { activity ->

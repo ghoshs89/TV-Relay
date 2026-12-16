@@ -3,9 +3,9 @@ package dev.relay.tv.player
 import dev.relay.tv.data.DeviceTier
 
 /**
- * How much ExoPlayer buffers before it starts and after it stalls. Live channels start sooner so
- * changing channel is quicker; a live stream has little to read ahead anyway. Movies keep the
- * safer start. Pure, so the numbers are in one tested place.
+ * How much ExoPlayer buffers before it starts and after it stalls. Live keeps a slightly larger cushion than
+ * films (see [LIVE_START_MS]): a live stream can't read far ahead, so the start buffer is all it has against a
+ * network hiccup. Pure, so the numbers are in one tested place.
  */
 data class BufferPlan(
     val minMs: Int,
@@ -14,6 +14,14 @@ data class BufferPlan(
     val afterStallMs: Int,
 ) {
     companion object {
+        /**
+         * Live starts after 2.5 s in hand and resumes after 5 s following a stall. 1 s and 3 s started channels a
+         * little sooner but left nothing to ride out a network hiccup, so live froze often; a channel change now
+         * takes about 1.5 s longer.
+         */
+        const val LIVE_START_MS = 2_500
+        const val LIVE_AFTER_STALL_MS = 5_000
+
         /** Leaves Media3's default video byte budget (~128 MB) in place. */
         const val UNBOUNDED_BYTES = -1
         /** Cap on low-RAM devices (`ActivityManager.isLowRamDevice`). */
@@ -29,7 +37,7 @@ data class BufferPlan(
         const val SMALL_RAM_MB = 3 * 1024
 
         fun forLive(live: Boolean): BufferPlan =
-            if (live) BufferPlan(15_000, 60_000, 1_000, 3_000) else BufferPlan(15_000, 60_000, 2_000, 4_000)
+            if (live) BufferPlan(15_000, 60_000, LIVE_START_MS, LIVE_AFTER_STALL_MS) else BufferPlan(15_000, 60_000, 2_000, 4_000)
 
         /**
          * Target byte cap for ExoPlayer's load control. Keeps a 60 s 4K stream from holding over

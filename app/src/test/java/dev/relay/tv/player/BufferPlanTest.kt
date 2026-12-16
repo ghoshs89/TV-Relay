@@ -8,14 +8,15 @@ import org.junit.Test
 
 class BufferPlanTest {
     @Test
-    fun liveStartsSoonerThanMovies() {
+    fun liveKeepsACushionAgainstNetworkHiccups() {
         val live = BufferPlan.forLive(true)
         val movie = BufferPlan.forLive(false)
-        assertEquals(1_000, live.startMs)
-        assertEquals(3_000, live.afterStallMs)
+        assertEquals(2_500, live.startMs)
+        assertEquals(5_000, live.afterStallMs)
         assertEquals(2_000, movie.startMs)
         assertEquals(4_000, movie.afterStallMs)
-        assertTrue(live.startMs < movie.startMs && live.afterStallMs < movie.afterStallMs)
+        // A live stream can't read far ahead, so what it holds before playing is all it has against a hiccup.
+        assertTrue(live.startMs > movie.startMs && live.afterStallMs > movie.afterStallMs)
     }
 
     @Test

@@ -107,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
     data = {}
     blobs = {}
     ts_path = None
+    freeze_connections = 0
     hls_dir = None
     ts_rate = 250_000  # bytes per second the stream is paced at
 
@@ -239,6 +240,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_error(404)
             elif u.path in ("/cdn/film.ts", "/cdn/alt-film.ts"):
                 self.stream()
+            elif u.path == "/live/bench/bench/3.ts":
+                # A channel that freezes: its first connection sends about 6 s of video, then goes silent with the
+                # connection still open (as a stuck IPTV server does). Later connections play normally.
+                Handler.freeze_connections += 1
+                self.stream(stall_after=6.0 if Handler.freeze_connections == 1 else None)
             elif u.path.split("/")[1] in ("live", "movie", "series", "timeshift"):
                 if self.headers.get("X-Relay-Auth"):
                     return self.send_error(403)
@@ -284,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
             body = []
         self.send_bytes(json.dumps(body).encode(), "application/json")
 
-    def stream(self):
+    def stream(self, stall_after=None):
         if not self.ts_path:
             return self.send_error(404)
         self.send_response(200)
@@ -292,8 +298,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         chunk = 188 * 400
+        started = time.time()
         with open(self.ts_path, "rb") as f:
             while True:
+                if stall_after is not None and time.time() - started > stall_after:
+                    time.sleep(60)  # silent, connection open
+                    break
                 b = f.read(chunk)
                 if not b:
                     break
