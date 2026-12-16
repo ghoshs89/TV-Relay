@@ -1245,8 +1245,9 @@ private fun <T> BrowseRowsPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxWidth < 520.dp
         val side = if (portrait) 16.dp else 48.dp
-        // 30% on a TV, as on Home: a full row of cards and the start of the next show under the hero.
-        val heroHeight = if (tv) maxHeight * 0.30f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+        // On a TV the hero and the chip bar under it share the 30% that the hero alone takes on Home, so a full
+        // row of posters and the top of the next row show above the fold (U-13; measured in the 1080p gallery).
+        val heroHeight = if (tv) maxHeight * 0.30f - TV_CHIP_BAR else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
             if (tv) {
@@ -1400,3 +1401,6 @@ private fun <T> CharacterRow(
         }
     }
 }
+
+/** The height the TV chip bar (Browse all, Categories, Filter) takes under the hero on Movies and Series. */
+private val TV_CHIP_BAR = 50.dp

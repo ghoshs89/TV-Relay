@@ -458,6 +458,16 @@ To re-check visually after the next run with screenshots:
 | Options panel | `audio-info.jpg` | "Options" panel with Switch source first and the new Playback speed row |
 | Home after an update (device only) | none | Recommendation rows present on the first frame after relaunch, no rows sliding in |
 
+### Batch 3 follow-ups (gallery of run 49706109760)
+
+| Item | Finding | Change |
+|---|---|---|
+| U-13 Home | `home.jpg`: a full row of Continue watching, then the second row's header and about half of its cards above the fold. Ratings sit on the metadata line without clipping | None needed |
+| U-13 Movies / Series | `movies.jpg`: the first row was fully visible, but the second row showed only its header and about 10 px of its posters. The chip bar (Browse all, Categories, Filter), which Home doesn't have, sits under the hero and took the room | On a TV, the hero plus the chip bar now share the 30% (`maxHeight * 0.30f - TV_CHIP_BAR`, 50 dp): a 111 dp hero, which still holds the title and both metadata lines (about 80 dp). To re-check in the next gallery |
+| U-03 controls | `player-paused.jpg`, `phone-paused.jpg`: discs behind the centre buttons, a 3 dp accent ring on the focused disc, no CC or gear button. An unknown duration hides its "·" and length (U-10) | None needed |
+| U-03 skip glyphs | They show dimmed in the gallery because the sample stream can't seek, so Media3 disables those buttons (alpha 0.33). A seekable film shows them at full opacity | Left as is: full opacity on a button that does nothing would mislead |
+| U-03 Options | `audio-info.jpg`: the panel opens on Switch source and the Playback speed row fits | None needed |
+
 ## Batch 4 status
 
 ### Commit A: LAN hardening and design tokens
