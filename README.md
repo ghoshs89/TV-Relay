@@ -86,7 +86,7 @@ Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending veri
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/source-details.jpg"><img src="docs/screenshots/source-details.jpg" alt="One copy's details: release, origin, video, audio, size and bitrate"></a><br><sub><b>i on a copy</b> · release, why it has its mark, video, audio, size, bitrate and whether this TV plays it</sub></td>
-    <td width="50%"><a href="docs/screenshots/audio-info.jpg"><img src="docs/screenshots/audio-info.jpg" alt="Audio · Info lists each audio track in the stream"></a><br><sub><b>Audio · Info</b> · every audio track (here English and Hindi) and <i>Stats for nerds</i></sub></td>
+    <td width="50%"><a href="docs/screenshots/audio-info.jpg"><img src="docs/screenshots/audio-info.jpg" alt="Options lists each audio track in the stream"></a><br><sub><b>Options</b> · every audio track (here English and Hindi) and <i>Stats for nerds</i></sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/stats-for-nerds.jpg"><img src="docs/screenshots/stats-for-nerds.jpg" alt="Stats for nerds over a paused picture"></a><br><sub><b>Stats for nerds</b> · source, video, decoders, audio, bitrate, connection, buffer and dropped frames</sub></td>
@@ -98,7 +98,7 @@ Ratings depend on available TMDB and MDBList data. TheReviewMonk is pending veri
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/phone-paused.jpg"><img src="docs/screenshots/phone-paused.jpg" alt="The title and touch controls in landscape"></a><br><sub><b>Paused on phone</b> · the title and touch controls in landscape</sub></td>
-    <td width="50%"><a href="docs/screenshots/phone-audio-info.jpg"><img src="docs/screenshots/phone-audio-info.jpg" alt="Audio · Info on a phone in landscape"></a><br><sub><b>Audio · Info on phone</b> · the same panel, scrolling on a short screen</sub></td>
+    <td width="50%"><a href="docs/screenshots/phone-audio-info.jpg"><img src="docs/screenshots/phone-audio-info.jpg" alt="Options on a phone in landscape"></a><br><sub><b>Options on phone</b> · the same panel, scrolling on a short screen</sub></td>
   </tr>
 </table>
 
@@ -203,8 +203,8 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 | Down / Channel − | Previous channel |
 | OK | Pause or resume (Relay keeps recording behind the scenes) and show the controls; where the channel can't be paused, just the controls |
 | Left | Channel list over the video |
-| Right | Player controls: subtitle tracks and speed |
-| Menu | **Audio · Info**: choose the audio track (language, format, channels) and turn **Stats for nerds** on or off |
+| Right | Player controls, with **Options** (audio and subtitle tracks) above them |
+| Menu | **Options**: switch source, choose the audio track (language, format, channels) and turn **Stats for nerds** on or off |
 | Info | Stats for nerds on or off |
 | 0 to 9 | Go to a channel number |
 | Play/Pause | Pause or resume live TV; Relay keeps recording behind the scenes (OK also resumes when paused) |
@@ -219,8 +219,8 @@ During playback, **Back** dismisses an open overlay first. With overlays closed,
 | Play/Pause | Pause or resume playback |
 | Left / Right, Rewind / Fast-Forward | Back / forward by the sizes set in Settings → Playback & subtitles (10 s and 30 s to begin with). Presses add up: a bar at the bottom shows the total ("+1 min 30 s") and where it lands, without opening the controls |
 | OK | Pause or resume, with a short "Paused" / "Playing" bar |
-| Down | Show the player controls on Play/Pause. With the controls up, Up and Down move between them and the buttons above (Audio · Info, Play on TV) |
-| Up or Menu (controls hidden) | The options, opening on **Switch source** (grown-up profiles), then **Audio · Info**: every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), and **Stats for nerds** |
+| Down | Show the player controls on Play/Pause. With the controls up, Up and Down move between them and the buttons above (Options, Play on TV) |
+| Up or Menu (controls hidden) | The options, opening on **Switch source** (grown-up profiles), then every audio track the stream carries, as language · format · channels (for example "Hindi · Dolby Digital+ 5.1", "English · TrueHD Atmos 7.1"), subtitles, **Playback speed** (0.75× to 2×) and **Stats for nerds** |
 | Info | Stats for nerds on or off: resolution and frame rate, codecs, HDR, decoders (hardware or software), audio format and language, bitrate, connection speed, seconds buffered, dropped frames, and where it plays from (host only). It stays on for the rest of the session |
 | Back | Hide the controls; otherwise a large prompt says *Press Back again to leave the player* and a second Back within about two seconds leaves it. Your position is saved. |
 | While loading | The film's poster (or the episode's picture) fills the screen with the title until the picture starts, also when switching episodes or falling back to another copy |

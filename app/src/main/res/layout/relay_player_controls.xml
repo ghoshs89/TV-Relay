@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Relay's player controls (PlayerView's app:controller_layout_id). Media3's own ids, so PlayerControlView drives
+  them as usual: it sets the play/pause, skip and previous/next glyphs and the times. There is no settings or
+  subtitles button: Relay's "Options" button at the top right is the one place for sources, audio, subtitles and
+  Stats for nerds. The time row keeps an unnamed separator right before exo_duration: PlayerActivity hides both
+  while a stream's length is unknown.
+-->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <View android:id="@id/exo_controls_background"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/relay_player_scrim" />
+
+    <FrameLayout android:id="@id/exo_bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/relay_player_bottom_bar_height"
+        android:layout_gravity="bottom"
+        android:background="@color/relay_player_bottom_bar"
+        android:layoutDirection="ltr">
+
+        <LinearLayout android:id="@id/exo_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical|start"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:gravity="center_vertical"
+            android:layoutDirection="ltr">
+
+            <TextView android:id="@id/exo_position"
+                style="@style/RelayPlayer.Time" />
+
+            <TextView
+                style="@style/RelayPlayer.Time.Dim"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="·"
+                tools:ignore="HardcodedText" />
+
+            <TextView android:id="@id/exo_duration"
+                style="@style/RelayPlayer.Time.Dim" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <androidx.media3.ui.DefaultTimeBar android:id="@id/exo_progress"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/relay_player_time_bar_touch"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="48dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        app:bar_height="4dp"
+        app:touch_target_height="@dimen/relay_player_time_bar_touch"
+        app:scrubber_enabled_size="8dp"
+        app:scrubber_dragged_size="12dp"
+        app:scrubber_disabled_size="0dp"
+        app:played_color="@color/relay_player_accent"
+        app:scrubber_color="@color/relay_player_text"
+        app:buffered_color="@color/relay_player_buffered"
+        app:unplayed_color="@color/relay_player_unplayed" />
+
+    <LinearLayout android:id="@id/exo_center_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:clipToPadding="false"
+        android:layoutDirection="ltr">
+
+        <ImageButton android:id="@id/exo_prev"
+            style="@style/RelayPlayer.Center"
+            android:contentDescription="@string/relay_player_previous" />
+
+        <ImageButton android:id="@id/exo_rew"
+            style="@style/RelayPlayer.Center"
+            android:contentDescription="@string/relay_player_rewind" />
+
+        <ImageButton android:id="@id/exo_play_pause"
+            style="@style/RelayPlayer.Center.Play"
+            android:contentDescription="@string/relay_player_play_pause" />
+
+        <ImageButton android:id="@id/exo_ffwd"
+            style="@style/RelayPlayer.Center"
+            android:contentDescription="@string/relay_player_fast_forward" />
+
+        <ImageButton android:id="@id/exo_next"
+            style="@style/RelayPlayer.Center"
+            android:contentDescription="@string/relay_player_next" />
+    </LinearLayout>
+</merge>

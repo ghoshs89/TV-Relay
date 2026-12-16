@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Relay</string>
+    <!-- Player controls, read out by screen readers. -->
+    <string name="relay_player_previous">Previous</string>
+    <string name="relay_player_rewind">Rewind</string>
+    <string name="relay_player_play_pause">Play or pause</string>
+    <string name="relay_player_fast_forward">Fast forward</string>
+    <string name="relay_player_next">Next</string>
 </resources>

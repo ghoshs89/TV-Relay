@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A 40% black disc behind a player glyph; focused, it takes Relay's accent ring so the remote shows where it is. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="@color/relay_player_disc" />
+            <stroke android:width="3dp" android:color="@color/relay_player_accent" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="oval">
+            <solid android:color="#99000000" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/relay_player_disc" />
+        </shape>
+    </item>
+</selector>

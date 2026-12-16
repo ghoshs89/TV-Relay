@@ -15,7 +15,7 @@ import android.view.KeyEvent
  * Live TV:
  * - Up and CH+ tune to the next channel; Down and CH- to the previous one.
  * - OK opens the controls, and with a pause buffer also pauses or resumes.
- * - Left opens the channel list; Right opens the controls (audio and subtitle tracks).
+ * - Left opens the channel list; Right opens the controls, with Options (audio and subtitle tracks) above them.
  * - While paused or behind live, Left and Right rewind and skip in the pause buffer instead.
  */
 object PlayerKeys {

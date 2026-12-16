@@ -436,3 +436,24 @@ Local checks: 1,113 unit tests run with 0 failed; device tests compile; lint 24 
 | F-04 | Done | HTTP status failures are logged as one line without a stack. `ActionBreaker` pauses an item request (`ITEM_ACTIONS`) for 5 minutes after it fails on every server 3 times in a row, keyed by provider (servers and user name) and action. An answer resets it; a manual refresh (`Catalog.load(force = true)`) clears it. One log line when a pause starts, one when it ends or is cleared. Three failures rather than one, because a single missing title answers 404 too |
 | F-05 | Done | `startedAfterFinished` requires the started episode to be the very next one (next in the season, or E1 of the next season) when both carry "S1 E8"-style numbers, at any distance in time (`data/EpisodeOrder`, now shared with the player). Without numbers it needs a start within 10 minutes. Watch history keeps no queue index, so that signal isn't available |
 | U-12 | Done | `catalog.minute` is read inside `remember(profile) { derivedStateOf { … } }` for `blockedKid` and `kidsAge`, so the minute's tick recomposes `HomeScreen` only when the result changes |
+
+## Batch 3 status
+
+Local checks: 1,120 unit tests run with 0 failed (4 new in `WatchNextCacheTest`); device tests compile; lint 24 issues, 0 critical (same as before).
+
+| ID | Status | What changed |
+|---|---|---|
+| U-02 | Done | Cause: Home keyed the recommendation rows to a stamp built from the history head, `libraryVersion` and `langVersion`, so any of those changing dropped every row until the new set arrived. Now stale-while-revalidate: `Suggestions.shown(stamp)` returns the current set when the stamp matches, else the last good set for the profile, re-filtered for the profile's kids rating and language rules. The last good set is also written per profile to `filesDir/watchnext/<profile>.json` (`ui/WatchNextCache.kt`, an encoder and decoder that look titles up in the catalog and drop any that have gone), so a cold start draws real rows with their real keys on the first frame once the catalog is loaded. No placeholders: a profile with no recommendations gets no gap. Rows keep the order chosen in Settings rather than being moved below Continue watching and Live. Library rows were already stale-while-revalidate (`rememberRowHeads`, Plan 9). `focusGuard` and the row keys are unchanged |
+| U-03 | Done | `res/layout/relay_player_view.xml` (a `PlayerView` with `app:controller_layout_id`) and `res/layout/relay_player_controls.xml`. Media3 IDs kept: `exo_play_pause`, `exo_prev`, `exo_rew`, `exo_ffwd`, `exo_next`, `exo_progress`, `exo_position`, `exo_duration`; no `exo_settings` or `exo_subtitle`. `DefaultTimeBar`: played #3DDC97, scrubber #E8EEF7, 4 dp bar, 8 dp scrubber. Centre buttons draw Media3's glyphs at full opacity on a 40% black disc; a focused disc gets a 3 dp accent ring. The "·" before `exo_duration` is still the unnamed `TextView` just before it, so U-10's `showDurationIfKnown()` binds unchanged. The top-right button reads "Options" and opens on Switch source as before. Media3's gear also held playback speed, so Options gains a "Playback speed" row (0.75×–2×, films and episodes only); the brief didn't ask for this, but without it speed would have been lost. `TvNavigationTest` and `DocumentationScreenshotsTest` look for "Options" |
+| U-13 | Done | TV hero is `maxHeight * 0.30f` on Home and on Movies/Series (`Library.kt`). On TV the hero's ratings move onto the metadata line (`RatingsRow(maxLines = 1)`, compact chips), so the hero text is title, one metadata line and one secondary line. The text column may now be 640 dp wide (was 560) so that line fits. The featured and compact layouts are unchanged |
+
+To re-check visually after the next run with screenshots:
+
+| Screen | Gallery image | Look for |
+|---|---|---|
+| Home, TV | `home.jpg` | Hero at 30%; a full first row and the second row's header with the top of its posters; ratings on the metadata line without clipping |
+| Movies / Series, TV | `movies.jpg`, `series.jpg` | Same as Home; badges on the hero not overlapping |
+| Player, TV | `player-paused.jpg` | Green played bar, light scrubber, discs behind the centre buttons, no CC or gear |
+| Player, phone | `phone-paused.jpg` | The same controls at phone size, nothing cut off at the bottom |
+| Options panel | `audio-info.jpg` | "Options" panel with Switch source first and the new Playback speed row |
+| Home after an update (device only) | none | Recommendation rows present on the first frame after relaunch, no rows sliding in |

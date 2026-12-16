@@ -55,6 +55,81 @@ class Suggestions(private val app: RelayApp) {
     var state by mutableStateOf(State())
         private set
 
+    /**
+     * The last rows worked out for each profile (this session's, or saved from the last). Home shows them while
+     * the current ones are being worked out again (a new history entry, a library update, a start), so rows
+     * never vanish and come back, pushing the rows under them down. Main thread.
+     */
+    private var lastGood by mutableStateOf<Map<String, State>>(emptyMap())
+    private val restoreTried = HashSet<String>()
+    private var staleMemo: Triple<State, String, State>? = null
+
+    /**
+     * What Home shows for [stamp]: the rows for it once worked out, else this profile's last rows with what it
+     * may no longer see, has watched since or said "Not interested" to taken out. Null when there are none yet.
+     */
+    fun shown(stamp: String): State? {
+        val current = state
+        if (current.stamp == stamp) return current
+        val pid = app.session.profileId
+        val last = lastGood[pid] ?: return null
+        staleMemo?.let { (from, at, out) -> if (from === last && at == stamp) return out }
+        val s = app.store.settings
+        val filter = filterFor(pid, app.session.restrict(s), s.hiddenCats)
+        fun keep(p: Recommendations.Pick) = filter.ok(p.title)
+        val out = last.copy(
+            rows = Recommendations.Rows(
+                last.rows.forYou.filter(::keep),
+                last.rows.because.map { (seed, picks) -> seed to picks.filter(::keep) }.filter { it.second.isNotEmpty() },
+            ),
+            kidsByAge = last.kidsByAge.mapValues { (_, list) -> list.filter { filter.ok(it) } }.filterValues { it.isNotEmpty() },
+        )
+        staleMemo = Triple(last, stamp, out)
+        return out
+    }
+
+    private fun cacheFile(pid: String) =
+        java.io.File(java.io.File(app.filesDir, "watchnext"), pid.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
+
+    /** Keeps [next] as [pid]'s last rows, in memory and on disk (removed when there are none). */
+    private fun keepLastGood(pid: String, next: State) {
+        lastGood = lastGood + (pid to next)
+        val text = WatchNextCache.encode(next)
+        val file = cacheFile(pid)
+        app.appScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (text == null) file.delete()
+                else {
+                    file.parentFile?.mkdirs()
+                    val tmp = java.io.File(file.path + ".tmp")
+                    tmp.writeText(text)
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }
+            }.onFailure { AppLog.w("Suggestions", "Couldn't save Watch next rows", it) }
+        }
+    }
+
+    /** At start: this profile's rows from last time, once the library they point into is loaded. */
+    private fun restoreLastGood(pid: String, stamp: String) {
+        if (pid in lastGood || pid in restoreTried) return
+        if (app.catalog.movies.isEmpty() && app.catalog.series.isEmpty()) return
+        restoreTried += pid
+        val file = cacheFile(pid)
+        app.appScope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() } ?: return@launch
+            if (pid in lastGood || app.session.profileId != pid) return@launch
+            val s = app.store.settings
+            val restrictions = app.catalog.restrictions(app.session.restrict(s))
+            val restored = WatchNextCache.decode(
+                text, stamp, ::ref,
+                allowed = { t -> restrictions.allowsTitle(t.tv, t.id) },
+                seriesExists = { app.catalog.seriesById.containsKey(it) },
+            ) ?: return@launch
+            lastGood = lastGood + (pid to restored)
+            AppLog.d("Suggestions", "Watch next rows from last time shown while they're worked out again")
+        }
+    }
+
     private var job: Job? = null
 
     /** Episode lists for Up next, by series, with when they were fetched. Fed by detail pages too. */
@@ -103,6 +178,7 @@ class Suggestions(private val app: RelayApp) {
         if (stamp == state.stamp && job?.isActive != true) return
         if (job?.isActive == true && pendingStamp == stamp) return
         val pid = app.session.profileId
+        restoreLastGood(pid, stamp)
         job?.cancel()
         pendingStamp = stamp
         val build = ProfileRowBuild(pid)
@@ -113,6 +189,7 @@ class Suggestions(private val app: RelayApp) {
                 if (build.canPublish(app.session.profileId, pendingBuild) &&
                     stamp == Companion.stamp(app, app.store.favs(pid))) {
                     state = next
+                    keepLastGood(pid, next)
                 }
             } catch (e: CancellationException) {
                 throw e

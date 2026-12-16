@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Relay's player controls (layout/relay_player_controls.xml): the same colours as the rest of the app. -->
+<resources>
+    <color name="relay_player_accent">#FF3DDC97</color>
+    <color name="relay_player_text">#FFE8EEF7</color>
+    <color name="relay_player_text_dim">#B3E8EEF7</color>
+    <color name="relay_player_buffered">#66E8EEF7</color>
+    <color name="relay_player_unplayed">#33E8EEF7</color>
+    <!-- The skip and play/pause discs: 40% black, so white glyphs read over any picture. -->
+    <color name="relay_player_disc">#66000000</color>
+    <color name="relay_player_scrim">#80000000</color>
+    <color name="relay_player_bottom_bar">#99000000</color>
+
+    <dimen name="relay_player_bottom_bar_height">60dp</dimen>
+    <dimen name="relay_player_time_bar_touch">26dp</dimen>
+    <dimen name="relay_player_skip_size">56dp</dimen>
+    <dimen name="relay_player_play_size">76dp</dimen>
+
+    <style name="RelayPlayer.Time" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/relay_player_text</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="RelayPlayer.Time.Dim">
+        <item name="android:textColor">@color/relay_player_text_dim</item>
+    </style>
+
+    <!-- Full-opacity glyph on a 40% black disc; focus adds the accent ring. Media3 sets the glyph itself. -->
+    <style name="RelayPlayer.Center" parent="">
+        <item name="android:layout_width">@dimen/relay_player_skip_size</item>
+        <item name="android:layout_height">@dimen/relay_player_skip_size</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:layout_marginEnd">10dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/relay_player_disc</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="RelayPlayer.Center.Play">
+        <item name="android:layout_width">@dimen/relay_player_play_size</item>
+        <item name="android:layout_height">@dimen/relay_player_play_size</item>
+        <item name="android:padding">16dp</item>
+    </style>
+</resources>

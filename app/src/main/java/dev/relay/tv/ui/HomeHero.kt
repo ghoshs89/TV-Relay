@@ -161,7 +161,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             Modifier
                 .align(if (featured && portrait) Alignment.BottomCenter else if (portrait) Alignment.BottomStart else Alignment.CenterStart)
                 .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 4.dp, bottom = if (featured) 82.dp else 4.dp)
-                .widthIn(max = if (compact) 440.dp else 560.dp),
+                .widthIn(max = if (compact) 440.dp else 640.dp),
             horizontalAlignment = if (featured && portrait) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             when (val f = focus) {
@@ -208,13 +208,27 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
     )
     val meta = lines.first
     val secondary = lines.second
-    if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val saved = if (r != null && app.store.settings.ratingsKey.isNotBlank())
         app.ratings.saved((if (r.tv) "s:" else "m:") + r.id) else null
-    if (ratingsToShow(saved, info?.rating).isNotEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        RatingsRow(saved, info?.rating, compact = true)
+    val hasRatings = ratingsToShow(saved, info?.rating).isNotEmpty()
+    if (!compact && !featured) {
+        // The TV hero is 30% of the screen: two lines under the title, the ratings on the first beside the facts
+        // (as many as fit, whole), so the first row of cards and the start of the next show below it.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hasRatings) {
+                if (meta.isNotEmpty()) Spacer(Modifier.width(16.dp))
+                RatingsRow(saved, info?.rating, Modifier.weight(1f, fill = false), compact = true, maxLines = 1)
+            }
+        }
+        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else {
+        if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hasRatings) {
+            Spacer(Modifier.height(4.dp))
+            RatingsRow(saved, info?.rating, compact = true)
+        }
     }
     val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }
     if (plot != null && !compact) {

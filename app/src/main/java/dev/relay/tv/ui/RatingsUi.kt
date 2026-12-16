@@ -81,13 +81,15 @@ fun RatingsRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     badges: Boolean = false,
+    /** At most this many lines; ratings that don't fit are left out whole (the TV hero keeps them on one line). */
+    maxLines: Int? = null,
 ) {
     val shown = ratingsToShow(score, tmdbRating)
     if (shown.isEmpty()) return
     FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(if (badges || compact) 10.dp else 18.dp),
-        maxLines = if (compact) 2 else Int.MAX_VALUE,
+        maxLines = maxLines ?: if (compact) 2 else Int.MAX_VALUE,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         shown.forEach { (source, pct) ->

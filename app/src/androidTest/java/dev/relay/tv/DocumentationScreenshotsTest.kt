@@ -480,10 +480,10 @@ class DocumentationScreenshotsTest {
         }
     }
 
-    /** The player's Audio · Info panel (two audio tracks), then Stats for nerds over the paused picture. */
+    /** The player's Options panel (two audio tracks), then Stats for nerds over the paused picture. */
     private fun captureAudioAndStats(layout: String, folder: java.io.File) {
         val tv = layout == "tv"
-        if (tv) device.pressMenu() else device.findObject(By.text("Audio · Info"))?.click()
+        if (tv) device.pressMenu() else device.findObject(By.text("Options"))?.click()
         waitFor("Stats for nerds")
         step("audio panel shown")
         if (!tv) {

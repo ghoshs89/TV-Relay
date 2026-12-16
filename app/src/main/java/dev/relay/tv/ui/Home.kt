@@ -513,7 +513,9 @@ fun HomeTab() {
     val dismissed = store.dismissed(pid)
     val stamp = Suggestions.stamp(app, favs)
     LaunchedEffect(stamp) { suggestions.refresh(stamp) }
-    val watchNext = suggestions.state.takeIf { it.stamp == stamp }
+    // While the rows are worked out again, this profile's last ones stay up (from this session or saved from the
+    // last), so rows never vanish and return, pushing what is under them (and the focused card) down.
+    val watchNext = suggestions.shown(stamp)
     val upNext = watchNext?.upNext.orEmpty().filter { allowsRef(suggestions.ref(true, it.seriesId)) }
     val layout = profile?.homeRows
     val combine = (profile?.combineContinue ?: (layout == null)) &&
@@ -811,7 +813,8 @@ fun HomeTab() {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val availWidthDp = maxWidth.value
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val heroHeight = if (tv) maxHeight * 0.40f else {
+    // 30% on a TV: the hero, then a full row of cards and the start of the next (U-13).
+    val heroHeight = if (tv) maxHeight * 0.30f else {
         // Reserve the header and enough card space to read the remaining-time badge on short phones.
         minOf(maxHeight * 0.60f, maxHeight - 165.dp).coerceIn(230.dp * fontScale, 620.dp)
     }

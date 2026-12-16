@@ -1245,7 +1245,8 @@ private fun <T> BrowseRowsPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxWidth < 520.dp
         val side = if (portrait) 16.dp else 48.dp
-        val heroHeight = if (tv) maxHeight * 0.40f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
+        // 30% on a TV, as on Home: a full row of cards and the start of the next show under the hero.
+        val heroHeight = if (tv) maxHeight * 0.30f else if (portrait) (maxHeight * 0.28f).coerceIn(140.dp, 210.dp) else (maxHeight * 0.38f).coerceIn(120.dp, 170.dp)
         Column(Modifier.fillMaxSize()) {
             HomeHero(hero, heroHeight, compact = !tv)
             if (tv) {

@@ -478,8 +478,8 @@ class TvNavigationTest {
             Thread.sleep(4_000)
             // Media3 shows its controls when playback starts; the keys below are for the picture alone, so wait
             // for them to hide (they time out after a few seconds), with Back as a last resort.
-            // "Audio · Info" sits above the controls and shows only while they do.
-            val controls = By.text("Audio · Info")
+            // "Options" sits above the controls and shows only while they do.
+            val controls = By.text("Options")
             if (!waitGone(controls, 10_000)) {
                 device.pressBack()
                 if (!waitGone(controls, 3_000)) throw AssertionError("Player: the controls must hide; showing: ${onScreen()}")
@@ -506,13 +506,13 @@ class TvNavigationTest {
             device.pressDPadUp()
             Thread.sleep(500)
             // Up may stop on the seek bar first; a second press reaches the buttons above the controls.
-            if (focusedText()?.contains("Audio") != true) { device.pressDPadUp(); Thread.sleep(500) }
+            if (focusedText()?.contains("Options") != true) { device.pressDPadUp(); Thread.sleep(500) }
             val top = focusedText()
-            if (top?.contains("Audio") != true) throw AssertionError("Player: Up from the controls must reach Audio · Info (focus: '$top')")
+            if (top?.contains("Options") != true) throw AssertionError("Player: Up from the controls must reach Options (focus: '$top')")
             device.pressDPadDown()
             Thread.sleep(500)
             val back = focusedText()
-            if (back == null || back.contains("Audio")) throw AssertionError("Player: Down from Audio · Info must return to the controls (focus: '$back')")
+            if (back == null || back.contains("Options")) throw AssertionError("Player: Down from Options must return to the controls (focus: '$back')")
         }
     }
 

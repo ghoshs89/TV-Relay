@@ -40,6 +40,7 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
@@ -112,6 +113,15 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var seekHudText: TextView
     private lateinit var seekHudBar: android.widget.ProgressBar
     private val seekRun = PlayerKeys.SeekRun()
+
+    /** Films and episodes: the playback speed chosen in Options (Media3's own settings menu is no longer shown). */
+    private var playbackSpeed by mutableFloatStateOf(1f)
+
+    private fun pickSpeed(speed: Float) {
+        playbackSpeed = speed
+        player.setPlaybackSpeed(speed)
+        AppLog.i("Player", "Playback speed ${speed}×")
+    }
 
     /** When this player was opened, and whether a picture has been drawn since: for the "closed before" log line. */
     private var openedAt = 0L
@@ -607,9 +617,10 @@ class PlayerActivity : ComponentActivity() {
 
     private fun buildViews() {
         val multi = !req.live && req.items.size > 1
-        view = PlayerView(this).apply {
+        // Relay's own controls (layout/relay_player_controls.xml): no settings or subtitles button, so "Options"
+        // at the top right is the one place for those. A controller layout can only be set from XML.
+        view = (layoutInflater.inflate(dev.relay.tv.R.layout.relay_player_view, FrameLayout(this), false) as PlayerView).apply {
             player = this@PlayerActivity.player
-            setShowSubtitleButton(true)
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             controllerShowTimeoutMs = 4_000
             setShowNextButton(multi)
@@ -706,6 +717,8 @@ class PlayerActivity : ComponentActivity() {
                             activeExternalSubtitleId = activeExternalSubtitle?.id,
                             onSearchExternalSubtitles = ::searchExternalSubtitles,
                             onPickExternalSubtitle = ::pickExternalSubtitle,
+                            speed = if (req.live) null else playbackSpeed,
+                            onPickSpeed = ::pickSpeed,
                         )
                     }
                 }
@@ -757,7 +770,7 @@ class PlayerActivity : ComponentActivity() {
             },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        optionsButton = topButton("Audio · Info") {
+        optionsButton = topButton("Options") {
             view.hideController()
             openOptions()
         }
@@ -1926,7 +1939,6 @@ class PlayerActivity : ComponentActivity() {
         androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_progress,
         androidx.media3.ui.R.id.exo_ffwd, androidx.media3.ui.R.id.exo_rew,
         androidx.media3.ui.R.id.exo_next, androidx.media3.ui.R.id.exo_prev,
-        androidx.media3.ui.R.id.exo_subtitle, androidx.media3.ui.R.id.exo_settings,
     )
 
     /**

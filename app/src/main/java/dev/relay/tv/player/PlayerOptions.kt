@@ -185,7 +185,7 @@ object StatsLines {
 
 /**
  * The player's options: Switch source (where this profile can), the stream's audio and subtitle tracks, and
- * Stats for nerds. Opened with Up or Menu (controls hidden) on a TV, and the "Audio · Info" button. It opens
+ * Stats for nerds. Opened with Up or Menu (controls hidden) on a TV, and the "Options" button. It opens
  * on Switch source when that is offered, else on the first track.
  */
 @Composable
@@ -207,6 +207,9 @@ fun PlayerOptionsPanel(
     activeExternalSubtitleId: String? = null,
     onSearchExternalSubtitles: () -> Unit = {},
     onPickExternalSubtitle: (AddonClient.ExternalSubtitle) -> Unit = {},
+    /** Films and episodes: the current speed (null hides the section, as on live TV) and how to change it. */
+    speed: Float? = null,
+    onPickSpeed: (Float) -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
@@ -293,6 +296,16 @@ fun PlayerOptionsPanel(
                 }
             }
         }
+        // Speed lived in Media3's own settings menu, which Relay's controls no longer show.
+        if (speed != null) {
+            Text("Playback speed", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PLAYBACK_SPEEDS.forEach { v ->
+                    val label = (if (v % 1f == 0f) "${v.toInt()}" else "$v") + "×"
+                    PillButton(if (kotlin.math.abs(v - speed) < 0.01f) "✓ $label" else label, { onPickSpeed(v) }, key = "opt:speed:$v", compact = true)
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 if (statsOn) "Hide stats for nerds" else "Stats for nerds", onToggleStats, key = "opt:stats",
@@ -301,3 +314,6 @@ fun PlayerOptionsPanel(
         }
     }
 }
+
+/** The speeds Options offers for films and episodes. */
+internal val PLAYBACK_SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)

@@ -1,0 +1,80 @@
+package dev.relay.tv.ui
+
+import dev.relay.tv.data.Episode
+import dev.relay.tv.data.Jsons
+import dev.relay.tv.data.Recommendations
+import dev.relay.tv.data.TitleRef
+import dev.relay.tv.data.UpNext
+import kotlinx.serialization.Serializable
+
+/**
+ * The last Watch next rows of a profile, kept between starts so Home's first frame already has them (and their
+ * keys): working them out again takes seconds, and rows that arrived late used to push the rows under them
+ * down, focused card included. Titles are kept as ids and looked up in the library again on the way back, so a
+ * title the provider dropped, or one this profile may no longer see, simply isn't shown. Pure, so it is tested
+ * on a computer.
+ */
+object WatchNextCache {
+    @Serializable data class Ref(val tv: Boolean, val id: Int)
+    @Serializable data class Pick(val ref: Ref, val reason: String, val score: Double)
+    @Serializable data class Because(val seed: Ref, val weight: Double, val at: Long, val fromMyList: Boolean, val picks: List<Pick>)
+    @Serializable data class Ep(
+        val id: String, val season: Int, val number: Int, val title: String, val ext: String,
+        val plot: String? = null, val image: String? = null, val durationSecs: Int? = null,
+    )
+    @Serializable data class Next(val seriesId: Int, val episode: Ep, val after: Long)
+    @Serializable data class Saved(
+        val forYou: List<Pick> = emptyList(),
+        val because: List<Because> = emptyList(),
+        val upNext: List<Next> = emptyList(),
+        val kidsByAge: Map<String, List<Ref>> = emptyMap(),
+    )
+
+    /** The rows worth keeping, or null when there are none (nothing is saved, and nothing is reserved on Home). */
+    fun encode(state: Suggestions.State): String? {
+        val r = state.rows
+        if (r.forYou.isEmpty() && r.because.isEmpty() && state.upNext.isEmpty() && state.kidsByAge.isEmpty()) return null
+        fun ref(t: TitleRef) = Ref(t.tv, t.id)
+        fun pick(p: Recommendations.Pick) = Pick(ref(p.title), p.reason, p.score)
+        val saved = Saved(
+            forYou = r.forYou.map(::pick),
+            because = r.because.map { (seed, picks) -> Because(ref(seed.title), seed.weight, seed.at, seed.fromMyList, picks.map(::pick)) },
+            upNext = state.upNext.map { u ->
+                val e = u.episode
+                Next(u.seriesId, Ep(e.id, e.season, e.number, e.title, e.ext, e.plot, e.image, e.durationSecs), u.after)
+            },
+            kidsByAge = state.kidsByAge.mapValues { (_, list) -> list.map(::ref) },
+        )
+        return Jsons.json.encodeToString(Saved.serializer(), saved)
+    }
+
+    /**
+     * Rows from [text] as the library has them now: [lookup] finds a title (null drops it) and [allowed] says
+     * whether this profile may see it. A seed that is gone drops its "Because you watched" row. Null when the
+     * text can't be read or nothing in it is left.
+     */
+    fun decode(
+        text: String,
+        stamp: String,
+        lookup: (tv: Boolean, id: Int) -> TitleRef?,
+        allowed: (TitleRef) -> Boolean,
+        seriesExists: (Int) -> Boolean,
+    ): Suggestions.State? {
+        val saved = runCatching { Jsons.json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return null
+        fun title(r: Ref) = lookup(r.tv, r.id)?.takeIf(allowed)
+        fun pick(p: Pick) = title(p.ref)?.let { Recommendations.Pick(it, p.reason, p.score) }
+        val forYou = saved.forYou.mapNotNull(::pick)
+        val because = saved.because.mapNotNull { b ->
+            val seed = title(b.seed) ?: return@mapNotNull null
+            val picks = b.picks.mapNotNull(::pick)
+            if (picks.isEmpty()) null else Recommendations.Seed(seed, b.weight, b.at, b.fromMyList) to picks
+        }
+        val upNext = saved.upNext.filter { seriesExists(it.seriesId) && lookup(true, it.seriesId)?.let(allowed) == true }.map { n ->
+            val e = n.episode
+            UpNext.Item(n.seriesId, Episode(e.id, e.season, e.number, e.title, e.ext, e.plot, e.image, e.durationSecs), n.after)
+        }
+        val kids = saved.kidsByAge.mapValues { (_, refs) -> refs.mapNotNull(::title) }.filterValues { it.isNotEmpty() }
+        if (forYou.isEmpty() && because.isEmpty() && upNext.isEmpty() && kids.isEmpty()) return null
+        return Suggestions.State(stamp, upNext, Recommendations.Rows(forYou, because), kids)
+    }
+}
