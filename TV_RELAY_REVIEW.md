@@ -186,3 +186,214 @@ What could not be verified locally:
 - **F-08:** why the player closed is unknown.
 - **No live provider tests:** the test server is the repository's demo server, not real Xtream, TorBox or add-on endpoints.
 - **Brief items that don't apply:** there's no dev server, SQLite database or CORS configuration in this project.
+
+## Part 2: UI/UX & Frontend Design Audit
+
+Method: I read every Compose screen in `app/src/main/java/dev/relay/tv/ui/` and the View-based player overlays in `player/`. I checked the design tokens (`ui/Type.kt`, `Palette` in `ui/Components.kt:123`) and computed WCAG contrast ratios from them. I also reviewed the 30 screenshots that CI captured from release run 49416809090 (21 at TV 1920×1080, 9 on phone). Relay is Jetpack Compose, not HTML/CSS: "stylesheets" here means the `Type` and `Palette` tokens, and "ARIA" means Compose `semantics { contentDescription }`.
+
+What already works well, so it isn't flagged below:
+- **Contrast:** every token pair passes WCAG AA. The weakest is `dim` on `surface2` at 4.84:1; body `text` on `surface2` is 12.1:1, and black on the `accent` focus fill is 11.9:1.
+- **Accessible names:** icon-only controls get one from their wrapper (for example the phone Settings gear at `ui/NavShell.kt:280`).
+- **Text size:** the smallest text is 12 sp (`Type.label`), which suits viewing from a sofa.
+- **Remote navigation:** device tests now cover it, including choosing every tab from the sidebar.
+
+### UI Defect & Design Table
+
+| ID | Severity | View/Component | Location (file:line) | One-Line Summary |
+|---|---|---|---|---|
+| U-01 | P2 Medium | Guide (EPG) grid | `app/src/main/java/dev/relay/tv/ui/Guide.kt:519` | Every 30-minute cell cuts the end time off ("11:00 PM – 11:…"), so the grid never shows when anything ends |
+| U-02 | P2 Medium | Home / browse rows | `app/src/main/java/dev/relay/tv/ui/Home.kt:815` | Recommendation rows load in above existing rows, shifting the page and (until Plan 11) leaving focus on a card pushed out of sight |
+| U-03 | P2 Medium | Player controls | `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:609`, `:1869` | Media3's unthemed default controller sits beside Relay's own "Audio · Info", giving two settings entry points with different looks |
+| U-04 | P2 Medium | Sources sheet | `app/src/main/java/dev/relay/tv/ui/SourcesSheet.kt:292`, `:388` | Status is shown by dot colour alone, and the legend's dots are all grey, so it can't explain them |
+| U-05 | P2 Medium | Live TV / Guide toolbar | `app/src/main/java/dev/relay/tv/ui/Live.kt:382` | The chip shows "✓ List view" while the grid is on screen; it mixes an action label with a selected-state check |
+| U-06 | P2 Medium | Buttons on phone | `app/src/main/java/dev/relay/tv/ui/Components.kt:887` | Compact pills are about 36 dp tall, under the 48 dp touch-target minimum |
+| U-07 | P2 Medium | Player overlays (architecture) | `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:1869`; `player/FailurePanel.kt:16`; `player/TimeshiftBar.kt:16` | Player UI is split between Android Views (own colours, white-fill focus) and Compose panels (accent border focus) inside a 2,684-line activity |
+| U-08 | P3 Low | Settings (TV) | `app/src/main/java/dev/relay/tv/ui/Settings.kt:333`; icons `:96`, `:98`, `:100` | Each label and its summary sit about 1,000 px apart on a full-width row, and one wrench icon marks three different sections |
+| U-09 | P3 Low | Guide toolbar | `app/src/main/java/dev/relay/tv/ui/Guide.kt:150` | "Jump to now" wraps onto its own row, costing about 70 px of guide height on every visit |
+| U-10 | P3 Low | Player time display | `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:609` | Streams with no known length show "00:07 · 00:00", which reads as a broken duration |
+| U-11 | P3 Low | Design tokens | `ui/Components.kt`, `ui/SourcesSheet.kt`, `ui/RatingsUi.kt`, `player/ChannelOverlay.kt`, `player/PlayerActivity.kt`, `ui/HomeHero.kt` | 32 literal `fontSize = N.sp` and about 60 literal `Color(0x…)` values bypass `Type` and `Palette` |
+| U-12 | P3 Low | Home (re-renders) | `app/src/main/java/dev/relay/tv/ui/Home.kt:264`, `:454` | `HomeScreen` reads `catalog.minute` at its top, so the whole 1,251-line composable re-runs every minute |
+| U-13 | P3 Low | Movies / Series / Home density (TV) | `app/src/main/java/dev/relay/tv/ui/Library.kt:1248`; `ui/Home.kt:801` | The hero takes 40% of the TV's height, leaving exactly one row of cards above the fold |
+
+### Detailed Findings
+
+#### U-01 · Guide cells always cut off the end time
+**Location:** `app/src/main/java/dev/relay/tv/ui/Guide.kt:519`, `Text("${hhmm(e.start)} – ${hhmm(e.end)}", fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)`.
+
+**Issue:** A 30-minute cell is about 230 px wide at 1080p. In 12-hour locales, "11:00 PM – 11:30 PM" at 13 sp needs about 300 px, so every cell in `guide.jpg` reads "11:00 PM – 11:…" or "1:00 AM – 1:30 …".
+
+**User Impact:** The one question a guide answers, "when does it end?", is unanswered in every cell. Viewers have to open each programme.
+
+**Concrete Redesign / Fix:** Format a compact range that fits:
+- drop the meridiem from the start when both times share it ("11:00–11:30 PM");
+- drop the minutes when they're zero ("11–11:30 PM");
+- for cells narrower than 45 minutes, show only the start time and let the column ruler carry the rest.
+
+Put this in a pure `GuideTimes.range(start, end, widthDp)` with unit tests. Keep the full range in the focused cell's info panel.
+
+#### U-02 · Rows load in above existing content
+**Location:** `app/src/main/java/dev/relay/tv/ui/Home.kt:815` (the Home `LazyColumn`), fed by `watchNext?.rows` (`Home.kt:515`). The same pattern applies to Library rows built by `rememberRowHeads`.
+
+**Issue:** Top rated and other catalogue rows render first. "Recommended for you" and "Because you watched" arrive seconds later and are inserted above them, which shifts the whole column. This was the trigger for focus landing on an off-screen card. Plan 11 repairs focus after the shift (`focusGuard`), but the visible jump remains.
+
+**User Impact:** The page jumps under the viewer's eyes shortly after opening, and a card they were heading for moves.
+
+**Concrete Redesign / Fix:** Reserve the rows before their data exists:
+- emit each Home row with a stable `key` and a fixed height from the first frame;
+- while `watchNext == null`, render a `RowPlaceholder` (header plus 6 blank 16:9 or 2:3 cards in `Palette.surface`);
+- if a row turns out empty, collapse it with `animateItem()` only when it sits below the focused row; otherwise keep its space until the next visit.
+
+#### U-03 · Two player settings menus, one unthemed
+**Location:** `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:609` (`setShowSubtitleButton(true)`, default Media3 controller, no custom `controller_layout_id`) and `:1869` (`topButton("Audio · Info")`).
+
+**Issue:** `player-paused.jpg` and `phone-paused.jpg` show:
+- Media3's stock bottom bar: Roboto, grey CC icon, a gear for speed and tracks, and a hairline seek bar with no thumb;
+- low-contrast skip icons at about 50% alpha over video;
+- Relay's own "Audio · Info" button top-right, which covers the same ground as the gear.
+
+**User Impact:**
+- Viewers don't know which menu holds audio tracks, subtitles or Switch source; the gear has no Switch source.
+- The player looks like a different app from the rest of Relay.
+
+**Concrete Redesign / Fix:**
+1. Add `res/layout/relay_player_controls.xml`, set it with `app:controller_layout_id`, and keep the standard Media3 ids (`exo_play_pause`, `exo_progress`, `exo_position`, `exo_duration`).
+2. Remove `exo_settings` and `exo_subtitle` from the layout, so "Audio · Info" (renamed "Options", opening on Switch source) is the single entry point.
+3. Style `DefaultTimeBar` with `played_color = #3DDC97`, `scrubber_color = #E8EEF7`, a 4 dp bar and an 8 dp scrubber.
+4. Give the skip glyphs full opacity on a 40% black disc.
+
+#### U-04 · Colour-only source status with a grey legend
+**Location:** `app/src/main/java/dev/relay/tv/ui/SourcesSheet.kt:292` and `:388`. The legend text `"● Ready plays now · ● Download first… · ● Unverified…"` is drawn entirely in `Palette.dim`.
+
+**Issue:** Each source row starts with a green, amber or grey dot, but the legend's three dots are the same grey. Status is conveyed by hue alone.
+
+**User Impact:** Viewers can't tell which colour means "plays now", and people with red-green colour blindness can't separate green from amber at all.
+
+**Concrete Redesign / Fix:**
+1. Render the legend as a `Row` of three `StatusDot(color)` and label pairs that use the row colours.
+2. Give the status a shape as well as a colour: a filled dot for ready, a ring for download-first, a dashed ring for unverified.
+3. Add the state to each row's `semantics { stateDescription = "Ready to play" }`.
+
+#### U-05 · Ambiguous guide/list toggle
+**Location:** `app/src/main/java/dev/relay/tv/ui/Live.kt:382`, `Chip(if (ui.liveGrid) "List view" else "Guide", ui.liveGrid, "tb:grid")`.
+
+**Issue:** With the grid showing, the chip reads "List view" (an action) yet is drawn as selected with a check (a state). `guide.jpg` shows "✓ List view" above a guide grid.
+
+**User Impact:** Viewers read it as "list view is on" while looking at a grid, and hesitate before pressing it.
+
+**Concrete Redesign / Fix:** Replace the toggle with two segmented chips, "List" and "Guide", where the current mode is selected (`Chip("List", !ui.liveGrid, "tb:list")` and `Chip("Guide", ui.liveGrid, "tb:grid")`). Keep the `tb:grid` key for focus memory and tests.
+
+#### U-06 · Compact pills are under-size touch targets
+**Location:** `app/src/main/java/dev/relay/tv/ui/Components.kt:887` (`padding(vertical = if (compact) 8.dp else 11.dp)` around 14 sp text).
+
+**Issue:** About 8 + 20 + 8 = 36 dp tall. Compact pills are used on phones for Sources, the Season picker and episode actions, as in `episode-sources-phone.jpg`.
+
+**User Impact:** Mis-taps on phones, especially Sources next to Play.
+
+**Concrete Redesign / Fix:** Add `.defaultMinSize(minHeight = 48.dp)` to the outer `Focusable` when `!rememberIsTv()`, or use `Modifier.minimumInteractiveComponentSize()`. Keep the visual pill at 36 dp centred inside the 48 dp hit area, so the layout doesn't grow.
+
+#### U-07 · Player UI split across two toolkits
+**Location:**
+- `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:1869` (`topButton`, which uses its own `TOP_IDLE`/`TOP_FOCUSED` colours);
+- `player/FailurePanel.kt:16` and `player/TimeshiftBar.kt:16` (Views);
+- versus `player/PlayerOptions.kt` and `ui/SourcesSheet.kt` (Compose, `Palette` and `Focusable`).
+
+**Issue:**
+- **Two focus styles:** View buttons focus as a white fill with black text, while Compose panels focus with a green border. Both appear in one screen.
+- **Duplicated tokens:** colours and sizes are defined twice.
+- **One huge class:** a 2,684-line activity owns layout, keys, timeshift and sources.
+
+**User Impact:** Focus looks different in each player panel, so it's harder to see where you are with the remote. Every player change risks regressions, as Plan 10 and 11 showed.
+
+**Concrete Redesign / Fix:**
+1. Move the top bar, failure panel, timeshift bar, Up next card and reminder into one Compose `PlayerChrome(state: PlayerChromeState)` hosted in a single `ComposeView` over the `PlayerView`.
+2. Reuse `Focusable` and `PillButton`, and expose `PlayerChromeState` (`topBarVisible`, `failure`, `timeshift`, `upNext`) from a `PlayerViewModel`.
+3. Leave `PlayerActivity` responsible only for ExoPlayer, keys (`PlayerKeys`) and lifecycle.
+
+#### U-08 · Settings rows on TV read as two columns
+**Location:** `app/src/main/java/dev/relay/tv/ui/Settings.kt:333` (top-level list); icons at `:96` (Storage, `Icons.Filled.Build`), `:98` (Backup, `Build`) and `:100` (Advanced, `Build`).
+
+**Issue:** In `settings.jpg` each label is at the left edge and its summary at the right edge of an 1,640 px row; the eye travels about 1,000 px per line. The same wrench icon marks three unrelated pages, and `Account & sync` uses the gear that also means Settings in the sidebar.
+
+**User Impact:** Settings is slow to scan, and the icons don't help anyone find anything.
+
+**Concrete Redesign / Fix:**
+1. Cap the list at `widthIn(max = 880.dp)` on TV.
+2. Put the summary under the label (`Type.small`, `Palette.dim`) instead of right-aligned.
+3. Give each page a distinct icon: Storage `Icons.Filled.Storage`, Backup `Icons.Filled.Backup`, Advanced `Icons.Filled.Tune`, Account `Icons.Filled.AccountCircle`.
+
+#### U-09 · "Jump to now" takes a row of its own
+**Location:** `app/src/main/java/dev/relay/tv/ui/Guide.kt:150`.
+
+**Issue:** The Live toolbar is already full at 1920 px. "Jump to now" therefore lands on a second line (`guide.jpg`) and pushes the grid down by one chip height.
+
+**User Impact:** One fewer channel row is visible in the guide.
+
+**Concrete Redesign / Fix:** Move "Jump to now" into the time ruler row, left of the first time label, where the date "Mon 14 Dec" sits now. Show the date as the button's second line.
+
+#### U-10 · Unknown duration shows "00:00"
+**Location:** `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:609` (default controller; `exo_duration` shown unconditionally).
+
+**Issue:** With `player.duration == C.TIME_UNSET` (common for IPTV VOD and TS streams), Media3 prints "00:00", so the bar reads "00:07 · 00:00".
+
+**User Impact:** It looks like a broken or zero-length film.
+
+**Concrete Redesign / Fix:** In a `Player.Listener.onTimelineChanged`/`onEvents`, set `findViewById<View>(R.id.exo_duration).isVisible = player.duration != C.TIME_UNSET` and hide the separator with it. With U-03's custom layout this becomes one binding.
+
+#### U-11 · Token drift
+**Location:** literal sizes in `ui/HomeHero.kt` (5), `ui/Onboarding.kt` (4), `ui/PersonDetail.kt` (3), `ui/ContinueCard.kt` (3) and others (32 in total). Literal colours in `ui/Components.kt` (15), `ui/SourcesSheet.kt` (7), `player/PlayerActivity.kt` (7), `ui/RatingsUi.kt` (6) and `player/ChannelOverlay.kt` (5).
+
+**Issue:** The type scale and palette exist but are bypassed. Some bypasses are legitimate brand colours (rating logos); many are near-duplicates of `Palette` values.
+
+**User Impact:** Small inconsistencies in size and colour between screens, and the neutral theme (`Palette.neutral`) doesn't reach hard-coded colours.
+
+**Concrete Redesign / Fix:**
+1. Add the missing steps to `Type` (`display = 40.sp` for hero titles, `hero = 28.sp`).
+2. Move overlay colours into `Palette` (`scrim`, `overlay`, `badgeBg`), and keep brand colours in a separate `BrandColors` object.
+3. Add a unit test that greps `ui/` and `player/` for `fontSize = [0-9]` and `Color(0x` outside an allowlist, the same way the repository's settings-split test guards `Settings`.
+
+#### U-12 · Home re-runs every minute
+**Location:** `app/src/main/java/dev/relay/tv/ui/Home.kt:264` and `:454` (`catalog.minute` read in the `HomeScreen` body).
+
+**Issue:** The read exists so the kids bedtime gate and remaining time refresh, but it subscribes the entire `HomeScreen` scope. Every minute, all `remember` keys and derived lists are re-evaluated.
+
+**User Impact:** Small jank once a minute on 2 GB TVs; the log's `I/Frames: [browse]` lines show 95th-percentile frame times of 47–117 ms.
+
+**Concrete Redesign / Fix:** Scope the read with `val blockedKid by remember { derivedStateOf { catalog.minute; profile?.takeIf { catalog.kidsGate() == KidsAge.BLOCKED } } }` and do the same at `:454`, so only those values invalidate when the minute ticks.
+
+#### U-13 · One row of content per TV screen
+**Location:** `app/src/main/java/dev/relay/tv/ui/Library.kt:1248` and `ui/Home.kt:801` (`heroHeight = maxHeight * 0.40f` on TV).
+
+**Issue:** On `movies.jpg` the hero (title, metadata, a 7-logo ratings row, then whitespace) fills the top 40%. The first row of 2:3 cards fills the rest, and its titles touch the bottom edge.
+
+**User Impact:** Browsing takes many Down presses, and the next row is never previewed, so there's no cue that more exists below.
+
+**Concrete Redesign / Fix:** Lower the TV hero to `maxHeight * 0.30f` and keep its metadata to two lines (ratings on the metadata line). Cards at about 300 px tall then fit a full row plus the next row's header and the top 25% of its posters, which cues that more rows exist below.
+
+## Part 3: Combined Prioritized Action Matrix
+
+Ordered within each group by impact for effort.
+
+| Group | ID | Area | Change | Effort | Impact |
+|---|---|---|---|---|---|
+| Quick Wins | U-01 | Guide | Compact time ranges that fit 30-minute cells (`Guide.kt:519`) | S | High: every guide cell |
+| Quick Wins | U-04 | Sources | Coloured, shaped legend and per-row state description (`SourcesSheet.kt:292`, `:388`) | S | High: choosing a source |
+| Quick Wins | U-05 | Live TV | "List" and "Guide" segmented chips (`Live.kt:382`) | S | Medium |
+| Quick Wins | F-05 | Continue watching | Require autoplay timing in `startedAfterFinished` (`ContinueWatching.kt:27`) | S | Medium |
+| Quick Wins | F-06 | Player | `setControllerAnimationEnabled(false)` on TV; drop `controllerShown` (`PlayerActivity.kt:770`, `:2432`) | S | Medium |
+| Quick Wins | U-10 | Player | Hide `exo_duration` when unknown (`PlayerActivity.kt:609`) | S | Medium |
+| Quick Wins | U-06 | Phone | 48 dp minimum touch target on compact pills (`Components.kt:887`) | S | Medium |
+| Quick Wins | F-04 | Networking | Log HTTP status without stack; 5-minute per-action cool-down (`XtreamApi.kt:105`) | S | Medium: log size and requests |
+| Quick Wins | F-08 | Player | "Closed before first picture" log line; fix the "Openepisode" typo (`PlayerActivity.kt:400`, `:2645`) | S | Medium: diagnosis |
+| Quick Wins | U-08, U-09 | Settings, Guide | Narrow Settings list and distinct icons; move "Jump to now" into the ruler | S | Low–Medium |
+| Core Reliability Fixes | F-01 | Catalog | Release the old library before indexing the new one (`Catalog.kt:590`) | M | High: avoids OOM on large playlists |
+| Core Reliability Fixes | U-02 | Home / browse | Placeholder rows with stable keys and heights while recommendations load (`Home.kt:815`) | M | High: no layout jump, focus stays put |
+| Core Reliability Fixes | F-03 | Live pause buffer | Return to the live source near the write head; 5 s seek floor (`PlayerActivity.kt:1302`) | M | Medium |
+| Core Reliability Fixes | F-02 | CI | Gradle repository retries, Maven mirror, pre-resolve with retry (`gradle.properties`, `.github/workflows/build.yml:65`) | S | High: fewer red builds |
+| Core Reliability Fixes | F-07 | Phone page | 3 s header timeout, bounded pool, `Referrer-Policy` (`CompanionServer.kt:49`, `:101`) | S | Low |
+| Core Reliability Fixes | U-12 | Home | Scope `catalog.minute` with `derivedStateOf` (`Home.kt:264`, `:454`) | S | Low–Medium: TV jank |
+| Structural Refactors | U-03 | Player | Custom Relay controller layout; one Options entry point (`PlayerActivity.kt:609`, `:1869`) | M | High: player clarity |
+| Structural Refactors | U-07 | Player | Move View overlays into one Compose `PlayerChrome` with a `PlayerViewModel` | L | High: consistency and safer changes |
+| Structural Refactors | U-11 | Design system | Complete `Type`/`Palette`, add `BrandColors`, add a lint-style unit test | M | Medium |
+| Structural Refactors | U-13 | Browse | 30% TV hero with two-line metadata, so a second row peeks in | M | Medium |
+
+Effort: S = under a day, M = 1–3 days, L = about a week. No P0 or P1 item was found in either part; the P2 items above are the next release's candidates.
