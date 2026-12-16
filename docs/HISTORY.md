@@ -6,6 +6,8 @@
 |---|---|---|
 | Down from the first Continue watching card jumped to the 4th card | An episode's card has two extra lines, so it was taller than the film cards beside it; Compose counts a taller card in the same row as "below" the focused one | When the row holds an episode every card keeps room for those lines, so all are one height and Down leaves the row ([`ContinueCard`](../app/src/main/java/dev/relay/tv/ui/ContinueCard.kt)); a TV test repeats the reported case |
 | Two crashes with only "Java crash" in the log | Almost certainly out of memory (a 264,000-title library near a 384 MB limit); writing the crash report needed memory too, so none was saved | A 2 MB reserve is freed first so the report is always written, with heap and native memory; the minute frame line also logs memory, to find the cause from the next log |
+| Android closed Relay after playback on a 2 GB TV (461 MB) | The new memory lines: heap 151 MB and native 35 MB on Home, then 230 MB and 119 MB a minute into a film, with the whole library still loaded | 40 MB player buffer below 3 GB of RAM; opening the player empties the picture cache (and the guide caches for films and episodes); closing it collects the freed memory before Home draws again. Emulator: 114 MB after playback, down from 154 MB |
+| Continue watching labels took three lines | Room reserved for the episode lines on every card | One line per card ("S1 E1 · Game of Thrones" for an episode) |
 
 ## Review batches 3 and 4
 
