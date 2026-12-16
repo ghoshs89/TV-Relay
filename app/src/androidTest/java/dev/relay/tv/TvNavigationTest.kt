@@ -853,6 +853,49 @@ class TvNavigationTest {
         }
     }
 
+    /**
+     * Reported on a TV: three films and then an episode in Continue watching. The episode's card is taller (its
+     * "S1 E1" and episode name lines), so Down from the first card jumped along the row to it instead of leaving
+     * the row. One Down must leave Continue watching.
+     */
+    @Test fun downFromContinueWatchingLeavesTheRowWhenAnEpisodeIsInIt() {
+        signIn()
+        val now = System.currentTimeMillis()
+        val films = app.catalog.movies.take(3).mapIndexed { i, m ->
+            WatchEntry(
+                key = "movie:${m.id}", kind = "movie", title = m.name, subtitle = m.year, image = m.poster,
+                streamId = m.id.toString(), ext = m.ext, position = 600_000L, duration = 5_400_000L, updated = now - i * 1_000L,
+            )
+        }
+        val series = app.catalog.series.first()
+        val episode = WatchEntry(
+            key = "episode:${series.id}:test-e1", kind = "episode", title = series.name, subtitle = "S1 E1 · Winter Is Coming",
+            image = series.cover, streamId = "test-e1", ext = "mkv", seriesId = series.id,
+            position = 600_000L, duration = 3_600_000L, updated = now - 10_000L,
+        )
+        val seeded = films + episode
+        instrumentation.runOnMainSync { seeded.forEach { app.store.record(profile.id, it) } }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                if (waitFor((By.desc("Live TV")), 30_000) == null) throw AssertionError("Home must open; showing: ${onScreen()}")
+                Thread.sleep(1_500)
+                val first = "cw:${films[0].key}"
+                repeat(4) { device.pressDPadLeft(); Thread.sleep(150) }
+                val landed = pressUntil(8, { device.pressDPadRight() }) { it == first }
+                assertEquals("Right from the sidebar must reach the first Continue watching card", first, landed)
+                device.pressDPadDown()
+                var after: String? = null
+                repeat(10) { if (after == null || after == first) { Thread.sleep(150); after = NativeFocus.key } }
+                android.util.Log.i("RelayTest", "Home: Down from the first Continue watching card, focus $after")
+                if (after == null || after.startsWith("cw:")) {
+                    throw AssertionError("Home: one Down from the first Continue watching card must leave the row (focus: $after)")
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { seeded.forEach { app.store.removeHistory(profile.id, it.key) } }
+        }
+    }
+
     @Test fun holdOkOnContinueWatchingOpensDialogAndStaysOpenThroughRepeatsAndRelease() {
         signIn()
         val movie = app.catalog.movies.first()
