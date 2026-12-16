@@ -881,6 +881,7 @@ fun HomeTab() {
                                 key = "kids:$band:${t.key}", width = posterWidth, subtitle = t.year,
                                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                                 onFocused = { hero = HeroFocus.Title(t.name, img, t) },
+                                wide = if (tv) t else null,
                             )
                         }
                     }
@@ -989,6 +990,7 @@ fun HomeTab() {
                             PosterCard(
                                 m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "trm:${m.id}", width = posterWidth, badge = "%.1f".format(m.rating), badgeStar = true,
                                 onFocused = { hero = HeroFocus.Title(m.name, m.poster, suggestions.ref(false, m.id)) },
+                                wide = if (tv) suggestions.ref(false, m.id) else null,
                             )
                         }
                     }
@@ -1000,6 +1002,7 @@ fun HomeTab() {
                             PosterCard(
                                 x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "trs:${x.id}", width = posterWidth, badge = "%.1f".format(x.rating), badgeStar = true,
                                 onFocused = { hero = HeroFocus.Title(x.name, x.cover, suggestions.ref(true, x.id)) },
+                                wide = if (tv) suggestions.ref(true, x.id) else null,
                             )
                         }
                     }
@@ -1091,6 +1094,7 @@ fun newIn(
 
 @Composable
 private fun TitleCard(t: HomeTitle, keyPrefix: String, width: Dp = 150.dp, onHero: (HeroFocus) -> Unit = {}) {
+    val tv = rememberIsTv()
     val nav = LocalNav.current
     val sug = RelayApp.instance.suggestions
     when (t) {
@@ -1101,6 +1105,7 @@ private fun TitleCard(t: HomeTitle, keyPrefix: String, width: Dp = 150.dp, onHer
                 m.name, m.poster, { nav.push(Route.MovieDetail(m)) }, key = "$keyPrefix:m:${m.id}", width = width, subtitle = m.year,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { onHero(HeroFocus.Title(m.name, m.poster, sug.ref(false, m.id))) },
+                wide = if (tv) sug.ref(false, m.id) else null,
             )
         }
         is HomeTitle.S -> {
@@ -1110,6 +1115,7 @@ private fun TitleCard(t: HomeTitle, keyPrefix: String, width: Dp = 150.dp, onHer
                 x.name, x.cover, { nav.push(Route.SeriesDetail(x)) }, key = "$keyPrefix:s:${x.id}", width = width, subtitle = x.year,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { onHero(HeroFocus.Title(x.name, x.cover, sug.ref(true, x.id))) },
+                wide = if (tv) sug.ref(true, x.id) else null,
             )
         }
     }
@@ -1126,6 +1132,7 @@ private fun RecCard(
 ) {
     val app = RelayApp.instance
     val nav = LocalNav.current
+    val tv = rememberIsTv()
     val t = pick.title
     val image = if (t.tv) app.catalog.seriesById[t.id]?.cover else app.catalog.movieById[t.id]?.poster
     PosterCard(
@@ -1136,6 +1143,7 @@ private fun RecCard(
         },
         key = "$keyPrefix:${t.key}", width = width, subtitle = t.year,
         onFocused = { onFocused(HeroFocus.Title(t.name, image, t, reason = pick.reason)) },
+        wide = if (tv) t else null,
         onLongClick = {
             onRemove(Removal("Not interested", "${dev.relay.tv.data.TitleParts.parse(t.name).title} won't be recommended to this profile again.", "Not interested") {
                 app.suggestions.notInterested(t)

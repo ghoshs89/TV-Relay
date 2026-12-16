@@ -51,6 +51,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import dev.relay.tv.RelayApp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -939,6 +942,10 @@ fun ListRow(
 /** At most [max] characters for text drawn in lists, so an enormous provider string can't stall a frame. */
 fun String.clip(max: Int): String = if (length <= max) this else take(max - 1) + "…"
 
+/** How long focus rests on a poster before it widens to the title's landscape picture (TV rails). */
+internal const val WIDE_DWELL_MS = 1_200L
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     title: String,
@@ -961,15 +968,69 @@ fun PosterCard(
     onLongClick: (() -> Unit)? = null,
     /** The title already split into its parts by the caller, so it isn't parsed twice per card. */
     titleParts: dev.relay.tv.data.TitleParts? = null,
+    /**
+     * TV rails: the title to widen for. After focus rests here for [WIDE_DWELL_MS], the card grows to a 16:9 card
+     * of the same height showing the title's landscape picture with its logo (or name), and the cards after it move
+     * along; it narrows again when focus leaves. Only when TMDB has a landscape picture (the hero above has just
+     * looked the title up, so it is usually in the cache already). Same height, so Up and Down are unchanged.
+     */
+    wide: dev.relay.tv.data.TitleRef? = null,
 ) {
     // Provider names like "ES - Nocturno (2026) (US)" show as "Nocturno" with an "ES" tag on the art.
     val parts = titleParts ?: remember(title, parseTitle) { if (parseTitle) dev.relay.tv.data.TitleParts.parse(title) else null }
     // Capped: a provider can send an enormous name, and measuring it while focus moves froze a TV for seconds.
     val shown = (parts?.title ?: title).clip(140)
     val tag = parts?.tag
-    Column(modifier.width(width)) {
+    var hasFocus by remember { mutableStateOf(false) }
+    var wideArt by remember(wide) { mutableStateOf<dev.relay.tv.data.Tmdb.Info?>(null) }
+    var expanded by remember(wide) { mutableStateOf(false) }
+    if (wide != null) {
+        LaunchedEffect(hasFocus, wide) {
+            if (!hasFocus) {
+                expanded = false
+                return@LaunchedEffect
+            }
+            delay(WIDE_DWELL_MS)
+            val tmdb = RelayApp.instance.tmdb
+            // The hero is looking the same title up; give it one more moment if it hasn't answered yet.
+            repeat(2) { attempt ->
+                val info = tmdb.cached(wide.tv, wide.tmdbId, wide.name, wide.year)
+                    ?: tmdb.cachedOrDisk(wide.tv, wide.tmdbId, wide.name, wide.year)
+                if (info?.backdrop != null) {
+                    wideArt = info
+                    expanded = true
+                    return@LaunchedEffect
+                }
+                if (attempt == 0) delay(1_000)
+            }
+        }
+    }
+    val cardHeight = width / aspect
+    val shownWidth by androidx.compose.animation.core.animateDpAsState(
+        if (expanded) cardHeight * (16f / 9f) else width,
+        androidx.compose.animation.core.tween(260),
+        label = "posterWidth",
+    )
+    val bringer = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(expanded) {
+        // Once wide, keep the whole card on screen (it grows to the right).
+        if (expanded) {
+            delay(280)
+            runCatching { bringer.bringIntoView() }
+        }
+    }
+    Column(
+        modifier
+            .width(shownWidth)
+            .then(
+                if (wide == null) Modifier
+                else Modifier.onFocusChanged { hasFocus = it.hasFocus }.bringIntoViewRequester(bringer),
+            ),
+    ) {
         Focusable(
-            onClick, Modifier.fillMaxWidth().aspectRatio(aspect), key = key,
+            onClick,
+            if (wide == null) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxWidth().height(cardHeight),
+            key = key,
             focusRequester = focusRequester, onFocused = onFocused, onLongClick = onLongClick,
         ) { _ ->
             Box(Modifier.fillMaxSize().background(Palette.surface2)) {
@@ -991,6 +1052,11 @@ fun PosterCard(
                         contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().padding(if (fit) 14.dp else 0.dp),
                     )
+                }
+                val art = wideArt
+                if (wide != null && art?.backdrop != null) {
+                    val a by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f, label = "wideArt")
+                    if (a > 0f) WideArt(art, shown, cardHeight, Modifier.fillMaxSize().graphicsLayer { alpha = a })
                 }
                 if (tag != null) {
                     Text(
@@ -1033,6 +1099,34 @@ fun PosterCard(
         Text(shown, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = Type.caption, color = Palette.text)
         if (subtitle != null) {
             Text(subtitle.clip(140), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
+        }
+    }
+}
+
+/** The widened poster: the landscape picture, a fade at the bottom, and the logo or the title on it. */
+@Composable
+private fun WideArt(info: dev.relay.tv.data.Tmdb.Info, title: String, height: Dp, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val hPx = with(LocalDensity.current) { height.roundToPx() }.coerceIn(120, 540)
+    val wPx = hPx * 16 / 9
+    val backdrop = remember(info.backdrop, wPx) {
+        ImageRequest.Builder(ctx).data(dev.relay.tv.data.TmdbImages.poster(info.backdrop, wPx)).size(wPx, hPx).crossfade(false).build()
+    }
+    Box(modifier.background(Palette.surface2)) {
+        AsyncImage(backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.scrimStrong)))
+        val logo = info.logo
+        if (logo != null) {
+            val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(400, 160).build() }
+            AsyncImage(
+                req, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.55f).height(height * 0.28f),
+            )
+        } else {
+            Text(
+                title, Modifier.align(Alignment.BottomStart).padding(10.dp),
+                color = Palette.text, fontSize = Type.subtitle, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

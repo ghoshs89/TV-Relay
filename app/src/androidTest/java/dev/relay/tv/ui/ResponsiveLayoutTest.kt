@@ -129,10 +129,13 @@ class ResponsiveLayoutTest {
                 }
 
                 val textNode = compose.onNodeWithTag("continue_card_text", useUnmergedTree = true).fetchSemanticsNode()
+                // The title sits on the picture, over its dark fade: inside it, and clear of the time-left badge.
                 assertTrue(
-                    "$label: continue_card_text (${textNode.boundsInRoot.top}) must sit below continue_card_art (${artBounds.bottom})",
-                    textNode.boundsInRoot.top >= artBounds.bottom - 1f,
+                    "$label: continue_card_text (${textNode.boundsInRoot}) must sit inside continue_card_art ($artBounds)",
+                    textNode.boundsInRoot.top >= artBounds.top - 1f && textNode.boundsInRoot.bottom <= artBounds.bottom + 1f,
                 )
+                val badgeArea = compose.onNodeWithTag("continue_card_badge", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertFalse("$label: continue_card_text must not overlap the badge", textNode.boundsInRoot.overlaps(badgeArea))
 
                 assertNoTextHeightOverflow(textNode, "$label continue_card_text")
                 val badgeNode = compose.onNodeWithTag("continue_card_badge", useUnmergedTree = true).fetchSemanticsNode()

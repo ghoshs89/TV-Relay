@@ -109,7 +109,9 @@ internal fun ContinueCardContent(
         onFocused = onFocused,
         scaleOnFocus = 1.025f,
     ) { focused ->
-        Column(Modifier.fillMaxWidth().background(Palette.surface2)) {
+        // Only the picture: the title sits on it over a dark fade, so the row takes no room for text and every card
+        // is one height (the whole card takes focus; a taller card in a row counted as "below" the focused one).
+        Box(Modifier.fillMaxWidth().background(Palette.surface2)) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -127,7 +129,7 @@ internal fun ContinueCardContent(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+                        .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Palette.scrimStrong)),
                 )
                 if (badge != null) {
                     Text(
@@ -179,23 +181,25 @@ internal fun ContinueCardContent(
                         )
                     }
                 }
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = if (inProgress) 12.dp else 9.dp)
+                        .testTag("continue_card_text"),
+                ) {
+                    // "S2 E10", the series, then the episode's name; a film is just its title.
+                    val number = episode?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
+                    val name = episode?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }
+                    if (number != null) Label(number, false)
+                    Label(title, true)
+                    if (name != null) Label(name, false)
+                }
                 if (inProgress) {
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.DarkGray)) {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Palette.scrim)) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(progressFraction.coerceIn(0f, 1f)).background(Palette.accent))
                     }
                 }
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("continue_card_text"),
-            ) {
-                // One line on every card: "S1 E1 · Game of Thrones" for an episode (its name is in the hero above),
-                // the title for a film. Cards in a row are then one height, so Down leaves the row instead of jumping
-                // along it to a taller card (the whole card takes focus), and the text stays small under the picture.
-                val number = episode?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
-                Label(if (number != null) "$number · $title" else title, true)
             }
         }
     }

@@ -188,6 +188,7 @@ fun MoviesTab() {
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { rowHero = HeroFocus.Title(m.name, m.poster, app.suggestions.ref(false, m.id)) },
+                wide = if (rememberIsTv()) app.suggestions.ref(false, m.id) else null,
             )
         }
         if (browseOpen) {
@@ -448,6 +449,7 @@ fun SeriesTab() {
                 subtitle = sub,
                 badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
                 onFocused = { rowHero = HeroFocus.Title(sr.name, sr.cover, app.suggestions.ref(true, sr.id)) },
+                wide = if (rememberIsTv()) app.suggestions.ref(true, sr.id) else null,
             )
         }
         if (browseOpen) {
