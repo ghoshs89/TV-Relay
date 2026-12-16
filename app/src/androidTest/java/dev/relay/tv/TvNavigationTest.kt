@@ -433,6 +433,12 @@ class TvNavigationTest {
         instrumentation.runOnMainSync { app.store.setFavs(profile.id, emptyList()) }
     }
 
+    /** The focused top-bar button's key, or its text for anything else. */
+    private fun topKey(): String? {
+        NativeFocus.key?.takeIf { it.startsWith("pc:") }?.let { return it }
+        return device.findObject(By.focused(true))?.let { o -> runCatching { o.text ?: o.resourceName }.getOrNull() }
+    }
+
     @Test fun liveControlsReachChannelsAndFavourite() {
         signIn()
         val ch = app.catalog.channels.first()
@@ -448,13 +454,15 @@ class TvNavigationTest {
             Thread.sleep(1_000)
             device.pressDPadUp()
             Thread.sleep(600)
-            val focused = device.findObject(By.focused(true))?.let { o -> runCatching { o.text }.getOrNull() }
+            // The top bar is Compose (PlayerChrome): its buttons are found by key; the focused node carries the key
+            // as its resource id, and its label only in the merged text, which UI Automator may not report.
+            val focused = topKey()
             android.util.Log.i("RelayTest", "Player: after Up, focus '$focused'")
-            if (focused?.contains("Channels") != true) throw AssertionError("Player: Up from the controls must reach Channels (focus: '$focused')")
+            if (focused != "pc:channels") throw AssertionError("Player: Up from the controls must reach Channels (focus: '$focused')")
             device.pressDPadLeft()
             Thread.sleep(400)
-            val fav = device.findObject(By.focused(true))?.let { o -> runCatching { o.text }.getOrNull() }
-            if (fav?.contains("Favourite") != true) throw AssertionError("Player: Left from Channels must reach Favourite (focus: '$fav')")
+            val fav = topKey()
+            if (fav != "pc:fav") throw AssertionError("Player: Left from Channels must reach Favourite (focus: '$fav')")
             device.pressDPadCenter()
             Thread.sleep(800)
             var isFav = false
@@ -506,9 +514,9 @@ class TvNavigationTest {
             device.pressDPadUp()
             Thread.sleep(500)
             // Up may stop on the seek bar first; a second press reaches the buttons above the controls.
-            if (focusedText()?.contains("Options") != true) { device.pressDPadUp(); Thread.sleep(500) }
-            val top = focusedText()
-            if (top?.contains("Options") != true) throw AssertionError("Player: Up from the controls must reach Options (focus: '$top')")
+            if (topKey() != "pc:options") { device.pressDPadUp(); Thread.sleep(500) }
+            val top = topKey()
+            if (top != "pc:options") throw AssertionError("Player: Up from the controls must reach Options (focus: '$top')")
             // The top bar is Compose (PlayerChrome) over Media3's View controls: at its edges the remote must
             // neither drop focus nor slip into the video behind it.
             for ((name, press) in listOf<Pair<String, () -> Unit>>(
@@ -522,11 +530,11 @@ class TvNavigationTest {
             device.pressDPadDown()
             Thread.sleep(500)
             val back = focusedText()
-            if (back == null || back.contains("Options")) throw AssertionError("Player: Down from Options must return to the controls (focus: '$back')")
+            if (back == null || back.contains("Options") || topKey() == "pc:options") throw AssertionError("Player: Down from Options must return to the controls (focus: '$back')")
             // And back again: the hand-off works both ways more than once.
             device.pressDPadUp()
             Thread.sleep(500)
-            if (focusedText()?.contains("Options") != true) { device.pressDPadUp(); Thread.sleep(500) }
+            if (topKey() != "pc:options") { device.pressDPadUp(); Thread.sleep(500) }
             if (NativeFocus.key != "pc:options") throw AssertionError("Player: a second Up must reach Options again (focus: ${NativeFocus.key})")
         }
     }
