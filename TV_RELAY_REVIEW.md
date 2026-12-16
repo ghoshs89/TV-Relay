@@ -206,7 +206,7 @@ What already works well, so it isn't flagged below:
 | U-03 | P2 Medium | Player controls | `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:609`, `:1869` | Media3's unthemed default controller sits beside Relay's own "Audio · Info", giving two settings entry points with different looks |
 | U-04 | P2 Medium | Sources sheet | `app/src/main/java/dev/relay/tv/ui/SourcesSheet.kt:292`, `:388` | Status is shown by dot colour alone, and the legend's dots are all grey, so it can't explain them |
 | U-05 | P2 Medium | Live TV / Guide toolbar | `app/src/main/java/dev/relay/tv/ui/Live.kt:382` | The chip shows "✓ List view" while the grid is on screen; it mixes an action label with a selected-state check |
-| U-06 | P2 Medium | Buttons on phone | `app/src/main/java/dev/relay/tv/ui/Components.kt:887` | Compact pills are about 36 dp tall, under the 48 dp touch-target minimum |
+| U-06 | Withdrawn | Buttons on phone | `app/src/main/java/dev/relay/tv/ui/Components.kt:887` | Not a defect: compact pills already have a 48 dp minimum height on every touch device (see the correction below) |
 | U-07 | P2 Medium | Player overlays (architecture) | `app/src/main/java/dev/relay/tv/player/PlayerActivity.kt:1869`; `player/FailurePanel.kt:16`; `player/TimeshiftBar.kt:16` | Player UI is split between Android Views (own colours, white-fill focus) and Compose panels (accent border focus) inside a 2,684-line activity |
 | U-08 | P3 Low | Settings (TV) | `app/src/main/java/dev/relay/tv/ui/Settings.kt:333`; icons `:96`, `:98`, `:100` | Each label and its summary sit about 1,000 px apart on a full-width row, and one wrench icon marks three different sections |
 | U-09 | P3 Low | Guide toolbar | `app/src/main/java/dev/relay/tv/ui/Guide.kt:150` | "Jump to now" wraps onto its own row, costing about 70 px of guide height on every visit |
@@ -282,7 +282,9 @@ Put this in a pure `GuideTimes.range(start, end, widthDp)` with unit tests. Keep
 
 **Concrete Redesign / Fix:** Replace the toggle with two segmented chips, "List" and "Guide", where the current mode is selected (`Chip("List", !ui.liveGrid, "tb:list")` and `Chip("Guide", ui.liveGrid, "tb:grid")`). Keep the `tb:grid` key for focus memory and tests.
 
-#### U-06 · Compact pills are under-size touch targets
+#### U-06 · Compact pills are under-size touch targets (withdrawn)
+**Correction (Batch 1):** This finding was wrong. `PillButton` applies `.defaultMinSize(minHeight = minTouch)` (`Components.kt:886`). `minTouch` is `DeviceTier.current.minTouchDp`, which is 48 dp on every non-TV device (`DeviceTier.of` uses `fast(...)` or `standard(touch = !tv)`), and `DeviceTierTest` already asserts it. The 36 dp estimate counted the padding but missed that minimum. No code changed. The original text follows for the record.
+
 **Location:** `app/src/main/java/dev/relay/tv/ui/Components.kt:887` (`padding(vertical = if (compact) 8.dp else 11.dp)` around 14 sp text).
 
 **Issue:** About 8 + 20 + 8 = 36 dp tall. Compact pills are used on phones for Sources, the Season picker and episode actions, as in `episode-sources-phone.jpg`.
@@ -381,7 +383,6 @@ Ordered within each group by impact for effort.
 | Quick Wins | F-05 | Continue watching | Require autoplay timing in `startedAfterFinished` (`ContinueWatching.kt:27`) | S | Medium |
 | Quick Wins | F-06 | Player | `setControllerAnimationEnabled(false)` on TV; drop `controllerShown` (`PlayerActivity.kt:770`, `:2432`) | S | Medium |
 | Quick Wins | U-10 | Player | Hide `exo_duration` when unknown (`PlayerActivity.kt:609`) | S | Medium |
-| Quick Wins | U-06 | Phone | 48 dp minimum touch target on compact pills (`Components.kt:887`) | S | Medium |
 | Quick Wins | F-04 | Networking | Log HTTP status without stack; 5-minute per-action cool-down (`XtreamApi.kt:105`) | S | Medium: log size and requests |
 | Quick Wins | F-08 | Player | "Closed before first picture" log line; fix the "Openepisode" typo (`PlayerActivity.kt:400`, `:2645`) | S | Medium: diagnosis |
 | Quick Wins | U-08, U-09 | Settings, Guide | Narrow Settings list and distinct icons; move "Jump to now" into the ruler | S | Low–Medium |
@@ -397,3 +398,19 @@ Ordered within each group by impact for effort.
 | Structural Refactors | U-13 | Browse | 30% TV hero with two-line metadata, so a second row peeks in | M | Medium |
 
 Effort: S = under a day, M = 1–3 days, L = about a week. No P0 or P1 item was found in either part; the P2 items above are the next release's candidates.
+
+## Batch 1 status
+
+Implemented on `modern-watch-next` after the audit. Local checks: 1,101 unit tests run with 0 failed (6 new in `GuideTimesTest`); device tests compile; lint 24 issues, 0 critical, identical to the unchanged code.
+
+| ID | Status | What changed |
+|---|---|---|
+| U-01 | Done | New pure `ui/GuideTimes.kt` (`range`, `full`, `single`) with `app/src/test/java/dev/relay/tv/ui/GuideTimesTest.kt`. Cells show "11–11:30 PM", or the start only below 45 minutes. The focused cell shows the whole range, and screen readers always get it. The guide has no separate info panel, so the full range lives on the focused cell |
+| U-04 | Done | `StatusDot` draws ready as a filled dot, download-first as a ring and unverified as a dashed ring. `SourceLegend` uses the real marks and colours in both layouts. Each row has a `stateDescription` |
+| U-05 | Done | TV toolbar has segmented "List" (`tb:list`) and "Guide" (`tb:grid`, key kept) chips |
+| U-06 | Withdrawn | Already 48 dp on touch devices; see the correction above |
+| U-08 | Done | TV Settings list capped at 880 dp (the old `fillMaxWidth().widthIn(max = 900.dp)` never applied the cap), summary under each label, distinct icons (`AccountCircle`, plus `RelayIcons.Storage`, `Backup` and `Tune` drawn from Material path data, since only `material-icons-core` is a dependency). `settings:<PAGE>` keys kept |
+| U-09 | Done | "Jump to now" sits in the ruler's channel column over the date; the separate row above the guide is gone |
+| U-10 | Done | `showDurationIfKnown()` hides `exo_duration` and its "·" until the length is known |
+| F-06 | Done | `setControllerAnimationEnabled(false)` on TV; `controllerShown` removed; key routing uses `isControllerFullyVisible` |
+| F-08 | Done | Log reads "Open episode: …"; `onDestroy` logs "Closed before the first picture after … ms (left/system; state; error)" when no frame was drawn |

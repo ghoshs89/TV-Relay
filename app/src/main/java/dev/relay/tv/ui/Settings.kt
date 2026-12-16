@@ -1,5 +1,7 @@
 package dev.relay.tv.ui
 
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,7 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
@@ -92,12 +94,12 @@ private enum class SettingsPage(val title: String, val subtitle: String, val ico
     PLAYBACK("Playback & subtitles", "Auto-next, audio, subtitles, rewind", Icons.Filled.PlayArrow),
     LIBRARY("Library & guide", "Languages, TMDB, MDBList, TorBox & add-ons", Icons.Filled.List),
     PROFILES("Profiles & parental controls", "Profiles, kids age limits, parent PIN", Icons.Filled.Person),
-    ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.Settings),
-    STORAGE("Storage & performance", "Cache and download usage", Icons.Filled.Build),
+    ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.AccountCircle),
+    STORAGE("Storage & performance", "Cache and download usage", RelayIcons.Storage),
     APPEARANCE("Appearance", "Start screen and display preferences", Icons.Filled.Star),
-    BACKUP("Backup & phone", "Export, restore, library management", Icons.Filled.Build),
+    BACKUP("Backup & phone", "Export, restore, library management", RelayIcons.Backup),
     ABOUT("About & diagnostics", "Updates, logs, library report", Icons.Filled.Info),
-    ADVANCED("Advanced playback", "Buffer, decoder, audio delay", Icons.Filled.Build),
+    ADVANCED("Advanced playback", "Buffer, decoder, audio delay", RelayIcons.Tune),
 }
 
 private val TOP_SETTINGS_PAGES = SettingsPage.entries.filter { it != SettingsPage.ADVANCED }
@@ -358,15 +360,33 @@ fun SettingsTab() {
                                 }
                             }
                         } else {
-                            ListRow(
-                                category.title,
+                            // TV: label over its summary in one readable column (880 dp at most), instead of the
+                            // summary at the far right of a screen-wide row. The width cap comes before any
+                            // fillMaxWidth, which would otherwise fix the row at the full width.
+                            Focusable(
                                 onClick = { restore = null; page = category },
+                                modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().then(if (restore == category) observeTarget else Modifier),
                                 key = "settings:${category.name}",
-                                modifier = Modifier.fillMaxWidth().widthIn(max = 900.dp).then(if (restore == category) observeTarget else Modifier),
-                                trailing = category.subtitle,
-                                icon = category.icon,
-                                focusRequester = if (restore == category) focus else null, scaleOnFocus = 1f,
-                            )
+                                shape = RoundedCornerShape(8.dp),
+                                focusRequester = if (restore == category) focus else null,
+                                scaleOnFocus = 1f,
+                            ) { f ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(if (f) Palette.surface2 else Color.Transparent)
+                                        .defaultMinSize(minHeight = minTouch)
+                                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(category.icon, contentDescription = null, tint = Palette.text, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(category.title, color = Palette.text, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(category.subtitle, color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package dev.relay.tv.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -287,12 +289,7 @@ fun SourcesSheet(
             }
         }
         SourceFilters(state.ranked, filter) { filter = it }
-        if (!short) {
-            Text(
-                "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
-                fontSize = Type.caption, color = Palette.dim,
-            )
-        }
+        if (!short) SourceLegend()
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else if (state.ranked.isEmpty() && onlyChosen) {
             Text("No sources available for this title.", fontSize = Type.small, color = Palette.dim)
@@ -384,10 +381,7 @@ fun SourcesSheet(
             if (short) {
                 item(key = "src:legend") {
                     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "● Ready plays now · ● Download first: service fetches first · ● Unverified: may take a moment",
-                            fontSize = Type.caption, color = Palette.dim,
-                        )
+                        SourceLegend()
                         if (!state.loading && !(state.ranked.isEmpty() && onlyChosen)) {
                             state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
                         }
@@ -514,8 +508,55 @@ private fun dotLabel(d: SourceGroups.Dot): String = when (d) {
 }
 
 @Composable
-private fun Dot(d: SourceGroups.Dot, size: androidx.compose.ui.unit.Dp = 14.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(dotColor(d)))
+private fun Dot(d: SourceGroups.Dot, size: androidx.compose.ui.unit.Dp = 14.dp) = StatusDot(d, size)
+
+/**
+ * A copy's state by shape as well as colour, so it reads without telling green from amber: a filled dot for
+ * Ready, a ring for Download first, a dashed ring for Unverified.
+ */
+@Composable
+internal fun StatusDot(d: SourceGroups.Dot, size: androidx.compose.ui.unit.Dp = 14.dp) {
+    val color = dotColor(d)
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val stroke = this.size.minDimension / 5f
+        val radius = (this.size.minDimension - stroke) / 2f
+        when (d) {
+            SourceGroups.Dot.READY -> drawCircle(color, radius = this.size.minDimension / 2f)
+            SourceGroups.Dot.NEEDS_FETCH -> drawCircle(color, radius = radius, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+            SourceGroups.Dot.UNVERIFIED -> {
+                val dash = (2f * Math.PI.toFloat() * radius) / 8f
+                drawCircle(
+                    color, radius = radius,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = stroke,
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(dash * 0.6f, dash * 0.4f)),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** What each state means, for the legend and for screen readers. */
+internal fun dotMeaning(d: SourceGroups.Dot): String = when (d) {
+    SourceGroups.Dot.READY -> "Ready: plays now"
+    SourceGroups.Dot.NEEDS_FETCH -> "Download first: the service fetches it first"
+    SourceGroups.Dot.UNVERIFIED -> "Unverified: may take a moment"
+}
+
+/** The legend: each state's own mark and colour beside its meaning (it used to be three grey "●"). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SourceLegend(modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SourceGroups.Dot.entries.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(d, 11.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(dotMeaning(d), fontSize = Type.caption, color = Palette.dim)
+            }
+        }
+    }
 }
 
 /** One legend entry, which is also a filter: lit when it is the one chosen. */
@@ -678,7 +719,12 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 520.dp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Focusable(onClick, Modifier.weight(1f), key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f) { f ->
+            val state = SourceGroups.dot(s.readiness)
+            Focusable(
+                onClick,
+                Modifier.weight(1f).semantics { stateDescription = dotMeaning(state) },
+                key = "src:${s.id}", shape = RoundedCornerShape(8.dp), focusRequester = focusRequester, scaleOnFocus = 1.01f,
+            ) { f ->
                 if (narrow) {
                     Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

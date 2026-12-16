@@ -113,8 +113,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var seekHudBar: android.widget.ProgressBar
     private val seekRun = PlayerKeys.SeekRun()
 
-    /** Media3's controls are on screen, fading in included (isControllerFullyVisible is false until it ends). */
-    private var controllerShown = false
+    /** When this player was opened, and whether a picture has been drawn since: for the "closed before" log line. */
+    private var openedAt = 0L
+    private var firstFrameSeen = false
     private val hideSeekHud = Runnable {
         if (::seekHud.isInitialized) seekHud.visibility = View.GONE
         seekRun.end()
@@ -397,7 +398,8 @@ class PlayerActivity : ComponentActivity() {
         sleepMinutes = SleepTimer.clean(app.store.settings.sleepMinutes)
         sleepTimer = SleepTimer(sleepMinutes * 60_000L, startedAt)
         stillWatching = StillWatching(app.store.settings.askStillWatching, startedAt)
-        AppLog.i("Player", "Open${if (r.live) "live" else r.items[r.index].kind}: ${r.items[r.index].title} (${r.items.size} in queue)")
+        openedAt = startedAt
+        AppLog.i("Player", "Open ${if (r.live) "live" else r.items[r.index].kind}: ${r.items[r.index].title} (${r.items.size} in queue)")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         frameRate = FrameRateMatcher(this)
         buildPlayer()
@@ -613,6 +615,9 @@ class PlayerActivity : ComponentActivity() {
             setShowPreviousButton(multi)
             setShowFastForwardButton(!req.live)
             setShowRewindButton(!req.live)
+            // On a TV the controls appear and go in one step, so "controls up" is never half true while they
+            // fade (a Left/Right in the fade-out used to move through them instead of seeking).
+            if (isTv) setControllerAnimationEnabled(false)
             keepScreenOn = true
             setBackgroundColor(Color.BLACK)
         }
@@ -767,7 +772,6 @@ class PlayerActivity : ComponentActivity() {
         }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
-                controllerShown = visibility == View.VISIBLE
                 // The full controls replace the seek bar.
                 if (visibility == View.VISIBLE && ::seekHud.isInitialized) {
                     handler.removeCallbacks(hideSeekHud)
@@ -1421,6 +1425,10 @@ class PlayerActivity : ComponentActivity() {
                 pausedItemKey = null
             }
             if (events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                )
+            ) showDurationIfKnown()
+            if (events.containsAny(
                     Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
                     Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_PLAYER_ERROR,
                 )
@@ -1534,6 +1542,7 @@ class PlayerActivity : ComponentActivity() {
         // The poster gives way to the picture.
         override fun onRenderedFirstFrame() {
             backdropOn = false
+            firstFrameSeen = true
         }
     }
 
@@ -1909,6 +1918,23 @@ class PlayerActivity : ComponentActivity() {
         controls.forEach { it.nextFocusUpId = up }
         val down = controls.firstOrNull { it.visibility == View.VISIBLE && it.isShown }?.id ?: View.NO_ID
         visible.forEach { it.nextFocusDownId = down }
+    }
+
+    /**
+     * Media3 prints an unknown length as "00:00", so a stream without one read "00:07 · 00:00". The duration
+     * (and the "·" before it) shows only once the length is known.
+     */
+    private fun showDurationIfKnown() {
+        if (!::view.isInitialized) return
+        val duration = view.findViewById<TextView>(androidx.media3.ui.R.id.exo_duration) ?: return
+        val known = player.duration != C.TIME_UNSET && player.duration > 0
+        val shown = if (known) View.VISIBLE else View.GONE
+        duration.visibility = shown
+        // The separator is the unnamed text just before the duration in Media3's time row.
+        (duration.parent as? android.view.ViewGroup)?.let { row ->
+            val at = row.indexOfChild(duration)
+            (row.getChildAt(at - 1) as? TextView)?.takeIf { it.id == View.NO_ID }?.visibility = shown
+        }
     }
 
     /** Opens the controls with focus on [id] (or the first transport control that is shown). */
@@ -2429,7 +2455,7 @@ class PlayerActivity : ComponentActivity() {
         if (event.action != KeyEvent.ACTION_DOWN) {
             return if (transport) true else super.dispatchKeyEvent(event)
         }
-        val controlsUp = view.isControllerFullyVisible || controllerShown
+        val controlsUp = view.isControllerFullyVisible
         // The controls are up but no shown control has focus (Media3 opened them on its own, or the focused
         // button went away): the arrow or OK press puts focus on Play/Pause instead of going nowhere.
         if (controlsUp && key in NAV_KEYS && event.repeatCount == 0 && currentFocus?.isShown != true) {
@@ -2652,6 +2678,15 @@ class PlayerActivity : ComponentActivity() {
         subtitleFetchJob?.cancel()
         runCatching { cacheDir.resolve("subs").deleteRecursively() }
         if (::frameRate.isInitialized) frameRate.restore()
+        // A player that never drew a picture: say whether the viewer left or Android closed it, and how far it got.
+        if (openedAt > 0 && !firstFrameSeen && ::player.isInitialized) {
+            AppLog.i(
+                "Player",
+                "Closed before the first picture after ${SystemClock.elapsedRealtime() - openedAt} ms " +
+                    "(${if (isFinishing) "left" else "system"}; state ${player.playbackState}; " +
+                    "error ${player.playerError?.errorCodeName ?: "none"})",
+            )
+        }
         if (::player.isInitialized) {
             player.removeListener(listener)
             player.release()

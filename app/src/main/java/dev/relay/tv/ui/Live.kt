@@ -378,8 +378,12 @@ fun LiveTab() {
                     Chip(if (active > 0) "Sort & filter ($active) ▾" else "Sort & filter ▾", active > 0, "tb:filters") { filtersOpen = true }
                 }
                 if (isTv) {
+                    // Two segments, the current one ticked (one "✓ List view" chip read as on while the guide showed).
+                    item(key = "tb:list") {
+                        Chip("List", !ui.liveGrid, "tb:list") { ui.liveGrid = false }
+                    }
                     item(key = "tb:grid") {
-                        Chip(if (ui.liveGrid) "List view" else "Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = !ui.liveGrid }
+                        Chip("Guide", ui.liveGrid, "tb:grid") { ui.liveGrid = true }
                     }
                     item(key = "tb:find") {
                         Chip(if (ui.liveFind.isBlank()) "Find" else "Find: ${ui.liveFind}", ui.liveFind.isNotBlank(), "tb:find") { finding = true }

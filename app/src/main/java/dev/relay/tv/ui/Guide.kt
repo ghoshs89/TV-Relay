@@ -1,5 +1,7 @@
 package dev.relay.tv.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -68,12 +70,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.filled.PlayArrow
 
-private const val DP_PER_MIN = 4f // 1 hour = 240 dp
+private const val DP_PER_MIN = GuideTimes.DP_PER_MIN // 1 hour = 240 dp
 private val CHANNEL_COL = 170.dp
 
 object GuideLayout {
     fun rowHeightDp(fontScale: Float): Float = (60f * fontScale.coerceAtLeast(1f)).coerceAtLeast(60f)
     fun rulerHeightDp(fontScale: Float): Float = maxOf(30f, 24f * fontScale.coerceAtLeast(1f) + 8f)
+
+    /** The ruler also holds "Jump to now" over the date (two short lines), at its left. */
+    fun rulerWithJumpHeightDp(fontScale: Float): Float = maxOf(rulerHeightDp(fontScale), 44f * fontScale.coerceAtLeast(1f))
 }
 
 /**
@@ -125,7 +130,7 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
         val maxOffset = (totalMin - viewportMin).coerceAtLeast(0f)
         val pxPerMin = with(density) { DP_PER_MIN.dp.toPx() }
         val rowHeight = GuideLayout.rowHeightDp(density.fontScale).dp
-        val rulerHeight = GuideLayout.rulerHeightDp(density.fontScale).dp
+        val rulerHeight = GuideLayout.rulerWithJumpHeightDp(density.fontScale).dp
         val shown = remember(animatedAnchor, shiftMin, maxOffset) {
             derivedStateOf { (animatedAnchor.value - shiftMin).coerceIn(0f, maxOffset) }
         }
@@ -147,15 +152,27 @@ fun GuideGrid(channels: List<Channel>, modifier: Modifier = Modifier) {
                 }
             },
         ) {
-            PillButton("Jump to now", { anchorMin = (now - initialStart) / 60f - viewportMin / 4 }, compact = true)
-            // Time ruler
+            // Time ruler. "Jump to now" sits at its left over the date, in the channel column, instead of taking a
+            // row of its own above the guide.
             Row(Modifier.fillMaxWidth().height(rulerHeight)) {
                 Box(Modifier.width(CHANNEL_COL).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        dayFormat.format(Date(now * 1000)),
-                        color = Palette.dim, fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
+                    val day = dayFormat.format(Date(now * 1000))
+                    Focusable(
+                        { anchorMin = (now - initialStart) / 60f - viewportMin / 4 },
+                        Modifier.padding(end = 6.dp).semantics { contentDescription = "Jump to now, $day" },
+                        shape = RoundedCornerShape(8.dp),
+                        scaleOnFocus = 1f,
+                    ) { f ->
+                        Column(
+                            Modifier.background(if (f) Palette.accent else Palette.surface).padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                "Jump to now", color = if (f) Color.Black else Palette.text, fontSize = Type.caption,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(day, color = if (f) Color.Black else Palette.dim, fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                     Box(
@@ -515,9 +532,12 @@ private fun GuideRow(
                                             fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                                         )
                                     }
+                                    // Short enough to fit the cell (start only below 45 minutes); the focused cell shows the
+                                    // whole range, and screen readers always get it.
+                                    val fullTimes = GuideTimes.full(e.start, e.end)
                                     Text(
-                                        "${hhmm(e.start)} – ${hhmm(e.end)}",
-                                        Modifier.testTag("guide_prog_time"),
+                                        if (f) fullTimes else GuideTimes.range(e.start, e.end, (en - s) * DP_PER_MIN),
+                                        Modifier.testTag("guide_prog_time").semantics { contentDescription = fullTimes },
                                         color = if (f) Color.Black else Palette.dim, fontSize = Type.label, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
