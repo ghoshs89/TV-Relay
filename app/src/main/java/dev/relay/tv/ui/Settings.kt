@@ -360,12 +360,13 @@ fun SettingsTab() {
                                 }
                             }
                         } else {
-                            // TV: label over its summary in one readable column (880 dp at most), instead of the
-                            // summary at the far right of a screen-wide row. The width cap comes before any
-                            // fillMaxWidth, which would otherwise fix the row at the full width.
+                            // TV: label over its summary in one readable column, instead of the summary at the far
+                            // right of a screen-wide row. A 1080p TV is 960 dp wide, so the column is capped at 640 dp
+                            // (about two thirds of it); the cap comes before fillMaxWidth, which would otherwise fix
+                            // the row at the full width.
                             Focusable(
                                 onClick = { restore = null; page = category },
-                                modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().then(if (restore == category) observeTarget else Modifier),
+                                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().then(if (restore == category) observeTarget else Modifier),
                                 key = "settings:${category.name}",
                                 shape = RoundedCornerShape(8.dp),
                                 focusRequester = if (restore == category) focus else null,

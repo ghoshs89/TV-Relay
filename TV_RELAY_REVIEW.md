@@ -409,7 +409,7 @@ Implemented on `modern-watch-next` after the audit. Local checks: 1,101 unit tes
 | U-04 | Done | `StatusDot` draws ready as a filled dot, download-first as a ring and unverified as a dashed ring. `SourceLegend` uses the real marks and colours in both layouts. Each row has a `stateDescription` |
 | U-05 | Done | TV toolbar has segmented "List" (`tb:list`) and "Guide" (`tb:grid`, key kept) chips |
 | U-06 | Withdrawn | Already 48 dp on touch devices; see the correction above |
-| U-08 | Done | TV Settings list capped at 880 dp (the old `fillMaxWidth().widthIn(max = 900.dp)` never applied the cap), summary under each label, distinct icons (`AccountCircle`, plus `RelayIcons.Storage`, `Backup` and `Tune` drawn from Material path data, since only `material-icons-core` is a dependency). `settings:<PAGE>` keys kept |
+| U-08 | Done | TV Settings list capped at 640 dp. The 880 dp in this review was a unit slip: a 1080p TV is 960 dp wide, so 880 dp never narrowed the row, and the old `fillMaxWidth().widthIn(max = 900.dp)` never applied a cap at all, summary under each label, distinct icons (`AccountCircle`, plus `RelayIcons.Storage`, `Backup` and `Tune` drawn from Material path data, since only `material-icons-core` is a dependency). `settings:<PAGE>` keys kept |
 | U-09 | Done | "Jump to now" sits in the ruler's channel column over the date; the separate row above the guide is gone |
 | U-10 | Done | `showDurationIfKnown()` hides `exo_duration` and its "·" until the length is known |
 | F-06 | Done | `setControllerAnimationEnabled(false)` on TV; `controllerShown` removed; key routing uses `isControllerFullyVisible` |
