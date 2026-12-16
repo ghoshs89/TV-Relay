@@ -447,6 +447,41 @@ class SourcesDeviceTest {
         }
     }
 
+    /** A long list of copies: once scrolled down, "↑ Top" appears and brings the first copy back. */
+    @Test fun aLongSourcesListHasAWayBackToTheTop() {
+        configure()
+        val many = (1..30).map { i ->
+            Source("iptv:m:$i", Source.Origin.IPTV, "IPTV", Source.Kind.Iptv("$i"), MediaTraits(height = 1080), Source.Readiness.IPTV, "Copy number $i")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val state = SourcesState().apply {
+                    caps = DeviceCaps(dolbyVision = false, hevc = true, av1 = false)
+                    ranked = many
+                    open = true
+                }
+                activity.setContent {
+                    RelayTheme {
+                        Box(Modifier.fillMaxSize()) {
+                            SourcesSheet(state, season = null, episode = null, playIptv = {}, playResolved = { _, _, _ -> })
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Choose a source").assertIsDisplayed()
+            compose.onNodeWithText("↑ Top").assertDoesNotExist()
+            compose.onNodeWithTag("sources_list").performScrollToIndex(many.size - 1)
+            compose.waitForIdle()
+            compose.onNodeWithText("Copy number 30").assertIsDisplayed()
+            compose.onNodeWithText("↑ Top").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Copy number 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Copy number 1").assertIsDisplayed()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("↑ Top").fetchSemanticsNodes().isEmpty() }
+        }
+    }
+
     @Test fun sourcesSheetDisplaysRecommendedBadgeAndFilters() {
         val addons = listOf("$provider/addon-gallery")
         configure(addons)

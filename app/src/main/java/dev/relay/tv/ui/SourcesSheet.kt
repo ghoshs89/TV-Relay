@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -272,12 +275,30 @@ fun SourcesSheet(
     }
     val shown = remember(state.ranked, filter) { SourceGroups.apply(state.ranked, filter) }
     val hasRecommended = !filter.active && caps != null && SourceRank.recommendedIndex(shown, caps) == 0
-    TvDialog(close, width = 720.dp, scrollContent = false) {
+    // A long list: "Top" (and, on a TV, the first Back) returns to the first copy instead of pressing Up all the way.
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    val tv = rememberIsTv()
+    val toTop: () -> Unit = {
+        scope.launch {
+            listState.animateScrollToItem(0)
+            withFrameNanos { }
+            runCatching { first.requestFocus() }
+        }
+    }
+    val backOrClose: () -> Unit = {
+        if (tv && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) toTop() else close()
+    }
+    TvDialog(backOrClose, width = 720.dp, scrollContent = false) {
         val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
         val sheetTitle = if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
         if (short) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(sheetTitle, Modifier.weight(1f).padding(end = 8.dp), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (scrolled) {
+                    PillButton("↑ Top", toTop, key = "src:top", compact = true)
+                    Spacer(Modifier.width(6.dp))
+                }
                 PillButton("Source preferences", { prefsOpen = true }, key = "src:prefs", compact = true)
                 Spacer(Modifier.width(6.dp))
                 PillButton("Close", close, key = "src:close", compact = true)
@@ -285,6 +306,10 @@ fun SourcesSheet(
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(sheetTitle, Modifier.weight(1f).padding(end = 8.dp), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (scrolled) {
+                    PillButton("↑ Top", toTop, key = "src:top", compact = true)
+                    Spacer(Modifier.width(6.dp))
+                }
                 PillButton("Source preferences", { prefsOpen = true }, key = "src:prefs", compact = true)
             }
         }
@@ -296,7 +321,7 @@ fun SourcesSheet(
         } else if (!short) {
             state.report?.let { r -> searchedText(r)?.let { Text(it, fontSize = Type.small, color = Palette.dim) } }
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp).testTag("sources_list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp).testTag("sources_list"), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (shown.isEmpty() && state.ranked.isNotEmpty()) {
                 item(key = "none") {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

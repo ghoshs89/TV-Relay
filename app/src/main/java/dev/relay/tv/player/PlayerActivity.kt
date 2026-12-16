@@ -622,6 +622,19 @@ class PlayerActivity : ComponentActivity() {
         if (s.audioDelayMs != 0) AppLog.i("Player", "Lip-sync offset ${s.audioDelayMs} ms")
     }
 
+    /**
+     * Text over the picture with no box: a fade from the left (where the text starts) to clear, and a dark shadow
+     * under every character, so it reads on a bright scene and hides less of a dark one.
+     */
+    private fun readableOverVideo(t: TextView) {
+        t.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Palette.scrim.toArgb(), Palette.scrimSoft.toArgb(), Color.TRANSPARENT),
+        ).apply { cornerRadius = tvPx(10).toFloat() }
+        val d = resources.displayMetrics.density
+        t.setShadowLayer(2.5f * d, 0f, 1f * d, Color.BLACK)
+    }
+
     private fun buildViews() {
         val multi = !req.live && req.items.size > 1
         // Relay's own controls (layout/relay_player_controls.xml): no settings or subtitles button, so "Options"
@@ -665,7 +678,7 @@ class PlayerActivity : ComponentActivity() {
             textSize = 14f
             typeface = Typeface.MONOSPACE
             setPadding(tvPx(28), tvPx(14), tvPx(28), tvPx(14))
-            setBackgroundColor(Palette.badgeBg.toArgb())
+            readableOverVideo(this)
             visibility = View.GONE
         }
         channelsView = ComposeView(this).apply {
@@ -740,7 +753,7 @@ class PlayerActivity : ComponentActivity() {
             typeface = Typeface.MONOSPACE
             if (compactStats) setPadding(statsSide, tvPx(8), statsSide, tvPx(8))
             else setPadding(statsSide, tvPx(14), statsSide, tvPx(14))
-            setBackgroundColor(Palette.badgeBg.toArgb())
+            readableOverVideo(this)
             visibility = View.GONE
         }
         statsBadges = ComposeView(this).apply {
