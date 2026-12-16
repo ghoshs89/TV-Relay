@@ -8,6 +8,7 @@
 | Two crashes with only "Java crash" in the log | Almost certainly out of memory (a 264,000-title library near a 384 MB limit); writing the crash report needed memory too, so none was saved | A 2 MB reserve is freed first so the report is always written, with heap and native memory; the minute frame line also logs memory, to find the cause from the next log |
 | Android closed Relay after playback on a 2 GB TV (461 MB) | The new memory lines: heap 151 MB and native 35 MB on Home, then 230 MB and 119 MB a minute into a film, with the whole library still loaded | 40 MB player buffer below 3 GB of RAM; opening the player empties the picture cache (and the guide caches for films and episodes); closing it collects the freed memory before Home draws again. Emulator: 114 MB after playback, down from 154 MB |
 | Continue watching labels took three lines | Room reserved for the episode lines on every card | One line per card ("S1 E1 · Game of Thrones" for an episode) |
+| Titles under the cards wasted space; posters could show more | Text sat in a panel below each Continue watching picture | Continue watching titles sit on the picture over a dark fade (one line on phones). On a TV, a poster in a Home, Movies or Series row widens to its landscape picture and logo after focus rests on it for 1.2 s |
 
 ## Review batches 3 and 4
 
