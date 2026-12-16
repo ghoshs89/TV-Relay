@@ -328,6 +328,18 @@ class RelayApp : Application(), ImageLoaderFactory {
             .build()
     }
 
+    /**
+     * The player is opening over Home: let go of what Home can rebuild, so the library, the player's buffer and
+     * the decoders fit together. Decoded pictures (up to the image cache's share) are read back from disk when
+     * Home shows again; for a film or episode the guide caches go too (live TV's channel list uses them).
+     */
+    fun shedForPlayback(live: Boolean) {
+        val before = AppLog.memoryNow()
+        runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        if (!live && ::catalog.isInitialized) catalog.clearGuideCache()
+        AppLog.i("Memory", "Player opening: freed pictures${if (live) "" else " and guide caches"}; was $before, now ${AppLog.memoryNow()}")
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         val action = dev.relay.tv.data.MemoryTrim.apply(

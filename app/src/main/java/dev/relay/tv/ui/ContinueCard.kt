@@ -44,8 +44,6 @@ internal fun ContinueCard(
     options: () -> Unit,
     onFocused: () -> Unit,
     availableWidthDp: Float = if (tv) 960f else 411f,
-    /** See [ContinueCardContent]: the row holds an episode, so every card keeps room for its two lines. */
-    reserveEpisodeLines: Boolean = false,
 ) {
     val e = item.entry
     val r = hero.ref
@@ -75,7 +73,6 @@ internal fun ContinueCard(
         play = play,
         options = options,
         onFocused = onFocused,
-        reserveEpisodeLines = reserveEpisodeLines,
     )
 }
 
@@ -93,12 +90,6 @@ internal fun ContinueCardContent(
     play: () -> Unit,
     options: () -> Unit,
     onFocused: () -> Unit,
-    /**
-     * Keep the episode number line and the episode name line even when this card has none, so every card in a row
-     * is the same height. The whole card takes focus, and a taller card in the same row (an episode among films)
-     * counted as "below" the focused one: Down from the first card jumped along the row to it.
-     */
-    reserveEpisodeLines: Boolean = false,
 ) {
     val cardWidthDp = ContinueCardLayout.widthDp(availableWidthDp, tv)
     val density = LocalDensity.current
@@ -197,15 +188,14 @@ internal fun ContinueCardContent(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("continue_card_text"),
             ) {
-                val number = episode?.substringBefore(" · ")
-                val name = episode?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }
-                // An empty label still takes one line's height, which keeps the cards in a row level.
-                if (number != null || reserveEpisodeLines) Label(number.orEmpty(), false)
-                Label(title, true)
-                if (name != null || reserveEpisodeLines) Label(name.orEmpty(), false)
+                // One line on every card: "S1 E1 · Game of Thrones" for an episode (its name is in the hero above),
+                // the title for a film. Cards in a row are then one height, so Down leaves the row instead of jumping
+                // along it to a taller card (the whole card takes focus), and the text stays small under the picture.
+                val number = episode?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
+                Label(if (number != null) "$number · $title" else title, true)
             }
         }
     }

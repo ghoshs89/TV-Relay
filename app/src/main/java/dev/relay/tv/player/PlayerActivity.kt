@@ -391,6 +391,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = java.lang.ref.WeakReference(this)
+        app.shedForPlayback(live = app.pendingPlay?.live == true)
         val r = app.pendingPlay
         val lock = app.session.profileSwitchLock(app.store)
         if (r == null || r.items.isEmpty() || app.api.account == null ||
@@ -528,8 +529,10 @@ class PlayerActivity : ComponentActivity() {
             AppLog.i("Player", "Audio: output ${s.audioOutput}, boost ${s.volumeBoostDb} dB, night mode ${s.nightMode}")
         }
         val plan = BufferPlan.forLive(req.live)
-        val lowRam = (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
-        val capBytes = BufferPlan.targetBytes(DeviceTier.current, lowRam)
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRam = am?.isLowRamDevice == true
+        val totalRamMb = am?.let { ActivityManager.MemoryInfo().also(it::getMemoryInfo).totalMem shr 20 } ?: Long.MAX_VALUE
+        val capBytes = BufferPlan.targetBytes(DeviceTier.current, lowRam, totalRamMb)
         val loadBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(plan.minMs, plan.maxMs, plan.startMs, plan.afterStallMs)
         if (capBytes > 0) {
@@ -1586,7 +1589,7 @@ class PlayerActivity : ComponentActivity() {
         if (tuneStartedAt > 0) {
             val ms = SystemClock.elapsedRealtime() - tuneStartedAt
             tuneStartedAt = 0
-            val line = "First picture after $ms ms: ${currentItem()?.title}"
+            val line = "First picture after $ms ms: ${currentItem()?.title}; ${AppLog.memoryNow()}"
             if (ms > 1_500) AppLog.i("Player", line) else AppLog.d("Player", line)
             // A real measurement now exists, so the Sources list may weigh file size against it.
             if (::bandwidth.isInitialized) bandwidth.bitrateEstimate.takeIf { it > 0 }?.let { DeviceCapsProbe.measuredBandwidthBps = it }
@@ -2746,6 +2749,10 @@ class PlayerActivity : ComponentActivity() {
         if (::player.isInitialized) {
             player.removeListener(listener)
             player.release()
+            // The released buffer (up to the byte cap) and decoders are garbage now; collect them before Home
+            // draws its pictures again, so the process shrinks instead of peaking (Android closed Relay there).
+            Runtime.getRuntime().gc()
+            AppLog.i("Player", "Closed; ${AppLog.memoryNow()}")
         }
         val isKidsProfile = ::req.isInitialized && app.store.profiles.firstOrNull { it.id == req.profileId }?.kids != false
         if (::req.isInitialized && !isKidsProfile && app.store.settings.downloadDeleteWatched && req.downloadAccountId != null &&

@@ -526,7 +526,6 @@ fun HomeTab() {
         ContinueItem.build(eligibleHistory, next, dismissed)
     }
     val continueWatching = combined.take(20)
-    val cwHasEpisode = remember(continueWatching) { continueWatching.any { it.entry.kind == "episode" } }
     val recs = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
@@ -891,7 +890,7 @@ fun HomeTab() {
                         val focus = heroOfUpNext(app, u)
                         ContinueCard(item, focus, tv, "un:${u.key}", { play(item) }, {
                             selected = item.key
-                        }, { hero = focus }, availableWidthDp = availWidthDp, reserveEpisodeLines = true)
+                        }, { hero = focus }, availableWidthDp = availWidthDp)
                     }
                     row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = if (tv) "Hold OK: not interested" else null) { pick ->
                         RecCard(pick, "rec", width = posterWidth, onFocused = { hero = it }) { removal = it }
@@ -921,12 +920,7 @@ fun HomeTab() {
                         },
                     ) { item ->
                         val focus = heroOf(app, item.entry)
-                        // One episode in the row gives every card its two episode lines, so all cards are one height
-                        // and Down leaves the row instead of jumping along it to the taller card.
-                        ContinueCard(
-                            item, focus, tv, "cw:${item.key}", { play(item) }, { selected = item.key }, { hero = focus },
-                            availableWidthDp = availWidthDp, reserveEpisodeLines = cwHasEpisode,
-                        )
+                        ContinueCard(item, focus, tv, "cw:${item.key}", { play(item) }, { selected = item.key }, { hero = focus }, availableWidthDp = availWidthDp)
                     }
                     row == HomeLayout.FAV_CHANNELS -> Rail(HomeLayout.label(row), favChannels, key = { it.id }) { ch ->
                         ChannelTile(

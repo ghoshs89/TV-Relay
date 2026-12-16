@@ -97,4 +97,12 @@ class BufferPlanTest {
             ),
         )
     }
+
+    @Test
+    fun aStandardTvWithTwoGigabytesGetsTheSmallerCap() {
+        assertEquals(BufferPlan.SMALL_RAM_TV_BYTES, BufferPlan.targetBytes(DeviceTier.STANDARD, lowRam = false, totalRamMb = 1917))
+        assertEquals(BufferPlan.STANDARD_TV_BYTES, BufferPlan.targetBytes(DeviceTier.STANDARD, lowRam = false, totalRamMb = 3900))
+        assertEquals(BufferPlan.LOW_RAM_BYTES, BufferPlan.targetBytes(DeviceTier.STANDARD, lowRam = true, totalRamMb = 1917))
+        assertEquals(BufferPlan.UNBOUNDED_BYTES, BufferPlan.targetBytes(DeviceTier.fast(8, 120f), lowRam = false, totalRamMb = 1917))
+    }
 }
