@@ -233,7 +233,10 @@ class ReliabilityTest {
                     assertTrue("Rewound frames should show the earlier programme",
                         device.wait(Until.hasObject(By.textStartsWith("Earlier programme")), 5_000))
                     sendPlayerKey(scenario, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
-                    awaitPlayer(scenario, "Seeking in the buffer should resume playback") { it.isPlaying }
+                    // Back to live in the pause buffer must start within 15 s (it used to stall at the newest byte).
+                    awaitPlayer(scenario, "Seeking in the buffer should resume playback", timeoutMs = 15_000) {
+                        it.playbackState == androidx.media3.common.Player.STATE_READY && it.playWhenReady
+                    }
                 }
             }
         }

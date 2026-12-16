@@ -83,7 +83,11 @@ class HostHealth(val clock: () -> Long) {
  * Keyed by [scope] (the provider: its servers and user name) and the action, so another provider is never held up;
  * [clear] forgets everything (a refresh asked for by hand). Pure, so it is unit tested on a computer.
  */
-class ActionBreaker(private val clock: () -> Long) {
+class ActionBreaker(
+    private val clock: () -> Long,
+    /** Told once when an action is paused and once when the pause ends (for the log). */
+    private val onChange: (String) -> Unit = {},
+) {
     private class State(var failures: Int = 0, var until: Long = 0L)
 
     private val states = HashMap<String, State>()
@@ -99,6 +103,7 @@ class ActionBreaker(private val clock: () -> Long) {
             // The pause is over: the next request is a fresh try, and one more failure pauses again.
             s.until = 0L
             s.failures = TRIP_AFTER - 1
+            onChange("$action: pause over, asking the servers again")
         }
         return null
     }
@@ -110,6 +115,7 @@ class ActionBreaker(private val clock: () -> Long) {
         s.failures++
         if (s.failures < TRIP_AFTER) return false
         s.until = clock() + PAUSE_MS
+        onChange("$action failed on every server $TRIP_AFTER times in a row; not asking again for ${PAUSE_MS / 60_000} min")
         return true
     }
 
@@ -119,7 +125,12 @@ class ActionBreaker(private val clock: () -> Long) {
     }
 
     @Synchronized
-    fun clear() = states.clear()
+    fun clear() {
+        val now = clock()
+        val paused = states.filterValues { it.until > now }.keys.map { it.substringAfter('\u0000') }.distinct()
+        states.clear()
+        if (paused.isNotEmpty()) onChange("${paused.joinToString()}: pause cleared, asking the servers again")
+    }
 
     companion object {
         const val TRIP_AFTER = 3

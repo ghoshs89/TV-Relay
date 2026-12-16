@@ -266,7 +266,10 @@ jobs:
         # tasks up to date.
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon; then exit 0; fi
+            # The dependency report resolves debugAndroidTestRuntimeClasspath; building the test APKs then also
+            # downloads every artifact (the report alone fetches only metadata, and the 429s were on jars).
+            if ./gradlew :app:dependencies --configuration debugAndroidTestRuntimeClasspath --no-daemon -q > /dev/null &&
+              ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon; then exit 0; fi
             echo "::warning::Building the test APKs failed (attempt $attempt of 3)"
             [ "$attempt" = 3 ] && exit 1
             sleep 60
@@ -319,7 +322,10 @@ jobs:
         # tasks up to date.
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon; then exit 0; fi
+            # The dependency report resolves debugAndroidTestRuntimeClasspath; building the test APKs then also
+            # downloads every artifact (the report alone fetches only metadata, and the 429s were on jars).
+            if ./gradlew :app:dependencies --configuration debugAndroidTestRuntimeClasspath --no-daemon -q > /dev/null &&
+              ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon; then exit 0; fi
             echo "::warning::Building the test APKs failed (attempt $attempt of 3)"
             [ "$attempt" = 3 ] && exit 1
             sleep 60

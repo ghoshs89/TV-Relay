@@ -46,7 +46,7 @@ class XtreamApi(
     val health = HostHealth { System.currentTimeMillis() }
 
     /** Per-item requests that fail everywhere are paused for a while (see [ActionBreaker]). */
-    internal val breaker = ActionBreaker { health.clock() }
+    internal val breaker = ActionBreaker({ health.clock() }) { AppLog.w("Api", it) }
 
     /** Forgets paused requests, so the next of each is tried at once (a refresh asked for by hand). */
     fun clearPausedRequests() = breaker.clear()
@@ -128,13 +128,8 @@ class XtreamApi(
                     last = e
                 }
             }
-            if (itemAction && breaker.everyServerFailed(scope, action!!)) {
-                AppLog.w(
-                    "Api",
-                    "$action failed on every server ${ActionBreaker.TRIP_AFTER} times in a row; " +
-                        "not asking again for ${ActionBreaker.PAUSE_MS / 60_000} min",
-                )
-            }
+            // Logs one line itself when this pauses the action.
+            if (itemAction) breaker.everyServerFailed(scope, action!!)
             throw last ?: IOException("No server answered")
         }
 

@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit
 
 class ActionBreakerTest {
     private var now = 1_000_000L
-    private val breaker = ActionBreaker { now }
+    private val logged = mutableListOf<String>()
+    private val breaker = ActionBreaker({ now }) { logged += it }
     private val a = "http://a,http://b|user"
     private val b = "http://c|other"
 
@@ -38,6 +39,24 @@ class ActionBreakerTest {
         assertNull(breaker.pausedUntil(a, "get_short_epg"))
         // After the pause one more failure is enough to pause again; an answer resets the count.
         assertTrue(breaker.everyServerFailed(a, "get_short_epg"))
+    }
+
+    @Test fun oneLineWhenAPauseStartsAndOneWhenItEnds() {
+        repeat(3) { breaker.everyServerFailed(a, "get_short_epg") }
+        assertEquals(1, logged.size)
+        assertTrue(logged[0].startsWith("get_short_epg failed on every server"))
+        breaker.pausedUntil(a, "get_short_epg") // still paused: nothing new
+        assertEquals(1, logged.size)
+        now += ActionBreaker.PAUSE_MS
+        breaker.pausedUntil(a, "get_short_epg")
+        assertEquals("get_short_epg: pause over, asking the servers again", logged[1])
+        // A refresh by hand during a pause says so too; with nothing paused it says nothing.
+        repeat(3) { breaker.everyServerFailed(a, "get_vod_info") }
+        breaker.clear()
+        assertEquals("get_vod_info: pause cleared, asking the servers again", logged.last())
+        val before = logged.size
+        breaker.clear()
+        assertEquals(before, logged.size)
     }
 
     @Test fun anAnswerResetsTheCount() {
@@ -93,6 +112,34 @@ class ActionBreakerTest {
                 api.clearPausedRequests()
                 try { api.getJson(epg) } catch (_: IOException) {}
                 assertTrue(primary.requestCount + backup.requestCount > asked + 1)
+            }
+        }
+    }
+
+    /** Switching from a provider whose guide requests are paused to a healthy one is never held up. */
+    @Test fun aPauseNeverHoldsUpAnotherProvider() = runBlocking {
+        MockWebServer().use { failing ->
+            MockWebServer().use { healthy ->
+                failing.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+                }
+                healthy.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest) = MockResponse().setBody("""{"epg_listings":[]}""")
+                }
+                val api = XtreamApi(OkHttpClient.Builder().readTimeout(10, TimeUnit.SECONDS).build()) { "Relay test" }
+                api.account = Account("Failing", listOf(failing.url("/").toString().trimEnd('/')), "demo", "demo")
+                val epg = mapOf("action" to "get_short_epg", "stream_id" to "1", "limit" to "2")
+                repeat(ActionBreaker.TRIP_AFTER) { try { api.getJson(epg) } catch (_: IOException) {} }
+                assertTrue(try { api.getJson(epg); false } catch (e: IOException) { e.message.orEmpty().contains("paused") })
+                // Another provider: same action, asked at once and answered.
+                api.account = Account("Healthy", listOf(healthy.url("/").toString().trimEnd('/')), "demo", "demo")
+                assertTrue(api.getJson(epg).toString().contains("epg_listings"))
+                assertEquals(1, healthy.requestCount)
+                // The same servers under another user name are another provider too.
+                api.account = Account("Failing", listOf(failing.url("/").toString().trimEnd('/')), "other", "demo")
+                val before = failing.requestCount
+                try { api.getJson(epg) } catch (_: IOException) {}
+                assertEquals(before + 1, failing.requestCount)
             }
         }
     }

@@ -609,6 +609,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             }
             snapGen.incrementAndGet() // the saved copy is about to be out of date; a pending save of it is pointless
             withContext(Dispatchers.IO) { synchronized(filesLock) { CatalogParser.commit(staging, dir) } }
+            AppLog.i("Catalog", "Committed the new lists; memory ${memory()}")
             applyParsed(fresh, from = LoadSteps.CHECK_END, reuse = true)
             AppLog.i(
                 "Catalog",

@@ -27,9 +27,11 @@ data class ContinueItem(val entry: WatchEntry, val next: UpNext.Item? = null) {
          * finished: autoplay started the next one and the viewer left. That episode is where the series stands,
          * so Continue watching offers it (from the start) instead of losing the series from both rows.
          *
-         * A quick look at an earlier episode must not take its place: when both entries carry their season and
-         * episode ("S1 E8 · …"), the started one has to come after the finished one, at any distance in time.
-         * Without those numbers, it has to have started within [AUTOPLAY_WINDOW_MS] of the finish, as autoplay does.
+         * A quick look at another episode must not take its place: when both entries carry their season and
+         * episode ("S1 E8 · …"), the started one has to be the very next episode after the finished one (the next
+         * in the season, or the first of the next season), at any distance in time, because that is where the
+         * series stands. Without those numbers, it has to have started within [AUTOPLAY_WINDOW_MS] of the finish,
+         * as autoplay does. (Watch history keeps no play-queue position, so there is no third signal.)
          */
         internal fun startedAfterFinished(history: List<WatchEntry>): Set<String> =
             history.asSequence()
@@ -42,7 +44,7 @@ data class ContinueItem(val entry: WatchEntry, val next: UpNext.Item? = null) {
                     if (newest.inProgress || newest.finished || !before.finished) return@mapNotNull null
                     val newestAt = EpisodeOrder.of(newest.subtitle)
                     val beforeAt = EpisodeOrder.of(before.subtitle)
-                    val follows = if (newestAt != null && beforeAt != null) EpisodeOrder.isAfter(newestAt, beforeAt)
+                    val follows = if (newestAt != null && beforeAt != null) EpisodeOrder.isNext(newestAt, beforeAt)
                     else newest.updated - before.updated in 0..AUTOPLAY_WINDOW_MS
                     newest.key.takeIf { follows }
                 }.toSet()

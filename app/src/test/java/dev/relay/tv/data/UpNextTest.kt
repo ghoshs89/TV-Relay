@@ -50,6 +50,16 @@ class UpNextTest {
         assertEquals(setOf("ep:e8"), ContinueItem.startedAfterFinished(finished + he(8, 4_000, 7 * 60_000L + 2 * 3_600_000L)))
     }
 
+    @Test fun onlyTheVeryNextEpisodeCounts() {
+        val finished = (1..7).map { he(it, 1000_000, it * 60_000L) }
+        // Jumping ahead to E10 for a few seconds is not autoplay.
+        assertTrue(ContinueItem.startedAfterFinished(finished + he(10, 4_000, 7 * 60_000L + 5_000)).isEmpty())
+        // After a finale, the first episode of the next season is next.
+        val finale = h("ep:f", 9, 1000_000, 1_000L).copy(subtitle = "S1 E10 · Finale")
+        val premiere = h("ep:p", 9, 4_000, 2_000L).copy(subtitle = "S2 E1 · Premiere")
+        assertEquals(setOf("ep:p"), ContinueItem.startedAfterFinished(listOf(finale, premiere)))
+    }
+
     @Test fun aQuickLookAtAnEarlierEpisodeNeverTakesOver() {
         val finished = (1..7).map { he(it, 1000_000, it * 60_000L) }
         // E2 opened a minute after finishing E7, then left: not offered, and the row keeps no card for it.

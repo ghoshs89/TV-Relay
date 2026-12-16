@@ -14,7 +14,10 @@ object EpisodeOrder {
         return season to episode
     }
 
-    /** True when [a] comes after [b] in watching order (a later season, or a later episode of the same one). */
-    fun isAfter(a: Pair<Int, Int>, b: Pair<Int, Int>): Boolean =
-        a.first > b.first || (a.first == b.first && a.second > b.second)
+    /**
+     * True when [a] is the episode that follows [b]: the next one in the same season, or the first of the next
+     * season (after a finale). What autoplay opens; an earlier episode, or one further ahead, is not.
+     */
+    fun isNext(a: Pair<Int, Int>, b: Pair<Int, Int>): Boolean =
+        (a.first == b.first && a.second == b.second + 1) || (a.first == b.first + 1 && a.second == 1)
 }
