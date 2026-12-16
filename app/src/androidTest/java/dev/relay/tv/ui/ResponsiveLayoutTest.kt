@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -56,6 +58,31 @@ class ResponsiveLayoutTest {
         val scales = listOf(1.0f, 1.3f, 1.5f, 2.0f)
         for ((w, tv) in widths) {
             for (s in scales) add(ViewportCase(w, tv, s))
+        }
+    }
+
+    /** Posters carry no text under them; a poster with no picture shows its name on the card itself. */
+    @Test fun postersHaveNoTextUnderThemAndNameTheMissingPicture() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    dev.relay.tv.ui.RelayTheme {
+                        Box(Modifier.wrapContentSize().testTag("poster_host")) {
+                            dev.relay.tv.ui.PosterCard(
+                                "EN - Quiet Harbour (2019)", image = null, onClick = {}, key = "test:poster",
+                                width = 150.dp, subtitle = "2019",
+                            )
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            val host = compose.onNodeWithTag("poster_host").fetchSemanticsNode().boundsInRoot
+            // The card is the whole poster: 2:3, nothing below it.
+            assertEquals("poster height must be just the picture", 150f * 1.5f, host.height / compose.density.density, 2f)
+            val name = compose.onNodeWithText("Quiet Harbour", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("the name must sit on the card ($name inside $host)", name.top >= host.top - 1f && name.bottom <= host.bottom + 1f)
+            compose.onNodeWithContentDescription("Quiet Harbour, 2019").assertExists()
         }
     }
 

@@ -51,6 +51,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import dev.relay.tv.RelayApp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -1027,17 +1029,25 @@ fun PosterCard(
                 else Modifier.onFocusChanged { hasFocus = it.hasFocus }.bringIntoViewRequester(bringer),
             ),
     ) {
+        // The poster shows the name; the details page has the rest. Screen readers get the name and year here.
+        val described = listOfNotNull(shown, subtitle).joinToString(", ")
         Focusable(
             onClick,
-            if (wide == null) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxWidth().height(cardHeight),
+            (if (wide == null) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxWidth().height(cardHeight))
+                .semantics { contentDescription = described },
             key = key,
             focusRequester = focusRequester, onFocused = onFocused, onLongClick = onLongClick,
         ) { _ ->
             Box(Modifier.fillMaxSize().background(Palette.surface2)) {
-                Text(
-                    initials(shown), Modifier.align(Alignment.Center), color = Palette.dim,
-                    fontSize = Type.headline, fontWeight = FontWeight.Bold,
-                )
+                // No picture (or it failed): the name on the card, since nothing is written under it any more.
+                var failed by remember(image) { mutableStateOf(false) }
+                if (image.isNullOrBlank() || failed) {
+                    Text(
+                        shown, Modifier.align(Alignment.Center).padding(10.dp), color = Palette.text,
+                        fontSize = Type.body, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (!image.isNullOrBlank()) {
                     val ctx = LocalContext.current
                     val w = with(LocalDensity.current) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
@@ -1051,6 +1061,8 @@ fun PosterCard(
                         contentDescription = null,
                         contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().padding(if (fit) 14.dp else 0.dp),
+                        onError = { failed = true },
+                        onSuccess = { failed = false },
                     )
                 }
                 val art = wideArt
@@ -1094,11 +1106,6 @@ fun PosterCard(
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(shown, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = Type.caption, color = Palette.text)
-        if (subtitle != null) {
-            Text(subtitle.clip(140), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
         }
     }
 }
