@@ -1,5 +1,23 @@
 # Relay: what the plans did, and what they found out
 
+## Review batches 1 and 2 (after the functional and UI audit)
+
+The audit is in [`TV_RELAY_REVIEW.md`](../TV_RELAY_REVIEW.md); each batch's status table there lists file by file what changed. In short:
+
+| Area | Now |
+|---|---|
+| Guide | Cells show compact times ("11–11:30 PM", or the start below 45 minutes); the focused cell shows the whole range. "Jump to now" sits in the time ruler |
+| Live TV | "List" and "Guide" chips replace the one "✓ List view" toggle |
+| Sources | Each copy's state has its own mark (filled dot, ring, dashed ring) and a legend that matches |
+| Settings (TV) | One readable column, each summary under its label, a distinct icon per page |
+| Player | No "00:00" for a stream of unknown length; the controls show without a fade on TV; the log says when a player closes before its first picture |
+| Live pause buffer | Fast-forward near live goes live 5 s behind the newest data instead of stalling |
+| Continue watching | A briefly started episode counts only if it is the very next one (or, without episode numbers, started within 10 minutes) |
+| Library refresh | Superseded lists are released stage by stage; TVs clear the image memory cache first |
+| Provider requests | Error statuses log one line; a guide or details request failing on every server 3 times in a row pauses for 5 minutes, per provider |
+| Home | No longer redraws every minute |
+| CI | Download retries, Google's Maven Central mirror, test APKs built before the emulator starts |
+
 ## Plan 11: fixes after 2.0.305 on a real TV
 
 Reported from an onn 4K Pro with its log and backup.
