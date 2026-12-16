@@ -25,6 +25,7 @@ object AppLog {
     private const val RING_SIZE = 1500
     private const val MAX_FILE_BYTES = 512L * 1024
     private const val MAX_CRASH_BYTES = 64 * 1024
+    private const val CRASH_RESERVE_BYTES = 2 * 1024 * 1024
     const val SAVE_WINDOW_MS = 24L * 3600_000
 
     private val ring = ArrayDeque<String>(RING_SIZE)
@@ -151,20 +152,52 @@ object AppLog {
     private val QUERY_SECRET = Regex("(?i)\\b(username|password|api_key|apikey|token)=[^&\\s]+")
     private val BEARER = Regex("(?i)Bearer\\s+\\S+")
 
+    /**
+     * Java heap in use of its limit, and native heap: "heap 301/384 MB, native 212 MB". Native holds decoded
+     * pictures and the player's buffers, so a climb there doesn't show in the heap figure.
+     */
+    fun memoryNow(): String {
+        val rt = Runtime.getRuntime()
+        val used = (rt.totalMemory() - rt.freeMemory()) shr 20
+        val native = android.os.Debug.getNativeHeapAllocatedSize() shr 20
+        return "heap $used/${rt.maxMemory() shr 20} MB, native $native MB"
+    }
+
+    /**
+     * Freed first when the app crashes, so the crash can still be written when memory has run out. Without it
+     * an out-of-memory crash left no crash.txt at all (building the report needed memory too), and the log
+     * only said "Java crash".
+     */
+    @Volatile private var crashReserve: ByteArray? = null
+
     private fun installCrashHandler() {
+        crashReserve = ByteArray(CRASH_RESERVE_BYTES)
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, ex ->
+            crashReserve = null
             try {
-                val text = buildString {
-                    append("Crash on thread ${thread.name} at ${Date()}\n")
-                    append(redact(Log.getStackTraceString(ex)))
-                    append("\nRecent activity:\n")
-                    recent().takeLast(80).forEach { append(it).append('\n') }
-                }
-                crashFile?.writeText(text.take(MAX_CRASH_BYTES))
+                writeCrash(thread, ex)
             } catch (_: Throwable) {
+                // Last try: the exception and where it happened, nothing else.
+                try {
+                    crashFile?.writeText("Crash on thread ${thread.name}: $ex\n" + ex.stackTrace.take(30).joinToString("\n") { "    at $it" })
+                } catch (_: Throwable) {
+                }
             }
             previousHandler?.uncaughtException(thread, ex)
         }
+    }
+
+    private fun writeCrash(thread: Thread, ex: Throwable) {
+        val oom = generateSequence(ex) { it.cause }.any { it is OutOfMemoryError }
+        val text = buildString {
+            append("Crash on thread ${thread.name} at ${Date()}\n")
+            append("Memory: ").append(runCatching { memoryNow() }.getOrDefault("unknown")).append('\n')
+            append(redact(Log.getStackTraceString(ex)))
+            append("\nRecent activity:\n")
+            // Out of memory: fewer lines, so the report itself fits in what was freed.
+            recent().takeLast(if (oom) 30 else 80).forEach { append(it).append('\n') }
+        }
+        crashFile?.writeText(text.take(MAX_CRASH_BYTES))
     }
 }

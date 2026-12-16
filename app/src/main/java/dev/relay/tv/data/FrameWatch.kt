@@ -49,7 +49,8 @@ object FrameWatch {
 
     private fun report(onlyIfSlow: Boolean) {
         val s = stats.take() ?: return
-        val line = s.text(label)
+        // Memory beside the frames: a crash from running out of memory then shows its climb in the log beforehand.
+        val line = s.text(label) + "; " + AppLog.memoryNow()
         if (s.over32 > 0 || (s.highRefresh && s.late > 0) || !onlyIfSlow) AppLog.i("Frames", line) else AppLog.d("Frames", line)
     }
 }
