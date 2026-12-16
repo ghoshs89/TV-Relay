@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * The "behind live" bar over the video. Phones get -10s, +30s and Live buttons; TVs use the
@@ -28,7 +30,7 @@ class TimeshiftBar(
     private val bar = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(0xDD0B1220.toInt())
+        setBackgroundColor(Palette.overlay.toArgb())
         visibility = View.GONE
         addView(text)
         if (touchControls) {
@@ -36,7 +38,7 @@ class TimeshiftBar(
                 addView(
                     TextView(context).apply {
                         this.text = label
-                        setTextColor(0xFF3DDC97.toInt())
+                        setTextColor(Palette.accent.toArgb())
                         textSize = 16f
                         setPadding(context.tvPx(28), context.tvPx(16), context.tvPx(28), context.tvPx(16))
                         isFocusable = false

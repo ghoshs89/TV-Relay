@@ -10,10 +10,10 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.security.SecureRandom
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -46,7 +46,7 @@ class CompanionServer(
 ) {
     private val token: String = randomToken()
     private var socket: ServerSocket? = null
-    private val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "relay-companion").apply { isDaemon = true } }
+    private var acceptor: LanAcceptor? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** The address to show as a QR code, or null if there's no network. */
@@ -65,21 +65,11 @@ class CompanionServer(
         }
         socket = server
         url = "http://$ip:${server.localPort}/$token/"
-        Thread({
-            while (!server.isClosed) {
-                val client = try {
-                    server.accept()
-                } catch (_: Exception) {
-                    break
-                }
-                try {
-                    pool.execute { serve(client) }
-                } catch (_: Exception) {
-                    // The page is closing: turn the phone away instead of crashing.
-                    try { client.close() } catch (_: Exception) {}
-                }
-            }
-        }, "relay-companion-accept").apply { isDaemon = true }.start()
+        // Up to MAX_ACTIVE requests at once; any more are closed at once instead of queueing behind them.
+        acceptor = LanAcceptor(server, MAX_ACTIVE, "relay-companion", onTurnedAway = { n ->
+            // 1, 2, 4, 8…: enough to see it happened without one line per connection.
+            if (n and (n - 1) == 0) AppLog.w("Companion", "Busy: turned away $n connection(s) so far")
+        }) { serve(it) }.also { it.start() }
         AppLog.i("Companion", "Phone page open on port ${server.localPort}")
         return url
     }
@@ -90,19 +80,35 @@ class CompanionServer(
         } catch (_: Exception) {
         }
         socket = null
-        pool.shutdownNow()
+        acceptor?.stop()
+        acceptor = null
         AppLog.i("Companion", "Phone page closed")
     }
 
     // ---------- HTTP ----------
 
+    /**
+     * The request line and headers must all arrive within [HEAD_TIMEOUT_MS]. Only a path this page
+     * answers (its secret code, or pairing) earns the longer [BODY_TIMEOUT_MS] for the body and answer.
+     */
     private fun serve(s: Socket) {
         try {
-            s.soTimeout = 15_000
             s.use { sock ->
-                val req = LanHttp.read(sock, BufferedInputStream(sock.getInputStream()), MAX_BODY) ?: return
+                sock.soTimeout = HEAD_TIMEOUT_MS
+                val raw = LanHttp.Deadline(sock.getInputStream(), HEAD_TIMEOUT_MS.toLong())
+                val input = BufferedInputStream(raw)
+                val head = LanHttp.readHead(input) ?: return
+                if (!pathAllowed(head.path, token)) {
+                    respond(sock, 404, "text/plain", "Not found".toByteArray())
+                    return
+                }
+                raw.clear()
+                sock.soTimeout = BODY_TIMEOUT_MS
+                val req = LanHttp.finish(sock, input, head, MAX_BODY) ?: return
                 route(sock, req.method, req.path, req.body)
             }
+        } catch (_: SocketTimeoutException) {
+            AppLog.i("Companion", "Closed a connection that sent nothing in time")
         } catch (e: Exception) {
             AppLog.w("Companion", "Request failed", e)
         }
@@ -298,6 +304,7 @@ class CompanionServer(
         <section><h2>Backup</h2>
         <p class="hint">Profiles, favourites, history, channel groups and settings. Your login, PINs and API keys aren't included.</p>
         <a class="button" href="/$token/backup.json" download="relay-backup.json">Download backup</a>
+        <p class="hint">$TRANSFER_NOTE</p>
         <p class="hint">To include selected keys, prepare a password-protected backup in Relay on the TV first.</p>
         <a class="button" href="/$token/backup.relay" download="relay-backup.relay">Download prepared encrypted backup</a></section>
 
@@ -325,6 +332,18 @@ class CompanionServer(
     companion object {
         private const val PREFERRED_PORT = 8787
         private const val MAX_BODY = 4 * 1024 * 1024
+        internal const val HEAD_TIMEOUT_MS = 3_000
+        internal const val BODY_TIMEOUT_MS = 15_000
+        internal const val MAX_ACTIVE = 8
+
+        /** Shown beside the backup button. */
+        internal const val TRANSFER_NOTE =
+            "The file goes straight from the TV to this phone over your home network, as plain HTTP (not encrypted), " +
+                "and only while the QR code is showing on the TV."
+
+        /** Paths that get past the header read: this page's secret code, or pairing (which checks its own seal). */
+        internal fun pathAllowed(path: String, token: String): Boolean =
+            path.startsWith("/pair/") || path == "/$token" || path.startsWith("/$token/")
 
         internal const val CSS = """
             body{margin:0;background:#0b1220;color:#e8eef7;font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif}

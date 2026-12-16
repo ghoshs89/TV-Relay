@@ -171,7 +171,7 @@ fun UpdateDialog() {
 
 @Composable
 private fun Title(text: String) {
-    Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+    Text(text, fontSize = Type.headline, fontWeight = FontWeight.Bold, color = Palette.text)
 }
 
 @Composable

@@ -104,7 +104,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -119,24 +118,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-object Palette {
-    /** Neutral near-black theme; navy looks very blue on TVs in vivid picture modes. */
-    var neutral by mutableStateOf(false)
-
-    val bg: Color get() = if (neutral) Color(0xFF0D0E11) else Color(0xFF0B1220)
-    val surface: Color get() = if (neutral) Color(0xFF17191D) else Color(0xFF141E30)
-    val surface2: Color get() = if (neutral) Color(0xFF262A31) else Color(0xFF1E2B45)
-    val accent = Color(0xFF3DDC97)
-    val accent2 = Color(0xFF6CB4FF)
-    val text = Color(0xFFE8EEF7)
-    val dim: Color get() = if (neutral) Color(0xFF9AA1AC) else Color(0xFF8A98B0)
-    val danger = Color(0xFFFF6B6B)
-    val avatars = listOf(
-        Color(0xFF3DDC97), Color(0xFF6CB4FF), Color(0xFFFFB454),
-        Color(0xFFFF7AA8), Color(0xFFB78CFF), Color(0xFF5CE1E6),
-    )
-}
 
 @Composable
 fun RelayTheme(content: @Composable () -> Unit) {
@@ -994,7 +975,7 @@ fun PosterCard(
             Box(Modifier.fillMaxSize().background(Palette.surface2)) {
                 Text(
                     initials(shown), Modifier.align(Alignment.Center), color = Palette.dim,
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    fontSize = Type.headline, fontWeight = FontWeight.Bold,
                 )
                 if (!image.isNullOrBlank()) {
                     val ctx = LocalContext.current
@@ -1017,7 +998,7 @@ fun PosterCard(
                         Modifier
                             .align(Alignment.TopStart)
                             .padding(6.dp)
-                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                            .background(Palette.badgeBg, RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                         color = Color.White, fontSize = Type.label, fontWeight = FontWeight.Bold,
                     )
@@ -1027,7 +1008,7 @@ fun PosterCard(
                         Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
-                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                            .background(Palette.badgeBg, RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1041,7 +1022,7 @@ fun PosterCard(
                 if (progress != null) {
                     Box(
                         Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp)
-                            .background(Color(0x88000000)),
+                            .background(Palette.scrim),
                     ) {
                         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Palette.accent))
                     }
@@ -1088,13 +1069,13 @@ fun <T> Rail(
                 .then(if (anchor == null) Modifier else Modifier.onSizeChanged { host.fallbackTopPx = it.height.toFloat() + rowTopPadPx }),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Text(title, Modifier.weight(1f, fill = false), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            Text(title, Modifier.weight(1f, fill = false), fontSize = Type.title, fontWeight = FontWeight.SemiBold, color = Palette.text)
             if (headerAction != null) {
                 Spacer(Modifier.width(12.dp))
                 headerAction()
             }
             if (hint != null) {
-                Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = 13.sp, color = Palette.dim)
+                Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = Type.caption, color = Palette.dim)
             }
         }
         val rowContent: @Composable () -> Unit = {
@@ -1422,12 +1403,12 @@ fun ChannelTile(
                 Box(
                     Modifier
                         .fillMaxSize(0.72f)
-                        .background(Color(0xFFF2F5FA), RoundedCornerShape(12.dp))
+                        .background(Palette.logoTile, RoundedCornerShape(12.dp))
                         .padding(8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // Initials stay visible until the logo actually loads, so a broken logo never leaves a blank tile.
-                    if (!logoOk) Text(initials(title), color = Color(0xFF5B6B85), fontSize = Type.heading, fontWeight = FontWeight.Bold)
+                    if (!logoOk) Text(initials(title), color = Palette.logoInitials, fontSize = Type.heading, fontWeight = FontWeight.Bold)
                     if (!ch.logo.isNullOrBlank() && !LogoFailures.has(ch.logo)) {
                         AsyncImage(
                             model = ch.logo, contentDescription = null, contentScale = ContentScale.Fit,

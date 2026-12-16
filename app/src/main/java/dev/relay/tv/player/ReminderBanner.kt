@@ -10,6 +10,8 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import dev.relay.tv.data.Reminder
 import dev.relay.tv.ui.ReminderCenter
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * The "programme starting" banner over the video. It hides itself after 30 seconds; OK (TV) or a
@@ -31,7 +33,7 @@ class ReminderBanner(
         setTextColor(Color.WHITE)
         textSize = 18f
         setPadding(context.tvPx(32), context.tvPx(20), context.tvPx(32), context.tvPx(20))
-        setBackgroundColor(0xEEB8462E.toInt())
+        setBackgroundColor(Palette.alertBg.toArgb())
         visibility = View.GONE
         isFocusable = false
         setOnClickListener { shown?.let { watch(it) } }

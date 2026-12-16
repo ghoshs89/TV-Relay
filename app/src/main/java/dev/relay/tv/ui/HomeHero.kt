@@ -167,7 +167,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             when (val f = focus) {
                 is HeroFocus.Title -> TitleText(f, info, compact, featured, height)
                 is HeroFocus.Live -> LiveText(f.channel)
-                null -> Text("Relay", color = Palette.accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                null -> Text("Relay", color = Palette.accent, fontSize = Type.hero, fontWeight = FontWeight.ExtraBold)
             }
         }
     }
@@ -183,7 +183,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = if (featured) Alignment.Center else Alignment.CenterStart, modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)).widthIn(max = 320.dp))
     } else {
         Text(
-            parts.title.clip(160), color = Palette.text, fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.ExtraBold,
+            parts.title.clip(160), color = Palette.text, fontSize = if (compact) Type.heading else Type.hero, fontWeight = FontWeight.ExtraBold,
             maxLines = if (featured && height >= 310.dp) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
         )
     }
@@ -215,16 +215,16 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         // The TV hero is 30% of the screen: two lines under the title, the ratings on the first beside the facts
         // (as many as fit, whole), so the first row of cards and the start of the next show below it.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (hasRatings) {
                 if (meta.isNotEmpty()) Spacer(Modifier.width(16.dp))
                 RatingsRow(saved, info?.rating, Modifier.weight(1f, fill = false), compact = true, maxLines = 1)
             }
         }
-        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     } else {
-        if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotEmpty()) Text(meta, color = Palette.text, fontSize = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (hasRatings) {
             Spacer(Modifier.height(4.dp))
             RatingsRow(saved, info?.rating, compact = true)
@@ -234,7 +234,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
     if (plot != null && !compact) {
         BoxWithConstraints(Modifier.padding(top = 5.dp).fillMaxWidth()) {
             val lines = with(LocalDensity.current) { (constraints.maxHeight / 20.sp.toPx()).toInt().coerceIn(0, 3) }
-            if (lines > 0) Text(plot, color = Palette.text.copy(alpha = 0.9f), fontSize = 15.sp,
+            if (lines > 0) Text(plot, color = Palette.text.copy(alpha = 0.9f), fontSize = Type.body,
                 maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
         }
     }
@@ -251,7 +251,7 @@ private fun LiveText(ch: Channel) {
     epgLoaded
     val nn = app.catalog.nowNext(ch.id)
     val fmt = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
-    Text(name.clip(160), color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(name.clip(160), color = Palette.text, fontSize = Type.hero, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(6.dp))
     val now = nn?.first
     val next = nn?.second

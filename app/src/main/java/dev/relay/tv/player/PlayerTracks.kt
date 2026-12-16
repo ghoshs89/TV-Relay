@@ -12,6 +12,8 @@ import androidx.media3.ui.SubtitleView
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.PlayItem
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * Audio and subtitle languages, the per-series memory of what the viewer picked, and how
@@ -81,8 +83,8 @@ class PlayerTracks(private val app: RelayApp) {
             setApplyEmbeddedFontSizes(false)
             setStyle(
                 CaptionStyleCompat(
-                    if (s.subYellow) 0xFFFFE14D.toInt() else Color.WHITE,
-                    if (s.subBox) 0x99000000.toInt() else Color.TRANSPARENT,
+                    if (s.subYellow) Palette.subtitleYellow.toArgb() else Color.WHITE,
+                    if (s.subBox) Palette.scrim.toArgb() else Color.TRANSPARENT,
                     Color.TRANSPARENT,
                     if (s.subBox) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
                     Color.BLACK,

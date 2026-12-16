@@ -131,7 +131,7 @@ fun JoinSyncDialog(onDismiss: () -> Unit, onJoined: () -> Unit) {
                 fontSize = Type.small, color = Palette.dim, lineHeight = 20.sp,
             )
             code?.let {
-                Text(spaced(it), fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
+                Text(spaced(it), fontSize = Type.display, fontWeight = FontWeight.Bold, color = Palette.accent)
                 Text("The other screen shows the same six digits. If it doesn't, close this window.", fontSize = Type.small, color = Palette.dim)
             }
             PillButton("Paste pairing link on this device", {
@@ -220,7 +220,7 @@ fun AddScreenDialog(onDismiss: () -> Unit) {
         val s = chosen
         if (ag != null && s != null) {
             Text("Does ${s.name} show this code?", fontSize = Type.body, color = Palette.text)
-            Text(spaced(ag.code), fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
+            Text(spaced(ag.code), fontSize = Type.display, fontWeight = FontWeight.Bold, color = Palette.accent)
             Text(
                 "Only send if the six digits are the same on both screens. Then press Join on the other screen.",
                 fontSize = Type.small, color = Palette.dim,

@@ -13,7 +13,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Channel
@@ -111,7 +110,7 @@ fun ReminderDialog(r: Reminder) {
             Spacer(Modifier.width(8.dp))
             Text("Starting now", fontSize = Type.body, color = Palette.accent, fontWeight = FontWeight.SemiBold)
         }
-        Text(r.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(r.title, fontSize = Type.headline, fontWeight = FontWeight.Bold, color = Palette.text)
         Text("on ${r.channelName}", fontSize = Type.bodyLarge, color = Palette.dim)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton("Watch", { ReminderCenter.watch(ctx, r) }, focusRequester = first, primary = true)

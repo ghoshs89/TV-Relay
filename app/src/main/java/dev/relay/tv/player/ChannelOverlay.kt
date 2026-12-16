@@ -37,7 +37,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.PlayItem
@@ -84,7 +83,7 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPre
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.horizontalGradient(0f to Color(0xEE000000), 0.45f to Color(0x99000000), 0.7f to Color.Transparent))
+            .background(Brush.horizontalGradient(0f to Palette.scrimStrong, 0.45f to Palette.scrim, 0.7f to Color.Transparent))
             // A tap on the picture beside the list closes it (phones and tablets).
             .then(
                 if (onClose == null) Modifier
@@ -130,17 +129,17 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPre
                         Row(
                             Modifier
                                 .fillMaxSize()
-                                .background(if (f) Palette.surface2 else if (playing) Palette.surface else Color(0x66000000))
+                                .background(if (f) Palette.surface2 else if (playing) Palette.surface else Palette.scrimSoft)
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(item.subtitle ?: "", Modifier.width(44.dp), color = Palette.dim, fontSize = Type.caption)
                             Box(
-                                Modifier.size(width = 58.dp, height = 38.dp).background(Color(0xFFF2F5FA), RoundedCornerShape(6.dp)),
+                                Modifier.size(width = 58.dp, height = 38.dp).background(Palette.logoTile, RoundedCornerShape(6.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 LogoImage(item.image, Modifier.fillMaxSize().padding(3.dp)) {
-                                    Text(initials(item.title), color = Color(0xFF5B6B85), fontSize = Type.label, fontWeight = FontWeight.Bold)
+                                    Text(initials(item.title), color = Palette.logoInitials, fontSize = Type.label, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Spacer(Modifier.width(12.dp))
@@ -164,7 +163,7 @@ fun ChannelOverlay(items: List<PlayItem>, current: Int, profileId: String, onPre
                         scaleOnFocus = 1.05f,
                     ) { f ->
                         Box(
-                            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Color(0x66000000)),
+                            Modifier.fillMaxSize().background(if (f) Palette.surface2 else Palette.scrimSoft),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(if (fav) "★" else "☆", color = if (fav) Palette.accent else Palette.dim, fontSize = Type.title)

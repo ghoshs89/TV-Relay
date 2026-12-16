@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 
 /** True on Android TV / Google TV. */
@@ -203,7 +202,7 @@ private fun RowScope.Key(
             Text(
                 label,
                 color = if (f) Color.Black else if (accent) Palette.accent else Palette.text,
-                fontSize = if (small) 13.sp else 17.sp,
+                fontSize = if (small) Type.caption else Type.bodyLarge,
                 fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
             )

@@ -23,7 +23,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.relay.tv.data.AppLog
 import kotlinx.coroutines.launch
@@ -162,7 +161,7 @@ fun SendReportDialog(onDismiss: () -> Unit) {
         if (sentCode != null) {
             Text(
                 "Report sent · #$sentCode",
-                fontSize = 24.sp,
+                fontSize = Type.headline,
                 fontWeight = FontWeight.Bold,
                 color = Palette.accent,
             )

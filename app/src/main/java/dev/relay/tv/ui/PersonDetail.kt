@@ -76,13 +76,13 @@ fun PersonDetailScreen(person: Tmdb.Person) {
         Column(Modifier.padding(horizontal = side).widthIn(max = 880.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Box(Modifier.size(116.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Palette.dim, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(initials(person.name), color = Palette.dim, fontSize = Type.hero, fontWeight = FontWeight.Bold)
                     if (photo != null) {
                         AsyncImage(photo, person.name, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(info?.name?.ifBlank { person.name } ?: person.name, color = Palette.text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(info?.name?.ifBlank { person.name } ?: person.name, color = Palette.text, fontSize = Type.hero, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(6.dp))
                     val subtitle = buildList {
                         info?.knownFor?.let { add(it) }
@@ -109,7 +109,7 @@ fun PersonDetailScreen(person: Tmdb.Person) {
                     bio,
                     person.name,
                     maxLines = 4,
-                    fontSize = 15.sp,
+                    fontSize = Type.body,
                     lineHeight = 22.sp,
                     key = "person:bio",
                 )

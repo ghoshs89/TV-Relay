@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Channel
@@ -411,11 +410,11 @@ private fun GuideRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(width = 44.dp, height = 30.dp).background(Color(0xFFF2F5FA), RoundedCornerShape(4.dp)),
+                    Modifier.size(width = 44.dp, height = 30.dp).background(Palette.logoTile, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     LogoImage(ch.logo, Modifier.fillMaxSize().padding(2.dp)) {
-                        Text(initials(title), color = Color(0xFF5B6B85), fontSize = Type.label, fontWeight = FontWeight.Bold)
+                        Text(initials(title), color = Palette.logoInitials, fontSize = Type.label, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.width(8.dp))

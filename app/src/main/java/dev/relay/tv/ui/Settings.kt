@@ -59,7 +59,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.BuildConfig
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.HomeLayout
@@ -1588,7 +1587,7 @@ private fun StepperDialog(
     TvDialog(onDismiss) {
         Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(hint, fontSize = Type.small, color = Palette.dim)
-        Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
+        Text(value, fontSize = Type.hero, fontWeight = FontWeight.Bold, color = Palette.accent)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("−", onMinus, focusRequester = first)
             PillButton("+", onPlus)

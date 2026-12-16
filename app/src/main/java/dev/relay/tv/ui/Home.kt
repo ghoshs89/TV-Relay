@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.HomeLayout
 import dev.relay.tv.data.Episode
@@ -374,7 +373,7 @@ fun HomeScreen() {
                     CircularProgressIndicator(color = Palette.accent)
                     Spacer(Modifier.height(16.dp))
                     Text("Loading your channels and library…", color = Palette.dim)
-                    catalog.progress?.let { Text(it.text, color = Palette.text, fontSize = 18.sp) }
+                    catalog.progress?.let { Text(it.text, color = Palette.text, fontSize = Type.subtitle) }
                     Text("Large playlists can take a few minutes on a TV the first time.", color = Palette.dim, fontSize = Type.caption)
                 }
             }
@@ -384,7 +383,7 @@ fun HomeScreen() {
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp)
-                        .background(Color(0xF0B8462E), RoundedCornerShape(10.dp))
+                        .background(Palette.alertBg, RoundedCornerShape(10.dp))
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     color = Color.White, fontSize = Type.bodyLarge, fontWeight = FontWeight.SemiBold,
                 )
@@ -430,7 +429,7 @@ private fun ErrorBar(message: String, onRetry: () -> Unit, onDismiss: () -> Unit
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp)
-            .background(Color(0xEE3A1D24), RoundedCornerShape(10.dp))
+            .background(Palette.dangerBg, RoundedCornerShape(10.dp))
             .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

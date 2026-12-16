@@ -481,10 +481,10 @@ internal fun stateLabel(r: Source.Readiness): String = when (r) {
 }
 
 private fun stateColor(r: Source.Readiness): Color = when (r) {
-    Source.Readiness.READY -> Color(0xFF2E9E6A)
-    Source.Readiness.NEEDS_FETCH -> Color(0xFFB7791F)
-    Source.Readiness.UNVERIFIED -> Color(0xFF5A6475)
-    Source.Readiness.IPTV -> Color(0xFF3B6EA8)
+    Source.Readiness.READY -> Palette.statusReady
+    Source.Readiness.NEEDS_FETCH -> Palette.statusFetch
+    Source.Readiness.UNVERIFIED -> Palette.statusUnverified
+    Source.Readiness.IPTV -> Palette.statusIptv
 }
 
 @Composable
@@ -496,9 +496,9 @@ private fun StateChip(r: Source.Readiness, modifier: Modifier = Modifier) {
 
 /** The dot a copy is drawn with: green Ready (IPTV copies too), amber Download first, grey Unverified. */
 private fun dotColor(d: SourceGroups.Dot): Color = when (d) {
-    SourceGroups.Dot.READY -> Color(0xFF2E9E6A)
-    SourceGroups.Dot.NEEDS_FETCH -> Color(0xFFB7791F)
-    SourceGroups.Dot.UNVERIFIED -> Color(0xFF5A6475)
+    SourceGroups.Dot.READY -> Palette.statusReady
+    SourceGroups.Dot.NEEDS_FETCH -> Palette.statusFetch
+    SourceGroups.Dot.UNVERIFIED -> Palette.statusUnverified
 }
 
 private fun dotLabel(d: SourceGroups.Dot): String = when (d) {

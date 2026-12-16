@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.relay.tv.RelayApp
@@ -140,7 +139,7 @@ internal fun ContinueCardContent(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .testTag("continue_card_badge"),
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = Type.caption,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -160,7 +159,7 @@ internal fun ContinueCardContent(
                             "•••",
                             Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(5.dp),
                             color = Color.White,
-                            fontSize = 15.sp,
+                            fontSize = Type.body,
                         )
                     }
                 }
@@ -176,7 +175,7 @@ internal fun ContinueCardContent(
                                 .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
                                 .padding(4.dp),
                             color = Color.White,
-                            fontSize = 12.sp,
+                            fontSize = Type.label,
                         )
                     }
                 }
@@ -202,7 +201,7 @@ internal fun ContinueCardContent(
 
 @Composable
 private fun Label(value: String, primary: Boolean) {
-    Text(value, color = if (primary) Color.White else Color(0xffdedede),
-        fontSize = if (primary) 17.sp else 13.sp, fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium,
+    Text(value, color = if (primary) Color.White else Palette.onImage,
+        fontSize = if (primary) Type.bodyLarge else Type.caption, fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

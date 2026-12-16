@@ -128,11 +128,11 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
 
     val intro: @Composable () -> Unit = {
         Text(
-            "Relay", fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, color = Palette.accent,
+            "Relay", fontSize = Type.wordmark, fontWeight = FontWeight.ExtraBold, color = Palette.accent,
             maxLines = 1, softWrap = false,
         )
         Spacer(Modifier.height(8.dp))
-        Text("Sign in with the Xtream Codes details from your provider.", fontSize = 19.sp, color = Palette.text)
+        Text("Sign in with the Xtream Codes details from your provider.", fontSize = Type.subtitle, color = Palette.text)
     }
     val help: @Composable () -> Unit = {
         Text(
@@ -246,7 +246,7 @@ fun ProfilesScreen(onPick: (Profile) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("Who's watching?", fontSize = if (narrow) 30.sp else 40.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+            Text("Who's watching?", fontSize = if (narrow) Type.hero else Type.display, fontWeight = FontWeight.Bold, color = Palette.text)
             Spacer(Modifier.height(if (narrow) 24.dp else 40.dp))
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(
@@ -327,7 +327,7 @@ private fun ProfileTile(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Focusable(onClick, Modifier.size(size), shape = CircleShape, focusRequester = focusRequester, scaleOnFocus = 1.1f) { _ ->
             Box(Modifier.fillMaxSize().background(color), contentAlignment = Alignment.Center) {
-                Text(initials(name).ifEmpty { "?" }, fontSize = if (size < 120.dp) 36.sp else 46.sp, fontWeight = FontWeight.Bold, color = Palette.bg)
+                Text(initials(name).ifEmpty { "?" }, fontSize = if (size < 120.dp) Type.hero else Type.display, fontWeight = FontWeight.Bold, color = Palette.bg)
                 if (locked) {
                     Icon(
                         Icons.Filled.Lock, null, tint = Palette.bg,
@@ -337,7 +337,7 @@ private fun ProfileTile(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(name, color = Palette.text, fontSize = 18.sp)
+        Text(name, color = Palette.text, fontSize = Type.subtitle)
         if (kids) Text("Kids", color = Palette.accent, fontSize = Type.caption)
     }
 }
@@ -352,7 +352,7 @@ fun AddProfileDialog(nextColor: Int, onDismiss: () -> Unit, onSave: (Profile) ->
     val fr = remember { FocusRequester() }
     InitialFocus(fr)
     TvDialog(onDismiss) {
-        Text("New profile", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text("New profile", fontSize = Type.headline, fontWeight = FontWeight.Bold, color = Palette.text)
         TvTextField(name, { name = it.take(20) }, "Name", Modifier.fillMaxWidth(), focusRequester = fr)
         TvTextField(
             pin, { pin = it.filter(Char::isDigit).take(8) }, "PIN (optional, digits)", Modifier.fillMaxWidth(),

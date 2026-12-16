@@ -457,3 +457,14 @@ To re-check visually after the next run with screenshots:
 | Player, phone | `phone-paused.jpg` | The same controls at phone size, nothing cut off at the bottom |
 | Options panel | `audio-info.jpg` | "Options" panel with Switch source first and the new Playback speed row |
 | Home after an update (device only) | none | Recommendation rows present on the first frame after relaunch, no rows sliding in |
+
+## Batch 4 status
+
+### Commit A: LAN hardening and design tokens
+
+Local checks: 1,128 unit tests run with 0 failed (4 new in `LanHardeningTest`, 4 in `DesignTokensTest`); device tests compile; lint 24 issues, 0 critical.
+
+| ID | Status | What changed |
+|---|---|---|
+| F-07 | Done | The request line and headers must all arrive within 3 s. That is a deadline for the whole head (`LanHttp.Deadline`), not only per read, so a client dripping one byte at a time can't hold a worker. Only a path the page answers (its secret code, or `/pair/`) gets the 15 s timeout for the body and the answer (`CompanionServer.pathAllowed`). Connections go to a cached thread pool through `LanAcceptor`, with up to 8 at once (`Semaphore(8)`, `tryAcquire`). Any more are closed at once, so the accept loop never waits; a log line at the 1st, 2nd, 4th, 8th… turned away. Every answer carries `Referrer-Policy: no-referrer`. The backup section says the file goes over the home network as plain HTTP, only while the QR code is showing. `PlayOnTv` keeps its own two-thread pool: it only takes sealed commands, and F-07 didn't cover it |
+| U-11 | Done | `Type` gains `subtitle` 18, `headline` 24, `hero` 28, `display` 40 and `wordmark` 54. `Palette` moves to `ui/Palette.kt` and gains the shared overlay colours:<br>• `scrimSoft`, `scrim`, `badgeBg` and `scrimStrong` (black at 40, 60, 80 and 93%);<br>• `overlay`, `overlayStrong` and `overlayButton`, derived from `bg` and `surface2`, so the neutral theme now reaches the player's panels;<br>• `alertBg`, `dangerBg`, `live`, `logoTile`, `logoInitials`, the four source-status colours, `textSoft`, `onImage` and `subtitleYellow`.<br>IMDb, TMDB, Trakt and Rotten Tomatoes colours live in `ui/BrandColors.kt`. Every `fontSize = N.sp` (including conditional ones), `Color(0x…)` and View `0x…toInt()` under `ui/` and `player/` now uses a token: 34 sizes and 66 colours. Sizes moved to the nearest step; the two 11 sp labels went up to 12 sp, per `Type`'s own rule. `DesignTokensTest` fails on any new literal outside `Type.kt`, `Palette.kt` and `BrandColors.kt`, and checks that the scale climbs and that the overlays follow the theme |

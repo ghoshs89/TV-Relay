@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.ProviderNames
 import dev.relay.tv.data.EpgEntry
@@ -189,7 +188,7 @@ fun SearchTab() {
                     Text(
                         if (ui.query.isEmpty()) "Search channels, movies, series" else ui.query + "▏",
                         color = if (ui.query.isEmpty()) Palette.dim else Palette.text,
-                        fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = Type.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(12.dp))

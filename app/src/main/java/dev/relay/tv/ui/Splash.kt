@@ -21,14 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.BuildConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,7 +47,7 @@ fun SplashScreen(onDone: () -> Unit) {
             RelayMark(Modifier.size(140.dp), draw.value)
             Spacer(Modifier.height(18.dp))
             Text(
-                "Relay", fontSize = 54.sp, fontWeight = FontWeight.ExtraBold, color = Palette.text,
+                "Relay", fontSize = Type.wordmark, fontWeight = FontWeight.ExtraBold, color = Palette.text,
                 modifier = Modifier.graphicsLayer { alpha = fade.value },
             )
             Text(
@@ -105,9 +103,8 @@ fun RelayMark(modifier: Modifier, progress: Float) {
         val dot = ((progress - 0.75f) / 0.25f).coerceIn(0f, 1f)
         if (dot > 0f) {
             drawCircle(Palette.bg, radius = 6.75f * u * dot, center = at(55f, 19f))
-            drawCircle(LiveRed, radius = 5.5f * u * dot, center = at(55f, 19f))
+            drawCircle(Palette.live, radius = 5.5f * u * dot, center = at(55f, 19f))
         }
     }
 }
 
-private val LiveRed = Color(0xFFFF5A4E)

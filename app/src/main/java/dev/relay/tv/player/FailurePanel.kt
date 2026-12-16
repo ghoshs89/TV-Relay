@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * The panel over the video when a stream can't be recovered: what went wrong, a hint, and
@@ -29,10 +31,10 @@ class FailurePanel(
         textSize = 18f
         setPadding(context.tvPx(40), context.tvPx(20), context.tvPx(40), context.tvPx(20))
         setTextColor(Color.WHITE)
-        setBackgroundColor(0xFF1E2B45.toInt())
+        setBackgroundColor(Palette.surface2.toArgb())
         isFocusable = true
         setOnFocusChangeListener { v, focused ->
-            v.setBackgroundColor(if (focused) 0xFF3DDC97.toInt() else 0xFF1E2B45.toInt())
+            v.setBackgroundColor(if (focused) Palette.accent.toArgb() else Palette.surface2.toArgb())
             (v as TextView).setTextColor(if (focused) Color.BLACK else Color.WHITE)
         }
         setOnClickListener { onClick() }
@@ -45,7 +47,7 @@ class FailurePanel(
         setPadding(0, 0, 0, context.tvPx(8))
     }
     private val hint = TextView(context).apply {
-        setTextColor(0xFFB8C2D3.toInt())
+        setTextColor(Palette.textSoft.toArgb())
         textSize = 15f
         gravity = Gravity.CENTER
         maxWidth = 900
@@ -76,7 +78,7 @@ class FailurePanel(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setPadding(context.tvPx(56), context.tvPx(44), context.tvPx(56), context.tvPx(44))
-        setBackgroundColor(0xEE0B1220.toInt())
+        setBackgroundColor(Palette.overlayStrong.toArgb())
         visibility = View.GONE
         addView(title)
         addView(hint)

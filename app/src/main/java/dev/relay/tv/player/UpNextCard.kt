@@ -7,6 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 /** When the end-of-film card appears and what it offers. Pure, so the rules can be tested. */
 object UpNextRules {
@@ -46,9 +48,9 @@ class UpNextCard(private val context: Context, private val tv: Boolean, private 
         textSize = if (tv) 18f else 15f
         setPadding(context.tvPx(32), context.tvPx(20), context.tvPx(32), context.tvPx(20))
         background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(0xEE14171C.toInt())
+            setColor(Palette.overlayStrong.toArgb())
             cornerRadius = context.tvPx(14).toFloat()
-            setStroke(context.tvPx(3), 0xFF3DDC97.toInt())
+            setStroke(context.tvPx(3), Palette.accent.toArgb())
         }
         maxWidth = (context.resources.displayMetrics.widthPixels * 0.42f).toInt()
         visibility = View.GONE

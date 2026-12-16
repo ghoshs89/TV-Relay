@@ -40,7 +40,7 @@ fun LoadingBackdrop(image: String?, title: String, subtitle: String?, live: Bool
                 AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color(0x99000000), Color(0xCC000000), Color(0xEE000000))),
+                        Brush.verticalGradient(listOf(Palette.scrim, Palette.badgeBg, Palette.scrimStrong)),
                     ),
                 )
             }

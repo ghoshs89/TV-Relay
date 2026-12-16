@@ -32,14 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Score
 
 /** Colours for poster badges, and the tipped popcorn tub (no spilled-popcorn logo file was available). */
-val RtRed = Color(0xFFE5482D)
-val RtGreen = Color(0xFF5BB85D)
-private val Popcorn = Color(0xFFF5C451)
 
 /**
  * A picture bundled in the app's assets folder (rating logos ship as SVG files there so one
@@ -120,12 +116,12 @@ private fun RatingEntry(source: RatingSource, pct: Int, compact: Boolean) {
         RatingLogo(source, pct, compact)
         Spacer(Modifier.width(7.dp))
         val tint = when (source) {
-            RatingSource.Imdb -> Color(0xffffd255)
-            RatingSource.Tmdb -> Color(0xff54def1)
-            RatingSource.Trakt -> Color(0xffff7a84)
+            RatingSource.Imdb -> BrandColors.imdb
+            RatingSource.Tmdb -> BrandColors.tmdb
+            RatingSource.Trakt -> BrandColors.trakt
             else -> Palette.text
         }
-        Text(source.text(pct), color = tint, fontSize = if (compact) 15.sp else Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(source.text(pct), color = tint, fontSize = Type.body, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -157,7 +153,7 @@ private fun NameChip(name: String) {
         Modifier
             .border(BorderStroke(1.dp, Palette.dim), RoundedCornerShape(4.dp))
             .padding(horizontal = 5.dp, vertical = 1.dp),
-        color = Palette.dim, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+        color = Palette.dim, fontSize = Type.label, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
     )
 }
 
@@ -204,13 +200,13 @@ private fun PopcornMark(full: Boolean) {
             close()
         }
         if (!full) {
-            drawPath(tub, RtGreen)
+            drawPath(tub, BrandColors.tomatoGreen)
             return@Canvas
         }
-        drawCircle(Popcorn, w * 0.16f, Offset(w * 0.32f, h * 0.34f))
-        drawCircle(Popcorn, w * 0.18f, Offset(w * 0.52f, h * 0.24f))
-        drawCircle(Popcorn, w * 0.16f, Offset(w * 0.70f, h * 0.34f))
-        drawPath(tub, RtRed)
+        drawCircle(BrandColors.popcorn, w * 0.16f, Offset(w * 0.32f, h * 0.34f))
+        drawCircle(BrandColors.popcorn, w * 0.18f, Offset(w * 0.52f, h * 0.24f))
+        drawCircle(BrandColors.popcorn, w * 0.16f, Offset(w * 0.70f, h * 0.34f))
+        drawPath(tub, BrandColors.tomatoRed)
     }
 }
 
@@ -220,5 +216,5 @@ fun posterScore(kind: String, id: Int): Pair<String, Color>? {
     val s = app.store.settings
     if (!s.posterScores || s.ratingsKey.isBlank()) return null
     val c = app.ratings.saved("$kind:$id")?.critics ?: return null
-    return "$c%" to if (c >= 60) RtRed else RtGreen
+    return "$c%" to if (c >= 60) BrandColors.tomatoRed else BrandColors.tomatoGreen
 }

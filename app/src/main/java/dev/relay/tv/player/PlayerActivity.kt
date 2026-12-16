@@ -96,6 +96,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import dev.relay.tv.ui.Palette
+import androidx.compose.ui.graphics.toArgb
 
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
@@ -639,7 +641,7 @@ class PlayerActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
             textSize = 20f
             setPadding(tvPx(36), tvPx(18), tvPx(36), tvPx(18))
-            setBackgroundColor(0xDD0B1220.toInt())
+            setBackgroundColor(Palette.overlay.toArgb())
             visibility = View.GONE
         }
         pauseTitle = TextView(this).apply {
@@ -648,17 +650,17 @@ class PlayerActivity : ComponentActivity() {
             setPadding(tvPx(20), tvPx(12), tvPx(20), tvPx(12))
             maxWidth = (resources.displayMetrics.widthPixels * 0.66f).toInt()
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xD914171C.toInt())
+                setColor(Palette.overlay.toArgb())
                 cornerRadius = tvPx(8).toFloat()
             }
             visibility = View.GONE
         }
         infoView = TextView(this).apply {
-            setTextColor(0xFFE8EEF7.toInt())
+            setTextColor(Palette.text.toArgb())
             textSize = 14f
             typeface = Typeface.MONOSPACE
             setPadding(tvPx(28), tvPx(14), tvPx(28), tvPx(14))
-            setBackgroundColor(0xC0000000.toInt())
+            setBackgroundColor(Palette.badgeBg.toArgb())
             visibility = View.GONE
         }
         channelsView = ComposeView(this).apply {
@@ -728,12 +730,12 @@ class PlayerActivity : ComponentActivity() {
         val compactStats = !isTv && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val statsSide = if (compactStats) tvPx(16) else tvPx(20)
         statsView = TextView(this).apply {
-            setTextColor(0xFFE8EEF7.toInt())
+            setTextColor(Palette.text.toArgb())
             textSize = if (compactStats) 10f else 12f
             typeface = Typeface.MONOSPACE
             if (compactStats) setPadding(statsSide, tvPx(8), statsSide, tvPx(8))
             else setPadding(statsSide, tvPx(14), statsSide, tvPx(14))
-            setBackgroundColor(0xCC000000.toInt())
+            setBackgroundColor(Palette.badgeBg.toArgb())
             visibility = View.GONE
         }
         statsBadges = ComposeView(this).apply {
@@ -842,7 +844,7 @@ class PlayerActivity : ComponentActivity() {
             isFocusable = false
             setPadding(tvPx(36), tvPx(20), tvPx(36), tvPx(24))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xDD0B1220.toInt())
+                setColor(Palette.overlay.toArgb())
                 cornerRadius = tvPx(12).toFloat()
             }
             addView(seekHudText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -2744,8 +2746,8 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         /** Stats for nerds stays on for the rest of the session once turned on. */
         @Volatile var statsOnThisSession = false
-        private val TOP_IDLE = 0xCC1E2B45.toInt()
-        private val TOP_FOCUSED = 0xFF3DDC97.toInt()
+        private val TOP_IDLE get() = Palette.overlayButton.toArgb()
+        private val TOP_FOCUSED get() = Palette.accent.toArgb()
 
         /** The player on screen, if any (for "Play on TV" handing over to this screen). Main thread. */
         var current: java.lang.ref.WeakReference<PlayerActivity>? = null

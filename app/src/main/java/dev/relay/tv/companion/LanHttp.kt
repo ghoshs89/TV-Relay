@@ -1,9 +1,15 @@
 package dev.relay.tv.companion
 
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 
 /** The few pieces of plain HTTP that Relay's small home-network servers share (the phone page and Play on TV). */
 object LanHttp {
@@ -48,6 +54,11 @@ object LanHttp {
      */
     fun read(sock: Socket, input: InputStream, maxBody: Int): Request? {
         val head = readHead(input) ?: return null
+        return finish(sock, input, head, maxBody)
+    }
+
+    /** The checks and body read of [read], for a caller that has already read and looked at [head]. */
+    fun finish(sock: Socket, input: InputStream, head: Head, maxBody: Int): Request? {
         if (head.length < 0 || head.length > maxBody) {
             respond(sock, 413, "text/plain", "Too large".toByteArray())
             return null
@@ -128,6 +139,17 @@ object LanHttp {
     }
 
     fun respond(sock: Socket, code: Int, type: String, bytes: ByteArray, extra: String = "") {
+        val out = sock.getOutputStream()
+        out.write(responseHead(code, type, bytes.size, extra).toByteArray())
+        out.write(bytes)
+        out.flush()
+    }
+
+    /**
+     * The status line and headers of every answer. `Referrer-Policy: no-referrer` keeps the secret path
+     * out of the Referer header if a page ever links elsewhere.
+     */
+    internal fun responseHead(code: Int, type: String, length: Int, extra: String = ""): String {
         val status = when (code) {
             200 -> "OK"
             202 -> "Accepted"
@@ -138,12 +160,8 @@ object LanHttp {
             413 -> "Payload Too Large"
             else -> "Error"
         }
-        val head = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
-            "Cache-Control: no-store\r\n${extra}Connection: close\r\n\r\n"
-        val out = sock.getOutputStream()
-        out.write(head.toByteArray())
-        out.write(bytes)
-        out.flush()
+        return "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: $length\r\n" +
+            "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n${extra}Connection: close\r\n\r\n"
     }
 
     fun readLine(input: InputStream): String? {
@@ -167,5 +185,92 @@ object LanHttp {
             off += r
         }
         return if (off == n) out else out.copyOf(off)
+    }
+
+    /**
+     * An input stream that gives up once [ms] have passed since it was made, whatever the socket's
+     * per-read timeout says, so a client that sends one byte just inside each timeout can't hold a
+     * reader for ever. [clear] lifts the limit (for a body that may take longer).
+     */
+    class Deadline(inner: InputStream, ms: Long, private val now: () -> Long = System::nanoTime) : FilterInputStream(inner) {
+        private var until: Long = now() + ms * 1_000_000
+
+        fun clear() {
+            until = Long.MAX_VALUE
+        }
+
+        private fun check() {
+            if (until != Long.MAX_VALUE && now() - until > 0) throw SocketTimeoutException("Request took too long")
+        }
+
+        override fun read(): Int {
+            check()
+            return super.read()
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            check()
+            return super.read(b, off, len)
+        }
+    }
+}
+
+/**
+ * Accepts connections on [server] and hands each to [serve] on its own thread, at most [maxActive] at
+ * once. A connection beyond that is closed straight away, so the accept loop never waits and a handful
+ * of idle connections from elsewhere on the network can't stop the page answering for long.
+ */
+class LanAcceptor(
+    private val server: ServerSocket,
+    private val maxActive: Int,
+    private val name: String,
+    private val onTurnedAway: (count: Int) -> Unit = {},
+    private val serve: (Socket) -> Unit,
+) {
+    private val slots = Semaphore(maxActive)
+    private val pool: ExecutorService = Executors.newCachedThreadPool { r -> Thread(r, name).apply { isDaemon = true } }
+    private var turnedAway = 0
+
+    fun start() {
+        Thread({
+            while (!server.isClosed) {
+                val client = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    break
+                }
+                if (!slots.tryAcquire()) {
+                    turnedAway++
+                    closeQuietly(client)
+                    onTurnedAway(turnedAway)
+                    continue
+                }
+                try {
+                    pool.execute {
+                        try {
+                            serve(client)
+                        } finally {
+                            closeQuietly(client)
+                            slots.release()
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Closing: turn the connection away instead of crashing.
+                    slots.release()
+                    closeQuietly(client)
+                }
+            }
+        }, "$name-accept").apply { isDaemon = true }.start()
+    }
+
+    fun stop() {
+        pool.shutdownNow()
+    }
+
+    private fun closeQuietly(s: Socket) {
+        try {
+            s.close()
+        } catch (_: Exception) {
+        }
     }
 }

@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.HomeLayout
@@ -342,7 +341,7 @@ fun SetupScreen(onDone: () -> Unit) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Set up your library · step ${step + 1} of 2", fontSize = Type.small, color = Palette.dim)
             if (step == 0) {
-                Text("Your languages", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+                Text("Your languages", fontSize = Type.hero, fontWeight = FontWeight.Bold, color = Palette.text)
                 Text(
                     "Lists, search and the guide put these first, in this order. Other languages still appear, lower down. " +
                         "Languages marked Home row get a \"New in\" row on Home.",
@@ -354,7 +353,7 @@ fun SetupScreen(onDone: () -> Unit) {
                     PillButton("Skip setup", { finish(false) })
                 }
             } else {
-                Text("Live TV countries", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+                Text("Live TV countries", fontSize = Type.hero, fontWeight = FontWeight.Bold, color = Palette.text)
                 Text(
                     "Untick countries you never watch to shorten Live TV. You can show them again any time in " +
                         "Settings → Manage categories.",

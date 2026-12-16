@@ -330,7 +330,7 @@ A restore validates the whole file before replacing your data. A damaged backup,
 
 Treat backups as personal because they include viewing history. Phone companion backups omit the external guide address because it can contain a provider login.
 
-Open **Settings → Backup & phone → Phone companion** to manage the library, remove add-ons, download logs, or transfer a backup from a phone on the same Wi-Fi. A restore needs confirmation on the TV. The page closes with the TV dialog. To save credentials on your phone, choose **Prepare encrypted backup** on the TV, then download the prepared file from the phone page. Enter the password on the TV when restoring an encrypted backup.
+Open **Settings → Backup & phone → Phone companion** to manage the library, remove add-ons, download logs, or transfer a backup from a phone on the same Wi-Fi. A restore needs confirmation on the TV. The page closes with the TV dialog. To save credentials on your phone, choose **Prepare encrypted backup** on the TV, then download the prepared file from the phone page. Enter the password on the TV when restoring an encrypted backup. The page is plain HTTP on your home network and only answers while the QR code is on the TV screen; it serves up to eight requests at once and drops a connection that doesn't send its request within 3 seconds.
 
 Both the phone companion page and the Play on TV receiver answer only requests addressed to the TV's own address and port, and reject cross-site browser posts, so a web page open on another device can't reach them.
 
@@ -772,6 +772,7 @@ flowchart TB
 | `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
 | `sync/` | Keeps screens the same through one encrypted file; also pairing a new screen, and Play on TV: on a TV with Relay open it listens on the home network for a phone of the same household. |
 | `companion/` | A scoped web server for backup transfer, library editing, add-on removal and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
+| `ui/Type`, `ui/Palette`, `ui/BrandColors` | The text scale and colours every screen uses. Screens don't write their own sizes or hex colours (`DesignTokensTest` checks); other companies' rating colours live in `BrandColors`. |
 | `telemetry/` | Sends opt-in daily usage rollups and user-triggered, scrubbed crash and diagnostic log uploads to the optional Cloudflare Worker (`tools/telemetry-worker/`). |
 | `update/` | Compares the installed build number with the latest GitHub Release (or pre-release, when opted in), verifies the downloaded package and signing key, and installs the APK. |
 | `tv/` | Puts movies and episodes in progress on the Google TV home screen; choosing one opens Relay at `relay://resume`. |

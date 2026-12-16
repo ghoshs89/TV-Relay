@@ -423,7 +423,7 @@ fun MovieDetailScreen(m: Movie) {
                     } else if (plot != null) {
                         PlotBlock(
                             plot, m.name, maxLines = if (compact) 3 else 4,
-                            fontSize = if (compact) 15.sp else 17.sp, lineHeight = if (compact) 22.sp else 25.sp, key = "md:plot",
+                            fontSize = if (compact) Type.body else Type.subtitle, lineHeight = if (compact) 22.sp else 25.sp, key = "md:plot",
                         )
                     }
                     info?.director?.let { Text("Director: $it", color = Palette.dim, fontSize = Type.small, modifier = Modifier.padding(top = 12.dp)) }
@@ -928,7 +928,7 @@ fun SeriesDetailScreen(s: Series) {
                     if (plot != null) {
                         PlotBlock(
                             plot, s.name, maxLines = if (compact) 3 else 4,
-                            fontSize = if (compact) 14.sp else 16.sp, lineHeight = if (compact) 20.sp else 23.sp, key = "sd:plot",
+                            fontSize = if (compact) Type.small else Type.bodyLarge, lineHeight = if (compact) 20.sp else 23.sp, key = "sd:plot",
                         )
                     }
                 }
@@ -1109,7 +1109,7 @@ private fun CompactActionBar(actions: List<CompactAction>) {
                     Text(
                         a.label,
                         color = if (a.active) Palette.accent else Palette.dim,
-                        fontSize = 11.sp,
+                        fontSize = Type.label,
                         fontWeight = if (a.active) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
@@ -1201,7 +1201,7 @@ private fun TitleOrLogo(name: String, logo: String?, compact: Boolean) {
         )
     } else {
         Text(
-            displayTitle(name), fontSize = if (compact) 26.sp else 40.sp, fontWeight = FontWeight.ExtraBold,
+            displayTitle(name), fontSize = if (compact) Type.headline else Type.display, fontWeight = FontWeight.ExtraBold,
             color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 30.sp else 46.sp,
         )
     }
@@ -1230,7 +1230,7 @@ private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix:
         Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(96.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
             Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 4.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(84.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(initials(p.name), color = Palette.dim, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(initials(p.name), color = Palette.dim, fontSize = Type.heading, fontWeight = FontWeight.Bold)
                     if (p.photo != null) {
                         AsyncImage(p.photo, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     }
