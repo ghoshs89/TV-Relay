@@ -188,12 +188,18 @@ internal fun ContinueCardContent(
                         .padding(start = 12.dp, end = 12.dp, bottom = if (inProgress) 12.dp else 9.dp)
                         .testTag("continue_card_text"),
                 ) {
-                    // "S2 E10", the series, then the episode's name; a film is just its title.
+                    // TV: "S2 E10", the series, then the episode's name; a film is just its title. A phone's card is
+                    // too short for three lines under its time-left badge (320 dp at large text), so there it is one
+                    // line: "S2 E10 · The Rainmaker".
                     val number = episode?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
                     val name = episode?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }
-                    if (number != null) Label(number, false)
-                    Label(title, true)
-                    if (name != null) Label(name, false)
+                    if (tv) {
+                        if (number != null) Label(number, false)
+                        Label(title, true)
+                        if (name != null) Label(name, false)
+                    } else {
+                        Label(if (number != null) "$number · $title" else title, true)
+                    }
                 }
                 if (inProgress) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Palette.scrim)) {
