@@ -259,6 +259,8 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
      * leaving a screen doesn't cancel it halfway.
      */
     suspend fun load(force: Boolean = false) {
+        // A refresh asked for by hand tries every kind of request again, paused or not.
+        if (force) api.clearPausedRequests()
         guide?.ensureLoaded()
         val wait = loadLocked(force)
         if (wait > 0) {
@@ -549,6 +551,12 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         staging.deleteRecursively()
         staging.mkdirs()
         AppLog.i("Catalog", "Refreshing from ${api.host ?: "the first server"}; memory ${memory()}")
+        // A refresh holds the new lists beside the installed ones for a while; on a TV or low-memory device the
+        // decoded posters in memory are the cheapest room to make (they come back from the disk cache).
+        if (!DeviceTier.current.fast) {
+            runCatching { coil.Coil.imageLoader(ctx).memoryCache?.clear() }
+            AppLog.i("Catalog", "Cleared the image memory cache for the refresh; memory ${memory()}")
+        }
         try {
             val big = setOf("get_live_streams", "get_vod_streams", "get_series")
             val downloads = actions.map { a ->
@@ -605,7 +613,7 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             AppLog.i(
                 "Catalog",
                 "Refreshed in ${(System.currentTimeMillis() - started) / 1000}s: ${channels.size} channels, " +
-                    "${movies.size} movies, ${series.size} series",
+                    "${movies.size} movies, ${series.size} series; memory ${memory()}",
             )
         } finally {
             staging.deleteRecursively()
@@ -855,19 +863,26 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
     /** Prepares a library read from the provider's JSON and then keeps a saved copy of the result (see [LibrarySnapshot]). */
     private suspend fun applyParsed(p: ParsedCatalog, from: Int, reuse: Boolean = false) {
         // A refresh reuses what was worked out for unchanged items (references to the installed library, no copies).
-        val prevCh = if (reuse && rawChannels.isNotEmpty()) {
+        // Each "previous" is dropped as soon as its stage has used it: the stage that follows installs the new lists
+        // (all at once, so screens never see new channels with old indexes), and holding the old ones to the end
+        // kept two libraries alive through the series stage, where a large playlist peaked near the memory limit.
+        var prevCh = if (reuse && rawChannels.isNotEmpty()) {
             LibraryDerive.PreviousChannels(
                 rawChannels, liveCatLang,
                 LibraryDerive.ChannelMaps(chLang, rawVersionKeys, rawQuality, rawSortKeys, rawHd),
             )
         } else null
-        val prevMv = if (reuse && movies.isNotEmpty()) LibraryDerive.PreviousTitles(movies, vodCatLang, mvLang) else null
-        val prevSr = if (reuse && series.isNotEmpty()) LibraryDerive.PreviousTitles(series, seriesCatLang, srLang) else null
+        var prevMv = if (reuse && movies.isNotEmpty()) LibraryDerive.PreviousTitles(movies, vodCatLang, mvLang) else null
+        var prevSr = if (reuse && series.isNotEmpty()) LibraryDerive.PreviousTitles(series, seriesCatLang, srLang) else null
+        val reusing = prevCh != null || prevMv != null || prevSr != null
+        fun released(what: String) {
+            if (reusing) AppLog.i("Catalog", "Released the previous $what; memory ${memory()}")
+        }
         installStages(
             Stages(
-                channels = { laps -> ChannelStage.from(p, laps, prevCh) },
-                movies = { cs, laps -> MovieStage.from(p, cs.vodCatLang, laps, prevMv) },
-                series = { cs, laps -> SeriesStage.from(p, cs.seriesCatLang, laps, prevSr) },
+                channels = { laps -> ChannelStage.from(p, laps, prevCh).also { prevCh = null; released("channels") } },
+                movies = { cs, laps -> MovieStage.from(p, cs.vodCatLang, laps, prevMv).also { prevMv = null; released("movies") } },
+                series = { cs, laps -> SeriesStage.from(p, cs.seriesCatLang, laps, prevSr).also { prevSr = null; released("series") } },
             ),
             from,
         )

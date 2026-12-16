@@ -1,6 +1,7 @@
 package dev.relay.tv.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,9 +33,38 @@ class TimeshiftMathTest {
     }
 
     @Test
-    fun seekingForwardStopsTwoSecondsShortOfTheLiveEdge() {
+    fun seekingForwardStopsFiveSecondsShortOfTheNewestByte() {
         val t = TimeshiftMath.seekTarget(70_000_000L, 600, rate, 100_000_000L, 0L)
-        assertEquals(98_000_000L - 98_000_000L % 188, t)
+        assertEquals(95_000_000L - 95_000_000L % 188, t)
+    }
+
+    /** The F-03 case: paused well behind live, +30 s would land inside the five-second lead, so it goes live. */
+    @Test
+    fun aForwardSkipEndingNearTheNewestByteGoesLive() {
+        // 1 MB/s: playing 28 s behind, +30 s asks for 2 s past the newest byte.
+        assertTrue(TimeshiftMath.goesLive(72_000_000L, 30, rate, 100_000_000L))
+        // Asking for exactly five seconds short of the newest byte is already live.
+        assertTrue(TimeshiftMath.goesLive(65_000_000L, 30, rate, 100_000_000L))
+        assertEquals(95_000_000L - 95_000_000L % 188, TimeshiftMath.liveTarget(rate, 100_000_000L, 0L))
+    }
+
+    @Test
+    fun aForwardSkipThatStaysBehindLiveIsAnOrdinarySeek() {
+        // 60 s behind, +30 s lands 30 s behind: not live, and not clamped.
+        assertFalse(TimeshiftMath.goesLive(40_000_000L, 30, rate, 100_000_000L))
+        assertEquals(70_000_000L - 70_000_000L % 188, TimeshiftMath.seekTarget(40_000_000L, 30, rate, 100_000_000L, 0L))
+        // Backwards never goes live, however close to the newest byte it starts.
+        assertFalse(TimeshiftMath.goesLive(99_000_000L, -10, rate, 100_000_000L))
+        // An unknown bitrate decides nothing.
+        assertFalse(TimeshiftMath.goesLive(99_000_000L, 30, 0.0, 100_000_000L))
+    }
+
+    @Test
+    fun liveNeverStartsBeforeTheOldestByteKept() {
+        // Only three seconds recorded so far: live starts at the oldest whole packet.
+        val t = TimeshiftMath.liveTarget(rate, 3_000_000L, 1_000_001L)
+        assertTrue(t >= 1_000_001L)
+        assertEquals(0L, t % TimeshiftMath.TS_PACKET)
     }
 
     @Test
@@ -61,15 +91,20 @@ class TimeshiftMathTest {
     }
 
     @Test
-    fun goingLiveUsesAHugeForwardSkip() {
-        val live = TimeshiftMath.seekTarget(70_000_000L, Int.MAX_VALUE / 4, rate, 100_000_000L, 0L)
-        assertEquals(98_000_000L - 98_000_000L % 188, live)
+    fun aHugeForwardSkipGoesLiveAndLandsWhereLiveDoes() {
+        assertTrue(TimeshiftMath.goesLive(70_000_000L, Int.MAX_VALUE / 4, rate, 100_000_000L))
+        val clamped = TimeshiftMath.seekTarget(70_000_000L, Int.MAX_VALUE / 4, rate, 100_000_000L, 0L)
+        assertEquals(TimeshiftMath.liveTarget(rate, 100_000_000L, 0L), clamped)
     }
 
     @Test
-    fun nothingShowsWhilePlayingWithinThreeSecondsOfLive() {
+    fun nothingShowsWhilePlayingAtLive() {
         assertNull(TimeshiftMath.barText(0, paused = false, tv = true))
         assertNull(TimeshiftMath.barText(3, paused = false, tv = false))
+        // Back at live after a fast-forward sits five seconds behind the newest byte: still no bar.
+        assertNull(TimeshiftMath.barText(TimeshiftMath.LIVE_LEAD_SEC, paused = false, tv = true))
+        assertNull(TimeshiftMath.barText(TimeshiftMath.AT_LIVE_SEC, paused = false, tv = true))
+        assertEquals("0:08 behind live", TimeshiftMath.barText(TimeshiftMath.AT_LIVE_SEC + 1, paused = false, tv = false))
     }
 
     @Test

@@ -19,10 +19,17 @@ data class ContinueItem(val entry: WatchEntry, val next: UpNext.Item? = null) {
                 .sortedByDescending { it.activity }.distinctBy { it.key }
         }
 
+        /** Without season and episode numbers, a started episode counts only if it began this soon after the finish. */
+        internal const val AUTOPLAY_WINDOW_MS = 10 * 60_000L
+
         /**
-         * Episodes opened for under 30 s (so not "in progress") straight after the series' previous episode was
+         * Episodes opened for under 30 s (so not "in progress") right after the series' previous episode was
          * finished: autoplay started the next one and the viewer left. That episode is where the series stands,
          * so Continue watching offers it (from the start) instead of losing the series from both rows.
+         *
+         * A quick look at an earlier episode must not take its place: when both entries carry their season and
+         * episode ("S1 E8 · …"), the started one has to come after the finished one, at any distance in time.
+         * Without those numbers, it has to have started within [AUTOPLAY_WINDOW_MS] of the finish, as autoplay does.
          */
         internal fun startedAfterFinished(history: List<WatchEntry>): Set<String> =
             history.asSequence()
@@ -32,7 +39,12 @@ data class ContinueItem(val entry: WatchEntry, val next: UpNext.Item? = null) {
                     val byTime = list.distinctBy { it.key }.sortedByDescending { it.updated }
                     val newest = byTime.firstOrNull() ?: return@mapNotNull null
                     val before = byTime.getOrNull(1) ?: return@mapNotNull null
-                    newest.key.takeIf { !newest.inProgress && !newest.finished && before.finished }
+                    if (newest.inProgress || newest.finished || !before.finished) return@mapNotNull null
+                    val newestAt = EpisodeOrder.of(newest.subtitle)
+                    val beforeAt = EpisodeOrder.of(before.subtitle)
+                    val follows = if (newestAt != null && beforeAt != null) EpisodeOrder.isAfter(newestAt, beforeAt)
+                    else newest.updated - before.updated in 0..AUTOPLAY_WINDOW_MS
+                    newest.key.takeIf { follows }
                 }.toSet()
 
         fun remaining(duration: Long, position: Long): String? {

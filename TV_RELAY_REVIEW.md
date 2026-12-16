@@ -414,3 +414,25 @@ Implemented on `modern-watch-next` after the audit. Local checks: 1,101 unit tes
 | U-10 | Done | `showDurationIfKnown()` hides `exo_duration` and its "·" until the length is known |
 | F-06 | Done | `setControllerAnimationEnabled(false)` on TV; `controllerShown` removed; key routing uses `isControllerFullyVisible` |
 | F-08 | Done | Log reads "Open episode: …"; `onDestroy` logs "Closed before the first picture after … ms (left/system; state; error)" when no frame was drawn |
+
+### Batch 1 follow-ups
+
+| Item | Finding | Change |
+|---|---|---|
+| Focused 30-minute guide cell | In `guide.jpg` (run 49690921258) the focused cell reads "1–1:30 AM" in full. Longer ranges ("11:45 PM–12:15 AM") can exceed 30 minutes of width | The focused cell's time now scrolls (`basicMarquee`) instead of ending in "…" |
+| U-10 duration | Media3 1.8.0 `PlayerControlView` only calls `durationView.setText(...)`, never its visibility, so a hidden duration stays hidden across control toggles. `showDurationIfKnown()` runs on timeline, item and state changes, so a known-length item shows it again. The "·" is the unnamed `TextView` before `exo_duration` in `exo_time` | None needed |
+| F-08 first frame | `firstFrameSeen` was set in `onRenderedFirstFrame()` but never reset, so a new episode or channel that closed before its picture went unlogged | `onMediaItemTransition` resets `firstFrameSeen` and `openedAt` when the media item ID changes (a pause-buffer seek keeps the ID) |
+| U-08 width | 880 dp is wider than the 960 dp of a 1080p TV leaves beside the sidebar | Capped at 640 dp (`d3f97cc`); to be checked in the next gallery |
+
+## Batch 2 status
+
+Local checks: 1,113 unit tests run with 0 failed; device tests compile; lint 24 issues, 0 critical (same as before).
+
+| ID | Status | What changed |
+|---|---|---|
+| F-01 | Done | `Catalog.applyParsed` drops each previous list (`prevCh`, `prevMv`, `prevSr`) as soon as its stage has used it, instead of holding all three until the end. Stages still install whole, so screens never see new lists with old indexes. On non-fast tiers (every TV) a refresh first clears Coil's image memory cache. Memory is logged after each release and after commit. `ParsedCatalog` is untouched: its lists are the very objects the stages install |
+| F-02 | Done | Gradle repository retries and 60 s timeouts in `gradle.properties`; Google's Maven Central mirror before `mavenCentral()` in `settings.gradle.kts`. Both emulator jobs build `:app:assembleDebug :app:assembleDebugAndroidTest` (which fully resolves `debugAndroidTestRuntimeClasspath`) in a three-attempt loop before the emulator boots. `XtreamCancellationTest` waits on a server-side `CountDownLatch`; its timeouts are 30 s hang guards only |
+| F-03 | Done | `TimeshiftMath.goesLive` decides on the requested place before any clamp; forward seeks land no closer than `LIVE_LEAD_SEC` = 5 s to the newest byte. Going live restarts in the pause buffer at that lead (`liveTarget`), not `setDirectLiveSource`, which would open a second provider connection beside the recorder. `AT_LIVE_SEC` = 7 s keeps the bar hidden and Left/Right as live keys after going live. `ReliabilityTest.awaitPlayer` already waited about 20 s; its timeout is now a named parameter |
+| F-04 | Done | HTTP status failures are logged as one line without a stack. `ActionBreaker` pauses an item request (`ITEM_ACTIONS`) for 5 minutes after it fails on every server 3 times in a row, keyed by provider (servers and user name) and action. An answer resets it; a manual refresh (`Catalog.load(force = true)`) clears it |
+| F-05 | Done | `startedAfterFinished` requires the started episode to come after the finished one when both carry "S1 E8"-style numbers (`data/EpisodeOrder`, now shared with the player). Without numbers it needs a start within 10 minutes. Watch history keeps no queue index, so that signal isn't available |
+| U-12 | Done | `catalog.minute` is read inside `remember(profile) { derivedStateOf { … } }` for `blockedKid` and `kidsAge`, so the minute's tick recomposes `HomeScreen` only when the result changes |

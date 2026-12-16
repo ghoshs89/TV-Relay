@@ -278,10 +278,12 @@ class ReliabilityTest {
     private fun awaitPlayer(
         scenario: ActivityScenario<PlayerActivity>,
         message: String,
+        /** How long to wait: 20 s, well over the 15 s a restart in the pause buffer may need on a slow emulator. */
+        timeoutMs: Long = 20_000,
         condition: (androidx.media3.common.Player) -> Boolean,
     ) {
         var lastState = ""
-        repeat(100) {
+        repeat((timeoutMs / 200).toInt()) {
             var matched = false
             scenario.onActivity { activity ->
                 val player = checkNotNull(findPlayerView(activity.window.decorView)?.player)

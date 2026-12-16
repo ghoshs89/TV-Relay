@@ -116,6 +116,7 @@ class PlayerActivity : ComponentActivity() {
     /** When this player was opened, and whether a picture has been drawn since: for the "closed before" log line. */
     private var openedAt = 0L
     private var firstFrameSeen = false
+    private var pictureItemId: String? = null
     private val hideSeekHud = Runnable {
         if (::seekHud.isInitialized) seekHud.visibility = View.GONE
         seekRun.end()
@@ -1310,16 +1311,34 @@ class PlayerActivity : ComponentActivity() {
             showOverlay("Pause buffer is still filling…")
             return
         }
+        val playing = tsPlayingByte()
+        // Checked on the requested place, before it is clamped: a skip that lands near the newest byte goes live.
+        if (TimeshiftMath.goesLive(playing, deltaSec, rate, b.written)) {
+            tsGoLive()
+            return
+        }
+        tsPlayAt(TimeshiftMath.seekTarget(playing, deltaSec, rate, b.written, b.firstAvailable))
+    }
+
+    /** Back to live: the buffer again, [TimeshiftMath.LIVE_LEAD_SEC] behind the newest byte so it starts at once. */
+    private fun tsGoLive() {
+        val b = timeshift ?: return
+        val rate = b.bytesPerSecond
+        if (rate <= 0) {
+            showOverlay("Pause buffer is still filling…")
+            return
+        }
+        tsPlayAt(TimeshiftMath.liveTarget(rate, b.written, b.firstAvailable))
+    }
+
+    private fun tsPlayAt(target: Long) {
         val item = currentItem() ?: return
-        val target = TimeshiftMath.seekTarget(tsPlayingByte(), deltaSec, rate, b.written, b.firstAvailable)
         tsOffset = target
         player.setMediaSource(tsSource.createMediaSource(tsItem(item, target)))
         player.prepare()
         player.play()
         updateTsBar()
     }
-
-    private fun tsGoLive() = tsSeek(Int.MAX_VALUE / 4)
 
     private fun updateTsBar() {
         if (!::tsBar.isInitialized) return
@@ -1436,6 +1455,14 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // A different item (the next episode, another channel) starts its own wait for a first picture; a seek
+            // in the pause buffer keeps the same item and doesn't.
+            val id = mediaItem?.mediaId
+            if (id != pictureItemId) {
+                if (pictureItemId != null) openedAt = SystemClock.elapsedRealtime()
+                pictureItemId = id
+                firstFrameSeen = false
+            }
             if (req.live) return
             val previousDownloadId = playingDownloadId
             val prevHostAttempt = hostAttempt
@@ -2466,7 +2493,7 @@ class PlayerActivity : ComponentActivity() {
             live = req.live,
             controlsVisible = controlsUp,
             timeshift = req.live && timeshift != null,
-            behindLive = req.live && timeshift != null && (!player.playWhenReady || tsBehindSec() > 3),
+            behindLive = req.live && timeshift != null && (!player.playWhenReady || tsBehindSec() > TimeshiftMath.AT_LIVE_SEC),
             upNextShown = ::upNext.isInitialized && upNext.shown,
             reminderShown = reminder.shown != null,
         )

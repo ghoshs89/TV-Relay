@@ -16,6 +16,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import java.util.concurrent.TimeUnit
 
 class XtreamCancellationTest {
@@ -24,22 +30,27 @@ class XtreamCancellationTest {
     @Test fun cancellationBeforeHeadersReleasesTheCallWithoutFailingOver() = runBlocking {
         MockWebServer().use { primary ->
             MockWebServer().use { backup ->
-                primary.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-                val started = CompletableDeferred<Unit>()
-                val client = client(primary, backup, object : EventListener() {
-                    override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
-                        started.complete(Unit)
-                    }
-                })
-                val request = async { client.getJson(emptyMap()) }
-                withTimeout(12_000) {
-                    started.await()
-                    request.cancelAndJoin()
+                // The server says when the request has arrived (a latch, not a clock): the first request is held
+                // with no response, the next one answers.
+                val arrived = CountDownLatch(1)
+                val held = AtomicBoolean(false)
+                primary.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        if (held.compareAndSet(false, true)) {
+                            arrived.countDown()
+                            MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+                        } else {
+                            MockResponse().setBody("[]")
+                        }
                 }
+                val client = client(primary, backup)
+                val request = async(Dispatchers.IO) { client.getJson(emptyMap()) }
+                // Only a guard against a hang: the latch, not this limit, decides when to cancel.
+                assertTrue("the request must reach the server", withContext(Dispatchers.IO) { arrived.await(GUARD_S, TimeUnit.SECONDS) })
+                request.cancelAndJoin()
                 assertTrue(request.isCancelled)
                 assertEquals(0, backup.requestCount)
-                primary.enqueue(MockResponse().setBody("[]"))
-                assertEquals("[]", withTimeout(12_000) { client.getJson(emptyMap()) }.toString())
+                assertEquals("[]", withTimeout(GUARD_S * 1000) { client.getJson(emptyMap()) }.toString())
             }
         }
     }
@@ -57,7 +68,8 @@ class XtreamCancellationTest {
                         if (bytes > 0) receivedData.complete(Unit)
                     }
                 }
-                withTimeout(8_000) {
+                // Guards against a hang only; the first bytes arriving (a signal, not a clock) decide when to cancel.
+                withTimeout(GUARD_S * 1000) {
                     receivedData.await()
                     request.cancelAndJoin()
                 }
@@ -65,10 +77,15 @@ class XtreamCancellationTest {
                 assertEquals("previous", saved.readText())
                 assertEquals(listOf(saved), dir.listFiles()?.toList())
                 primary.enqueue(MockResponse().setBody("[]"))
-                withTimeout(8_000) { client.download("get_live_streams", saved) }
+                withTimeout(GUARD_S * 1000) { client.download("get_live_streams", saved) }
                 assertEquals("[]", saved.readText())
             }
         }
+    }
+
+    private companion object {
+        /** A hang guard, far above anything a healthy run needs; never what the test waits for. */
+        const val GUARD_S = 30L
     }
 
     private fun client(primary: MockWebServer, backup: MockWebServer, listener: EventListener = EventListener.NONE): XtreamApi {

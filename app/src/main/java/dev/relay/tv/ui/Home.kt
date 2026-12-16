@@ -1,5 +1,6 @@
 package dev.relay.tv.ui
 
+import androidx.compose.runtime.derivedStateOf
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -260,9 +261,16 @@ fun HomeScreen() {
         }
         if (app.session.profileSwitchLock(app.store) != null) gate.run("Parent PIN to leave the kids profile", leave) else leave()
     }
-    // A kids profile without a year of birth shows only the blocker until a parent sets it.
-    catalog.minute
-    val blockedKid = app.session.profile?.takeIf { catalog.kidsGate() == dev.relay.tv.data.KidsAge.BLOCKED }
+    // A kids profile without a year of birth shows only the blocker until a parent sets it. The minute is read
+    // inside derivedStateOf, so its tick re-runs only this check, not the whole of HomeScreen, and HomeScreen
+    // recomposes only when the answer changes. Keyed on the profile, so a switch never keeps the old one.
+    val currentProfile = app.session.profile
+    val blockedKid by remember(currentProfile) {
+        derivedStateOf {
+            catalog.minute
+            currentProfile?.takeIf { catalog.kidsGate() == dev.relay.tv.data.KidsAge.BLOCKED }
+        }
+    }
     val onTop = LocalFocusEnabled.current && blockedKid == null
     val activeDest = Dest.active(ui)
     androidx.activity.compose.BackHandler(enabled = onTop && (if (tv) !sidebarFocused || activeDest != Dest.HOME else activeDest != Dest.HOME)) {
@@ -324,8 +332,8 @@ fun HomeScreen() {
         }
     }
 
-    if (blockedKid != null) {
-        KidsBlocker(blockedKid, switchProfile)
+    blockedKid?.let { kid ->
+        KidsBlocker(kid, switchProfile)
         return
     }
 
@@ -451,8 +459,13 @@ fun HomeTab() {
     val profile = app.session.profile
     val isKids = profile?.kids == true
     // Kids profiles: the child's age from the year of birth (re-read each minute, so it changes on 1 January).
-    catalog.minute
-    val kidsAge = catalog.kidsGate()
+    // Scoped like blockedKid above: the minute's tick reaches HomeScreen only when the age itself changes.
+    val kidsAge by remember(profile) {
+        derivedStateOf {
+            catalog.minute
+            catalog.kidsGate()
+        }
+    }
     val kidsApprovals = catalog.kidsApprovals()
     val kidsChannels = catalog.kidsChannels()
     val restrictions = remember(pid, restrict, kidsAge, kidsApprovals, catalog.adultCats, catalog.libraryVersion, catalog.langVersion) { catalog.restrictions(restrict) }

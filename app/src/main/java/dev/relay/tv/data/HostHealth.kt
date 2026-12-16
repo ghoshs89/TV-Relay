@@ -53,7 +53,7 @@ class HostHealth(val clock: () -> Long) {
         const val BODY = 2
 
         /** Requests about one channel or title; a provider often answers these with an error or nothing at all. */
-        private val ITEM_ACTIONS = setOf("get_short_epg", "get_simple_data_table", "get_vod_info", "get_series_info")
+        internal val ITEM_ACTIONS = setOf("get_short_epg", "get_simple_data_table", "get_vod_info", "get_series_info")
 
         /**
          * Whether a failed request says something about the whole server (so it is tried last for a
@@ -75,3 +75,55 @@ class HostHealth(val clock: () -> Long) {
         }
     }
 }
+
+/**
+ * Stops asking for one kind of per-item request (a channel's guide, a title's details) for a while once it has
+ * failed on every server [TRIP_AFTER] times in a row. A provider that refuses every guide request otherwise cost two
+ * failing requests per channel, for hours. One failure never trips it: a single missing title answers 404 too.
+ * Keyed by [scope] (the provider: its servers and user name) and the action, so another provider is never held up;
+ * [clear] forgets everything (a refresh asked for by hand). Pure, so it is unit tested on a computer.
+ */
+class ActionBreaker(private val clock: () -> Long) {
+    private class State(var failures: Int = 0, var until: Long = 0L)
+
+    private val states = HashMap<String, State>()
+
+    private fun key(scope: String, action: String) = "$scope\u0000$action"
+
+    /** When asking again is allowed, or null when it is allowed now. */
+    @Synchronized
+    fun pausedUntil(scope: String, action: String): Long? {
+        val s = states[key(scope, action)] ?: return null
+        if (s.until > clock()) return s.until
+        if (s.until != 0L) {
+            // The pause is over: the next request is a fresh try, and one more failure pauses again.
+            s.until = 0L
+            s.failures = TRIP_AFTER - 1
+        }
+        return null
+    }
+
+    /** Every server failed this request. True when that has just paused the action. */
+    @Synchronized
+    fun everyServerFailed(scope: String, action: String): Boolean {
+        val s = states.getOrPut(key(scope, action)) { State() }
+        s.failures++
+        if (s.failures < TRIP_AFTER) return false
+        s.until = clock() + PAUSE_MS
+        return true
+    }
+
+    @Synchronized
+    fun answered(scope: String, action: String) {
+        states.remove(key(scope, action))
+    }
+
+    @Synchronized
+    fun clear() = states.clear()
+
+    companion object {
+        const val TRIP_AFTER = 3
+        const val PAUSE_MS = 5 * 60_000L
+    }
+}
+

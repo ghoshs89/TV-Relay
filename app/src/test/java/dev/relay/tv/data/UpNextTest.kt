@@ -38,6 +38,34 @@ class UpNextTest {
         assertTrue(ContinueItem.build(newestFirst, emptyList(), mapOf("continue:series:9" to 76L)).isEmpty())
     }
 
+    /** History entries as Relay writes them, with the "S1 E8 · …" label. */
+    private fun he(n: Int, pos: Long, updated: Long) =
+        h("ep:e$n", 9, pos, updated).copy(subtitle = "S1 E$n · Episode $n")
+
+    @Test fun autoplayIntoTheNextEpisodeIsOfferedWhateverTheGap() {
+        val finished = (1..7).map { he(it, 1000_000, it * 60_000L) }
+        // Autoplay, seconds after the finish.
+        assertEquals(setOf("ep:e8"), ContinueItem.startedAfterFinished(finished + he(8, 4_000, 7 * 60_000L + 5_000)))
+        // The next episode opened two hours later is still where the series stands.
+        assertEquals(setOf("ep:e8"), ContinueItem.startedAfterFinished(finished + he(8, 4_000, 7 * 60_000L + 2 * 3_600_000L)))
+    }
+
+    @Test fun aQuickLookAtAnEarlierEpisodeNeverTakesOver() {
+        val finished = (1..7).map { he(it, 1000_000, it * 60_000L) }
+        // E2 opened a minute after finishing E7, then left: not offered, and the row keeps no card for it.
+        val peek = finished + he(2, 4_000, 7 * 60_000L + 60_000L)
+        assertTrue(ContinueItem.startedAfterFinished(peek).isEmpty())
+        assertTrue(ContinueItem.build(peek.reversed(), emptyList(), emptyMap()).none { it.entry.key == "ep:e2" })
+    }
+
+    @Test fun withoutEpisodeNumbersOnlyAQuickStartCounts() {
+        val finished = h("ep:a", 9, 1000_000, 1_000_000L)
+        // Ten minutes is the limit.
+        assertEquals(setOf("ep:b"), ContinueItem.startedAfterFinished(listOf(finished, h("ep:b", 9, 4_000, 1_000_000L + ContinueItem.AUTOPLAY_WINDOW_MS))))
+        // A two-hour gap without episode numbers is a different evening, not autoplay.
+        assertTrue(ContinueItem.startedAfterFinished(listOf(finished, h("ep:b", 9, 4_000, 1_000_000L + 2 * 3_600_000L))).isEmpty())
+    }
+
     @Test fun aBriefLookAtAnEpisodeWithNothingFinishedBeforeItIsNotOffered() {
         val history = listOf(h("ep:b", 9, 4_000, 20), h("ep:a", 9, 200_000, 10))
         assertEquals(listOf("ep:a"), ContinueItem.build(history, emptyList(), emptyMap()).map { it.entry.key })

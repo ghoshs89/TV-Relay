@@ -45,6 +45,15 @@ class XtreamApi(
     /** Which servers answered and which failed since this start (Settings → Servers, the log). */
     val health = HostHealth { System.currentTimeMillis() }
 
+    /** Per-item requests that fail everywhere are paused for a while (see [ActionBreaker]). */
+    internal val breaker = ActionBreaker { health.clock() }
+
+    /** Forgets paused requests, so the next of each is tried at once (a refresh asked for by hand). */
+    fun clearPausedRequests() = breaker.clear()
+
+    /** Which provider a pause belongs to: its servers and user name, never the password. */
+    private fun scopeOf(acc: Account) = acc.hosts.joinToString(",") + "|" + acc.username
+
     /** For every server but the last one tried: a dead server should not hold up the next for 15 s. */
     private val quickConnect: OkHttpClient by lazy { http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).build() }
 
@@ -69,6 +78,14 @@ class XtreamApi(
             val acc = account ?: throw IOException("Not signed in")
             val hosts = hostsOrdered()
             if (hosts.isEmpty()) throw IOException("No server configured")
+            val action = params["action"]
+            val scope = scopeOf(acc)
+            val itemAction = action != null && action in HostHealth.ITEM_ACTIONS
+            if (itemAction) {
+                breaker.pausedUntil(scope, action!!)?.let { until ->
+                    throw IOException("$action is paused for ${((until - health.clock()) / 1000).coerceAtLeast(1)} s after failing on every server")
+                }
+            }
             var last: Exception? = null
             var stage: Int = HostHealth.CONNECTING
             var httpCode: Int = 0
@@ -95,6 +112,7 @@ class XtreamApi(
                         host = h
                         onHostChanged?.invoke(h)
                     }
+                    if (itemAction) breaker.answered(scope, action!!)
                     return@withContext result
                 } catch (e: CancellationException) {
                     throw e
@@ -102,11 +120,20 @@ class XtreamApi(
                     throw IOException(e.message)
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
-                    AppLog.w("Api", "${params["action"] ?: "login"} failed on $h", e)
+                    // An error status is an answer, not a crash: one line without a stack trace.
+                    if (stage == HostHealth.STATUS && httpCode > 0) AppLog.w("Api", "${action ?: "login"} failed on $h: HTTP $httpCode")
+                    else AppLog.w("Api", "${action ?: "login"} failed on $h", e)
                     // Only what says something about the whole server puts it at the back of the queue.
                     if (HostHealth.isServerFailure(params["action"], stage, httpCode)) health.failed(h, e)
                     last = e
                 }
+            }
+            if (itemAction && breaker.everyServerFailed(scope, action!!)) {
+                AppLog.w(
+                    "Api",
+                    "$action failed on every server ${ActionBreaker.TRIP_AFTER} times in a row; " +
+                        "not asking again for ${ActionBreaker.PAUSE_MS / 60_000} min",
+                )
             }
             throw last ?: IOException("No server answered")
         }

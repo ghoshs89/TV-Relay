@@ -1,5 +1,6 @@
 package dev.relay.tv.ui
 
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animateFloatAsState
@@ -537,9 +538,12 @@ private fun GuideRow(
                                     val fullTimes = GuideTimes.full(e.start, e.end)
                                     Text(
                                         if (f) fullTimes else GuideTimes.range(e.start, e.end, (en - s) * DP_PER_MIN),
-                                        Modifier.testTag("guide_prog_time").semantics { contentDescription = fullTimes },
+                                        // A focused cell too short for its range ("11:45 PM–12:15 AM" in half an
+                                        // hour) scrolls it rather than cutting it off.
+                                        Modifier.testTag("guide_prog_time").semantics { contentDescription = fullTimes }
+                                            .then(if (f) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                                         color = if (f) Color.Black else Palette.dim, fontSize = Type.label, maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        overflow = if (f) TextOverflow.Clip else TextOverflow.Ellipsis,
                                     )
                                 }
                             }
