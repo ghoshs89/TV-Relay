@@ -62,6 +62,20 @@ class Suggestions(private val app: RelayApp) {
      */
     private var lastGood by mutableStateOf<Map<String, State>>(emptyMap())
     private val restoreTried = HashSet<String>()
+    private var providerMemo: Pair<dev.relay.tv.data.Account?, String>? = null
+
+    /** The signed-in provider, as [WatchNextCache.providerKey]; worked out again only when the account changes. */
+    private fun provider(): String {
+        val acc = app.api.account
+        providerMemo?.let { (a, k) -> if (a === acc) return k }
+        return WatchNextCache.providerKey(acc?.hosts, acc?.username).also { providerMemo = acc to it }
+    }
+
+    /**
+     * Where a profile's last rows are kept in memory: per provider as well as per profile, so after signing in to
+     * another provider the old provider's rows (ids that mean other titles there) are never shown.
+     */
+    private fun slot(pid: String) = provider() + "|" + pid
     private var staleMemo: Triple<State, String, State>? = null
 
     /**
@@ -72,7 +86,7 @@ class Suggestions(private val app: RelayApp) {
         val current = state
         if (current.stamp == stamp) return current
         val pid = app.session.profileId
-        val last = lastGood[pid] ?: return null
+        val last = lastGood[slot(pid)] ?: return null
         staleMemo?.let { (from, at, out) -> if (from === last && at == stamp) return out }
         val s = app.store.settings
         val filter = filterFor(pid, app.session.restrict(s), s.hiddenCats)
@@ -93,8 +107,8 @@ class Suggestions(private val app: RelayApp) {
 
     /** Keeps [next] as [pid]'s last rows, in memory and on disk (removed when there are none). */
     private fun keepLastGood(pid: String, next: State) {
-        lastGood = lastGood + (pid to next)
-        val text = WatchNextCache.encode(next)
+        lastGood = lastGood + (slot(pid) to next)
+        val text = WatchNextCache.encode(next, provider())
         val file = cacheFile(pid)
         app.appScope.launch(Dispatchers.IO) {
             runCatching {
@@ -111,21 +125,24 @@ class Suggestions(private val app: RelayApp) {
 
     /** At start: this profile's rows from last time, once the library they point into is loaded. */
     private fun restoreLastGood(pid: String, stamp: String) {
-        if (pid in lastGood || pid in restoreTried) return
+        val key = slot(pid)
+        if (key in lastGood || key in restoreTried) return
         if (app.catalog.movies.isEmpty() && app.catalog.series.isEmpty()) return
-        restoreTried += pid
+        restoreTried += key
+        val provider = provider()
         val file = cacheFile(pid)
         app.appScope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() } ?: return@launch
-            if (pid in lastGood || app.session.profileId != pid) return@launch
+            // Still the same profile on the same provider, and nothing newer worked out meanwhile.
+            if (key in lastGood || app.session.profileId != pid || provider() != provider) return@launch
             val s = app.store.settings
             val restrictions = app.catalog.restrictions(app.session.restrict(s))
             val restored = WatchNextCache.decode(
-                text, stamp, ::ref,
+                text, provider, stamp, ::ref,
                 allowed = { t -> restrictions.allowsTitle(t.tv, t.id) },
                 seriesExists = { app.catalog.seriesById.containsKey(it) },
             ) ?: return@launch
-            lastGood = lastGood + (pid to restored)
+            lastGood = lastGood + (key to restored)
             AppLog.d("Suggestions", "Watch next rows from last time shown while they're worked out again")
         }
     }

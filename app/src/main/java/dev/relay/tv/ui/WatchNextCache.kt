@@ -11,8 +11,9 @@ import kotlinx.serialization.Serializable
  * The last Watch next rows of a profile, kept between starts so Home's first frame already has them (and their
  * keys): working them out again takes seconds, and rows that arrived late used to push the rows under them
  * down, focused card included. Titles are kept as ids and looked up in the library again on the way back, so a
- * title the provider dropped, or one this profile may no longer see, simply isn't shown. Pure, so it is tested
- * on a computer.
+ * title the provider dropped, or one this profile may no longer see, simply isn't shown. Ids only mean something
+ * on the provider they came from, so each save names its provider ([providerKey]) and rows saved for another
+ * one are never read back. Pure, so it is tested on a computer.
  */
 object WatchNextCache {
     @Serializable data class Ref(val tv: Boolean, val id: Int)
@@ -24,19 +25,34 @@ object WatchNextCache {
     )
     @Serializable data class Next(val seriesId: Int, val episode: Ep, val after: Long)
     @Serializable data class Saved(
+        /** [providerKey] of the account the ids belong to. Missing in saves from before it was added: not read. */
+        val provider: String = "",
         val forYou: List<Pick> = emptyList(),
         val because: List<Because> = emptyList(),
         val upNext: List<Next> = emptyList(),
         val kidsByAge: Map<String, List<Ref>> = emptyMap(),
     )
 
+    /**
+     * Which provider (servers and user name) ids belong to, as a hash, so no server name is written out. The same
+     * servers in another order, or written differently, are the same provider. Empty without an account.
+     */
+    fun providerKey(hosts: List<String>?, username: String?): String {
+        if (hosts.isNullOrEmpty() || username == null) return ""
+        val norm = hosts.map { it.trim().lowercase().removeSuffix("/") }.distinct().sorted()
+        val text = (listOf(username) + norm).joinToString("\n")
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .take(12).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+    }
+
     /** The rows worth keeping, or null when there are none (nothing is saved, and nothing is reserved on Home). */
-    fun encode(state: Suggestions.State): String? {
+    fun encode(state: Suggestions.State, provider: String): String? {
         val r = state.rows
         if (r.forYou.isEmpty() && r.because.isEmpty() && state.upNext.isEmpty() && state.kidsByAge.isEmpty()) return null
         fun ref(t: TitleRef) = Ref(t.tv, t.id)
         fun pick(p: Recommendations.Pick) = Pick(ref(p.title), p.reason, p.score)
         val saved = Saved(
+            provider = provider,
             forYou = r.forYou.map(::pick),
             because = r.because.map { (seed, picks) -> Because(ref(seed.title), seed.weight, seed.at, seed.fromMyList, picks.map(::pick)) },
             upNext = state.upNext.map { u ->
@@ -51,16 +67,19 @@ object WatchNextCache {
     /**
      * Rows from [text] as the library has them now: [lookup] finds a title (null drops it) and [allowed] says
      * whether this profile may see it. A seed that is gone drops its "Because you watched" row. Null when the
-     * text can't be read or nothing in it is left.
+     * text can't be read, was saved for another provider than [provider], or nothing in it is left.
      */
     fun decode(
         text: String,
+        provider: String,
         stamp: String,
         lookup: (tv: Boolean, id: Int) -> TitleRef?,
         allowed: (TitleRef) -> Boolean,
         seriesExists: (Int) -> Boolean,
     ): Suggestions.State? {
         val saved = runCatching { Jsons.json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return null
+        // The same id is another title on another server: rows from a provider this screen no longer uses are dropped.
+        if (provider.isEmpty() || saved.provider != provider) return null
         fun title(r: Ref) = lookup(r.tv, r.id)?.takeIf(allowed)
         fun pick(p: Pick) = title(p.ref)?.let { Recommendations.Pick(it, p.reason, p.score) }
         val forYou = saved.forYou.mapNotNull(::pick)

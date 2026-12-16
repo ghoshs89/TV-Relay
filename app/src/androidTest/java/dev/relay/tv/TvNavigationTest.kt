@@ -572,6 +572,12 @@ class TvNavigationTest {
             device.pressDPadRight(); expect("Right from the last button", rows[1][2])
             device.pressDPadDown(); expect("Down from the last row", rows[1][2])
             device.pressDPadUp(); expect("Up to the first row", "pf:retry")
+            // Back on the panel leaves the player (as its still-watching wording says) instead of leaving focus
+            // stranded behind a panel that is still up.
+            device.pressBack()
+            var closed = false
+            repeat(20) { if (!closed) { Thread.sleep(200); closed = scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED } }
+            if (!closed) throw AssertionError("Failure panel: Back must close the player (state ${scenario.state}; focus ${NativeFocus.key})")
         }
     }
 

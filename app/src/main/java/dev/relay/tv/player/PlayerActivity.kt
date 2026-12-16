@@ -1863,7 +1863,8 @@ class PlayerActivity : ComponentActivity() {
             sourceTarget = null
             if (!optionsOpen) {
                 handler.postDelayed({ if (!optionsOpen && sourceTarget == null) optionsView.visibility = View.GONE }, 400)
-                if (!failing) view.requestFocus()
+                // Opened from the failure panel's "Choose another source": focus goes back to that panel.
+                if (failing) chrome.focusFailure() else view.requestFocus()
             }
             return
         }

@@ -27,10 +27,10 @@ class WatchNextCacheTest {
     )
 
     @Test fun rowsComeBackAsTheyWereWithTheNewStamp() {
-        val text = WatchNextCache.encode(state)
+        val text = WatchNextCache.encode(state, P)
         assertNotNull(text)
         text!!
-        val back = WatchNextCache.decode(text, "new", lookup, allowed = { true }, seriesExists = { it in 100..105 })!!
+        val back = WatchNextCache.decode(text, P, "new", lookup, allowed = { true }, seriesExists = { it in 100..105 })!!
         assertEquals("new", back.stamp)
         assertEquals(listOf(1, 2), back.rows.forYou.map { it.title.id })
         assertEquals("Because you like drama", back.rows.forYou[0].reason)
@@ -42,24 +42,50 @@ class WatchNextCacheTest {
     }
 
     @Test fun titlesTheLibraryDroppedOrTheProfileMayNotSeeAreLeftOut() {
-        val text = WatchNextCache.encode(state)!!
-        val noTitle2 = WatchNextCache.decode(text, "new", { tv, id -> if (!tv && id == 2) null else lookup(tv, id) }, { true }, { true })!!
+        val text = WatchNextCache.encode(state, P)!!
+        val noTitle2 = WatchNextCache.decode(text, P, "new", { tv, id -> if (!tv && id == 2) null else lookup(tv, id) }, { true }, { true })!!
         assertEquals(listOf(1), noTitle2.rows.forYou.map { it.title.id })
         // The seed of the "Because you watched" row is restricted now: the whole row goes.
-        val noSeed = WatchNextCache.decode(text, "new", lookup, allowed = { !(it.tv && it.id == 101) }, seriesExists = { true })!!
+        val noSeed = WatchNextCache.decode(text, P, "new", lookup, allowed = { !(it.tv && it.id == 101) }, seriesExists = { true })!!
         assertTrue(noSeed.rows.because.isEmpty())
         // A series the provider removed takes its Up next card with it.
-        val noSeries = WatchNextCache.decode(text, "new", lookup, { true }, seriesExists = { false })!!
+        val noSeries = WatchNextCache.decode(text, P, "new", lookup, { true }, seriesExists = { false })!!
         assertTrue(noSeries.upNext.isEmpty())
     }
 
     @Test fun nothingIsSavedOrShownWhenThereAreNoRows() {
-        assertNull(WatchNextCache.encode(Suggestions.State("s")))
-        val text = WatchNextCache.encode(state)!!
-        assertNull(WatchNextCache.decode(text, "new", { _, _ -> null }, { true }, { false }))
+        assertNull(WatchNextCache.encode(Suggestions.State("s"), P))
+        val text = WatchNextCache.encode(state, P)!!
+        assertNull(WatchNextCache.decode(text, P, "new", { _, _ -> null }, { true }, { false }))
     }
 
     @Test fun unreadableTextGivesNothing() {
-        assertNull(WatchNextCache.decode("not json", "new", lookup, { true }, { true }))
+        assertNull(WatchNextCache.decode("not json", P, "new", lookup, { true }, { true }))
+    }
+
+    @Test
+    fun rowsSavedForAnotherProviderAreNeverRead() {
+        val text = WatchNextCache.encode(state, P)!!
+        val other = WatchNextCache.providerKey(listOf("http://other.example:8080"), "viewer")
+        assertNull("ids from one provider mean other titles on another", WatchNextCache.decode(text, other, "new", lookup, { true }, { true }))
+        assertNull("no account, nothing to match", WatchNextCache.decode(text, "", "new", lookup, { true }, { true }))
+        // A save from before providers were recorded is dropped too; the rows are worked out again in seconds.
+        val old = text.replace("\"provider\":\"$P\",", "")
+        assertTrue(old != text)
+        assertNull(WatchNextCache.decode(old, P, "new", lookup, { true }, { true }))
+    }
+
+    @Test
+    fun theProviderKeyIgnoresServerOrderAndSpellingButNotTheAccount() {
+        val a = WatchNextCache.providerKey(listOf("http://a.example:80", "http://b.example:80"), "viewer")
+        assertEquals(a, WatchNextCache.providerKey(listOf("HTTP://B.example:80/", " http://a.example:80"), "viewer"))
+        assertTrue(a != WatchNextCache.providerKey(listOf("http://a.example:80", "http://b.example:80"), "someone-else"))
+        assertTrue(a != WatchNextCache.providerKey(listOf("http://c.example:80"), "viewer"))
+        assertEquals("", WatchNextCache.providerKey(null, null))
+        assertTrue("no server name in the key", "example" !in a)
+    }
+
+    private companion object {
+        val P = WatchNextCache.providerKey(listOf("http://demo.example:8080"), "viewer")
     }
 }
