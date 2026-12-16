@@ -5,7 +5,6 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
@@ -226,19 +225,17 @@ class SourcesDeviceTest {
         }
         ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
             if (tapPlayIptvOnFailure) {
+                // The failure panel is drawn by PlayerChrome (Compose): look for its button there.
                 var tapped = false
                 for (attempt in 0 until 100) {
-                    scenario.onActivity { a ->
-                        val btn = findVisibleTextView(a.window.decorView, "Play IPTV copy")
-                        if (btn != null) {
-                            btn.performClick()
-                            tapped = true
-                        }
+                    if (shows("Play IPTV copy")) {
+                        compose.onAllNodesWithText("Play IPTV copy").onFirst().performClick()
+                        tapped = true
+                        break
                     }
-                    if (tapped) break
                     Thread.sleep(200)
                 }
-                assertTrue("FailurePanel must offer Play IPTV copy", tapped)
+                assertTrue("The failure panel must offer Play IPTV copy", tapped)
             }
             var playing = false
             for (attempt in 0 until 150) {
@@ -428,21 +425,13 @@ class SourcesDeviceTest {
         ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
             var shown = false
             for (attempt in 0 until 100) {
-                scenario.onActivity { a ->
-                    val labels = visibleTextViewTexts(a.window.decorView)
-                    shown = "Retry" in labels &&
-                        "Choose another source" in labels &&
-                        "Play IPTV copy" in labels &&
-                        "Return to details" in labels
-                }
+                shown = listOf("Retry", "Choose another source", "Play IPTV copy", "Return to details").all(::shows)
                 if (shown) break
                 Thread.sleep(200)
             }
-            assertTrue("FailurePanel must show Retry, Choose another source, Play IPTV copy, Return to details", shown)
+            assertTrue("The failure panel must show Retry, Choose another source, Play IPTV copy, Return to details", shown)
 
-            scenario.onActivity { a ->
-                findVisibleTextView(a.window.decorView, "Play IPTV copy")?.performClick()
-            }
+            compose.onAllNodesWithText("Play IPTV copy").onFirst().performClick()
             var iptvPlaying = false
             for (attempt in 0 until 150) {
                 scenario.onActivity { a ->
@@ -647,24 +636,9 @@ class SourcesDeviceTest {
         }
     }
 
-    private fun visibleTextViewTexts(view: View): Set<String> {
-        val out = HashSet<String>()
-        if (view is TextView && view.visibility == View.VISIBLE) {
-            out += view.text?.toString().orEmpty()
-        }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) out += visibleTextViewTexts(view.getChildAt(i))
-        }
-        return out
-    }
-
-    private fun findVisibleTextView(view: View, label: String): TextView? {
-        if (view is TextView && view.visibility == View.VISIBLE && view.text?.toString() == label) return view
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) findVisibleTextView(view.getChildAt(i), label)?.let { return it }
-        }
-        return null
-    }
+    /** A control with exactly this text is on screen in any of the activity's Compose layers. */
+    private fun shows(label: String): Boolean =
+        runCatching { compose.onAllNodesWithText(label).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }.getOrDefault(false)
 
     @OptIn(UnstableApi::class)
     private fun findPlayerView(view: View): PlayerView? {

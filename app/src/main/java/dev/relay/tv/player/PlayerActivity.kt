@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.activity.viewModels
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
@@ -141,13 +142,17 @@ class PlayerActivity : ComponentActivity() {
 
     /** Centred prompt shown after the first Back: says what a second one will do. */
     private lateinit var channelsView: ComposeView
-    private lateinit var channelsButton: TextView
-    /** Live: adds the playing channel to, or takes it off, the profile's favourites. */
-    private lateinit var favButton: TextView
 
-    /** Phones only: hands what is playing to a TV of the household ("Play on TV"). */
-    private lateinit var playOnTvButton: TextView
+    /** Phones only: the "Play on TV" dialog, which hands what is playing to a TV of the household. */
     private var playOnTvOpen by mutableStateOf(false)
+
+    /**
+     * Everything drawn around the video outside Media3's controls (top bar, failure panel, timeshift bar,
+     * Up next, reminder), and its rules. One ComposeView ([chromeView]) draws it over the PlayerView.
+     */
+    private val vm: PlayerViewModel by viewModels()
+    private val chrome: PlayerChromeState get() = vm.chrome
+    private lateinit var chromeView: ComposeView
     private lateinit var bandwidth: DefaultBandwidthMeter
     private lateinit var frameRate: FrameRateMatcher
 
@@ -188,7 +193,6 @@ class PlayerActivity : ComponentActivity() {
 
     // Player options (audio tracks, Stats for nerds), the stats overlay and the poster shown while loading.
     private lateinit var optionsView: ComposeView
-    private lateinit var optionsButton: TextView
     private lateinit var statsView: TextView
     private lateinit var statsBadges: ComposeView
     private var statsBadgeNames by androidx.compose.runtime.mutableStateOf(emptyList<String>())
@@ -258,16 +262,12 @@ class PlayerActivity : ComponentActivity() {
     private var resumeVodAfterStop: Boolean? = null
     private lateinit var tsSource: ProgressiveMediaSource.Factory
     private lateinit var hlsSource: HlsMediaSource.Factory
-    private lateinit var tsBar: TimeshiftBar
     private val tsTicker = object : Runnable {
         override fun run() {
             updateTsBar()
             handler.postDelayed(this, 500)
         }
     }
-
-    // Programme reminder shown over the video.
-    private lateinit var reminder: ReminderBanner
 
     // Stuck-buffering recovery, and the panel shown when a stream can't be recovered.
     private val liveWatch = StallWatchdog(StallWatchdog.LIVE_MS) { SystemClock.elapsedRealtime() }
@@ -280,7 +280,6 @@ class PlayerActivity : ComponentActivity() {
     private var lastHttp: Int? = null
     private var lastErrorName = "STALL"
     private var diagnoseJob: kotlinx.coroutines.Job? = null
-    private lateinit var failure: FailurePanel
     private val watchdog = object : Runnable {
         override fun run() {
             checkStall()
@@ -335,13 +334,16 @@ class PlayerActivity : ComponentActivity() {
         overlay.visibility = View.GONE
         view.hideController()
         pauseTitle.visibility = View.GONE
-        failure.showStillWatching {
-            failure.hide()
-            stillWatching.answered(SystemClock.elapsedRealtime())
-            stoppedInBackground = false
-            if (req.live) playLive(liveIndex) else player.play()
-            view.requestFocus()
-        }
+        vm.showStillWatching()
+    }
+
+    /** Keep watching on the still-watching question: resumes (live goes back to the live edge). */
+    private fun keepWatching() {
+        vm.hideFailure()
+        stillWatching.answered(SystemClock.elapsedRealtime())
+        stoppedInBackground = false
+        if (req.live) playLive(liveIndex) else player.play()
+        view.requestFocus()
     }
 
     /** A key press or touch: restarts the still-watching clocks and extends a sleep timer that is about to end. */
@@ -374,7 +376,7 @@ class PlayerActivity : ComponentActivity() {
         diagnoseJob?.cancel()
         overlay.visibility = View.GONE
         view.hideController()
-        failure.showTimesUp(reason)
+        vm.showTimesUp(reason)
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -430,7 +432,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            snapshotFlow { ReminderCenter.due }.collect { r -> if (r != null && r != reminder.shown) reminder.show(r) }
+            snapshotFlow { ReminderCenter.due }.collect { r -> if (r != null && r != chrome.reminder) vm.showReminder(r) }
         }
         handler.post(tsTicker)
         handler.post(watchdog)
@@ -772,33 +774,21 @@ class PlayerActivity : ComponentActivity() {
             },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        optionsButton = topButton("Options") {
-            view.hideController()
-            openOptions()
-        }
-        channelsButton = topButton("☰  Channels") {
-            view.hideController()
-            openChannelOverlay()
-        }
-        favButton = topButton(Favourites.buttonLabel(false)) { toggleFavourite() }
-        playOnTvButton = topButton("Play on TV") {
-            view.hideController()
-            playOnTvOpen = true
-            updatePauseTitle()
-        }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
+                val shown = visibility == View.VISIBLE
                 // The full controls replace the seek bar.
-                if (visibility == View.VISIBLE && ::seekHud.isInitialized) {
+                if (shown && ::seekHud.isInitialized) {
                     handler.removeCallbacks(hideSeekHud)
                     hideSeekHud.run()
                 }
-                channelsButton.visibility = if (req.live && visibility == View.VISIBLE) View.VISIBLE else View.GONE
-                favButton.visibility = channelsButton.visibility
-                if (favButton.visibility == View.VISIBLE) favButton.text = Favourites.buttonLabel(isFavourite())
-                playOnTvButton.visibility = if (visibility == View.VISIBLE && canPlayOnTv()) View.VISIBLE else View.GONE
-                optionsButton.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
-                linkTopButtons()
+                vm.controls(shown, if (shown) topButtonsNow() else emptyList())
+                // The top bar goes with the controls: if it had focus, the remote's keys go back to the player, and
+                // the controls' usual time-out (held at 0 while a top button had focus) comes back.
+                if (!shown) {
+                    view.controllerShowTimeoutMs = 4_000
+                    if (::chromeView.isInitialized && chromeView.hasFocus() && !failing) view.requestFocus()
+                }
             },
         )
         val playOnTvView = ComposeView(this).apply {
@@ -837,7 +827,7 @@ class PlayerActivity : ComponentActivity() {
         }
         seekHudBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
-            progressTintList = android.content.res.ColorStateList.valueOf(TOP_FOCUSED)
+            progressTintList = android.content.res.ColorStateList.valueOf(Palette.accent.toArgb())
         }
         seekHud = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -880,67 +870,17 @@ class PlayerActivity : ComponentActivity() {
                 Gravity.BOTTOM or Gravity.START,
             ).apply { setMargins(tvPx(48), 0, tvPx(48), tvPx(48)) },
         )
-        val topButtons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(optionsButton)
-            addView(
-                playOnTvButton,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { leftMargin = tvPx(16) },
-            )
-            addView(
-                favButton,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { leftMargin = tvPx(16) },
-            )
-            addView(
-                channelsButton,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { leftMargin = tvPx(16) },
-            )
-        }
-        root.addView(
-            topButtons,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END,
-            ).apply { setMargins(tvPx(48), tvPx(40), tvPx(48), 0) },
-        )
         root.addView(playOnTvView, FrameLayout.LayoutParams(0, 0))
-        tsBar = TimeshiftBar(this, touchControls = !isTv, onSeek = ::tsSeek, onLive = ::tsGoLive)
-        tsBar.addTo(root)
-        reminder = ReminderBanner(this, isTv, handler) { r ->
-            saveProgress(finished = false)
-            ReminderCenter.watch(this, r)
-            finish()
+        // One Compose layer over the video for the top bar, failure panel, timeshift bar, Up next and reminder.
+        // Media3's control bar stays a View for the remote's speed; focus crosses between them in dispatchKeyEvent.
+        chromeView = ComposeView(this).apply {
+            setContent {
+                RelayTheme {
+                    PlayerChrome(chrome, tv = isTv, actions = chromeActions)
+                }
+            }
         }
-        reminder.addTo(root)
-        upNext = UpNextCard(this, isTv, ::upNextPlayNow)
-        upNext.addTo(root)
-        failure = FailurePanel(
-            this,
-            onRetry = { retryAfterFailure() },
-            onNext = {
-                hideFailure()
-                switchLive(liveIndex + 1)
-            },
-            onChooseSource = {
-                val item = currentItem() ?: return@FailurePanel
-                sourceTarget = SourceTarget(player.currentMediaItemIndex, item)
-                optionsView.visibility = View.VISIBLE
-                optionsView.requestFocus()
-            },
-            onPlayIptv = {
-                val item = currentItem() ?: return@FailurePanel
-                switchVodSource(SourceTarget(player.currentMediaItemIndex, item), null, emptyMap(), null, null)
-            },
-            onReturnToDetails = {
-                saveProgress(finished = false)
-                finish()
-            },
-        )
-        failure.addTo(root)
+        root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val statsBox = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             addView(statsBadges, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1000,7 +940,7 @@ class PlayerActivity : ComponentActivity() {
         if (hasFocus && !isInPictureInPictureMode) hideSystemBars()
     }
 
-    private val failing: Boolean get() = ::failure.isInitialized && failure.showing
+    private val failing: Boolean get() = chrome.failing
 
     /** A phone in a sync household, playing something a TV can take over (not catch-up). */
     private fun canPlayOnTv(): Boolean {
@@ -1025,22 +965,26 @@ class PlayerActivity : ComponentActivity() {
             diagnoseJob?.cancel()
             val srcName = item?.sourceLabel ?: "This source"
             val httpHint = lastHttp?.let { " (HTTP $it)" }.orEmpty()
-            failure.setMessage(message, "$srcName failed to play$httpHint. Choose another source or play your IPTV copy.")
-            failure.show(
-                canSkip = false,
-                canChooseSource = canSwitchSource(item),
-                canPlayIptv = item != null && item.urls.size > item.externalUrls,
-                canReturnToDetails = true,
+            vm.showFailure(
+                FailureInfo(
+                    message, "$srcName failed to play$httpHint. Choose another source or play your IPTV copy.",
+                    canSkip = false,
+                    canChooseSource = canSwitchSource(item),
+                    canPlayIptv = item != null && item.urls.size > item.externalUrls,
+                    canReturnToDetails = true,
+                ),
             )
         } else {
-            failure.setMessage(message, "Checking what went wrong…")
-            diagnose()
-            failure.show(
-                canSkip = req.live && req.items.size > 1,
-                canChooseSource = !req.live && canSwitchSource(item),
-                canPlayIptv = false,
-                canReturnToDetails = !req.live,
+            vm.showFailure(
+                FailureInfo(
+                    message, "Checking what went wrong…",
+                    canSkip = req.live && req.items.size > 1,
+                    canChooseSource = !req.live && canSwitchSource(item),
+                    canPlayIptv = false,
+                    canReturnToDetails = !req.live,
+                ),
             )
+            diagnose()
         }
     }
 
@@ -1062,7 +1006,7 @@ class PlayerActivity : ComponentActivity() {
             }
             val r = PlaybackDiagnosis.diagnose(http, err, login, req.live)
             AppLog.w("Player", "Diagnosis: ${r.title} (error $err, HTTP ${http ?: "-"})")
-            if (failing) failure.setMessage(r.title, r.hint)
+            if (failing) vm.setFailureMessage(r.title, r.hint)
         }
     }
 
@@ -1076,8 +1020,59 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun hideFailure() {
-        failure.hide()
+        vm.hideFailure()
         view.requestFocus()
+    }
+
+    /** A button on the failure panel. */
+    private fun onFailureAction(action: FailureAction) {
+        when (action) {
+            // Close (time's up) goes through Retry too: with the kids limit reached it leaves the player.
+            FailureAction.RETRY, FailureAction.CLOSE -> retryAfterFailure()
+            FailureAction.KEEP_WATCHING -> keepWatching()
+            FailureAction.NEXT_CHANNEL -> {
+                hideFailure()
+                switchLive(liveIndex + 1)
+            }
+            FailureAction.CHOOSE_SOURCE -> {
+                val item = currentItem() ?: return
+                sourceTarget = SourceTarget(player.currentMediaItemIndex, item)
+                optionsView.visibility = View.VISIBLE
+                optionsView.requestFocus()
+            }
+            FailureAction.PLAY_IPTV -> {
+                val item = currentItem() ?: return
+                switchVodSource(SourceTarget(player.currentMediaItemIndex, item), null, emptyMap(), null, null)
+            }
+            FailureAction.RETURN_TO_DETAILS -> {
+                saveProgress(finished = false)
+                finish()
+            }
+        }
+    }
+
+    private val chromeActions by lazy {
+        PlayerChromeActions(
+            onTop = ::onTopButton,
+            onTopBarFocus = { has ->
+                // Don't let the controls (and with them the top bar) time out under the viewer's finger.
+                view.controllerShowTimeoutMs = if (has) 0 else 4_000
+                if (has) view.showController()
+            },
+            onFailure = ::onFailureAction,
+            onTimeshiftSeek = ::tsSeek,
+            onTimeshiftLive = ::tsGoLive,
+            onUpNext = ::upNextPlayNow,
+            onReminder = ::watchReminder,
+        )
+    }
+
+    /** OK or a tap on the reminder banner: leave for the programme. */
+    private fun watchReminder() {
+        val r = vm.takeReminder() ?: return
+        saveProgress(finished = false)
+        ReminderCenter.watch(this, r)
+        finish()
     }
 
     private fun retryAfterFailure() {
@@ -1305,7 +1300,7 @@ class PlayerActivity : ComponentActivity() {
     private fun stopTimeshift() {
         timeshift?.close()
         timeshift = null
-        if (::tsBar.isInitialized) tsBar.hide()
+        vm.timeshift(null)
     }
 
     /** Byte position of what's on screen now, estimated from the recording's average bitrate. */
@@ -1356,14 +1351,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun updateTsBar() {
-        if (!::tsBar.isInitialized) return
         val b = timeshift
         if (b == null || channelOverlayOpen) {
-            tsBar.hide()
+            vm.timeshift(null)
             return
         }
-        val text = TimeshiftMath.barText(tsBehindSec(), paused = !player.playWhenReady, tv = isTv)
-        if (text == null) tsBar.hide() else tsBar.show(text)
+        vm.timeshift(TimeshiftMath.barText(tsBehindSec(), paused = !player.playWhenReady, tv = isTv))
     }
 
     private fun currentItem(): PlayItem? =
@@ -1745,7 +1738,6 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Up next card (last 30 seconds) ----------
 
-    private lateinit var upNext: UpNextCard
     private var upNextHiddenFor: String? = null
     private var upNextPick: dev.relay.tv.data.Recommendations.Pick? = null
     private var upNextLaunching = false
@@ -1777,17 +1769,17 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun updateUpNext() {
-        if (!::player.isInitialized || !::upNext.isInitialized || req.live) return
+        if (!::player.isInitialized || req.live) return
         // Not over a failure, time's-up or still-watching panel: OK belongs to that panel then.
-        if (failing || upNextLaunching || (::stillWatching.isInitialized && stillWatching.asking)) return upNext.hide()
-        val item = currentItem() ?: return upNext.hide()
-        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return upNext.hide()
+        if (failing || upNextLaunching || (::stillWatching.isInitialized && stillWatching.asking)) return vm.hideUpNext()
+        val item = currentItem() ?: return vm.hideUpNext()
+        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return vm.hideUpNext()
         val offer = UpNextRules.offer(item.kind, dur, player.currentPosition, player.hasNextMediaItem(), app.store.settings.autoNext, upNextHiddenFor == item.key)
         when (offer) {
-            null -> upNext.hide()
+            null -> vm.hideUpNext()
             is UpNextRules.NextEpisode -> {
                 val next = req.items.getOrNull(player.currentMediaItemIndex + 1)
-                upNext.show("Up next in ${offer.secondsLeft} s", listOfNotNull(next?.title, next?.subtitle).joinToString(" · "))
+                vm.showUpNext("Up next in ${offer.secondsLeft} s", listOfNotNull(next?.title, next?.subtitle).joinToString(" · "))
             }
             UpNextRules.Recommend -> {
                 // Prefer titles similar to what just finished (e.g. another Bengali film), then profile's Watch Next.
@@ -1808,15 +1800,15 @@ class PlayerActivity : ComponentActivity() {
                     }
                     ?: state?.rows?.forYou?.firstOrNull { p -> inCatalog(p.title) }
                 upNextPick = pick
-                if (pick == null) return upNext.hide()
-                upNext.show(pick.reason, dev.relay.tv.data.TitleParts.parse(pick.title.name).title)
+                if (pick == null) return vm.hideUpNext()
+                vm.showUpNext(pick.reason, dev.relay.tv.data.TitleParts.parse(pick.title.name).title)
             }
         }
     }
 
     private fun upNextPlayNow() {
         if (upNextLaunching) return
-        upNext.hide()
+        vm.hideUpNext()
         if (player.hasNextMediaItem()) {
             saveProgress(finished = true)
             player.seekToNextMediaItem()
@@ -1880,8 +1872,8 @@ class PlayerActivity : ComponentActivity() {
             finish()
             return
         }
-        if (reminder.shown != null) {
-            reminder.dismiss()
+        if (chrome.reminder != null) {
+            vm.dismissReminder()
             return
         }
         if (channelOverlayOpen) {
@@ -1902,37 +1894,43 @@ class PlayerActivity : ComponentActivity() {
             view.hideController()
             return
         }
-        if (::upNext.isInitialized && upNext.shown) {
+        if (chrome.upNext != null) {
             upNextHiddenFor = currentItem()?.key
-            upNext.hide()
+            vm.hideUpNext()
             return
         }
         saveProgress(finished = false)
         finish()
     }
 
-    // ---------- Buttons above the controls (Play on TV, Favourite, Channels) ----------
+    // ---------- Buttons above the controls (Options, Play on TV, Favourite, Channels) ----------
 
-    /**
-     * A button at the top right while the controls show. It takes focus with the remote: Up from the
-     * controls reaches it, Down goes back. While it has focus the controls stay up.
-     */
-    private fun topButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
-        id = View.generateViewId()
-        text = label
-        setTextColor(Color.WHITE)
-        textSize = 16f
-        setPadding(tvPx(32), tvPx(18), tvPx(32), tvPx(18))
-        setBackgroundColor(TOP_IDLE)
-        visibility = View.GONE
-        isFocusable = true
-        setOnClickListener { onClick() }
-        setOnFocusChangeListener { v, has ->
-            v.setBackgroundColor(if (has) TOP_FOCUSED else TOP_IDLE)
-            (v as TextView).setTextColor(if (has) Color.BLACK else Color.WHITE)
-            // Don't let the controls (and with them these buttons) time out under the viewer's finger.
-            view.controllerShowTimeoutMs = if (has) 0 else 4_000
-            if (has) view.showController()
+    /** The top bar's buttons that apply now, left to right. */
+    private fun topButtonsNow(): List<TopButton> = buildList {
+        add(TopButton(TopId.OPTIONS, "Options"))
+        if (canPlayOnTv()) add(TopButton(TopId.PLAY_ON_TV, "Play on TV"))
+        if (req.live) {
+            add(TopButton(TopId.FAVOURITE, Favourites.buttonLabel(isFavourite())))
+            add(TopButton(TopId.CHANNELS, "☰  Channels"))
+        }
+    }
+
+    private fun onTopButton(id: TopId) {
+        when (id) {
+            TopId.OPTIONS -> {
+                view.hideController()
+                openOptions()
+            }
+            TopId.CHANNELS -> {
+                view.hideController()
+                openChannelOverlay()
+            }
+            TopId.FAVOURITE -> toggleFavourite()
+            TopId.PLAY_ON_TV -> {
+                view.hideController()
+                playOnTvOpen = true
+                updatePauseTitle()
+            }
         }
     }
 
@@ -1942,24 +1940,6 @@ class PlayerActivity : ComponentActivity() {
         androidx.media3.ui.R.id.exo_ffwd, androidx.media3.ui.R.id.exo_rew,
         androidx.media3.ui.R.id.exo_next, androidx.media3.ui.R.id.exo_prev,
     )
-
-    /**
-     * Links the top bar and Media3's controls for the remote: Left and Right move along the visible top
-     * buttons (and stop at the ends), Up from any control reaches the last of them, and Down from a top
-     * button goes to the first transport control that is actually shown, not always Play/Pause.
-     */
-    private fun linkTopButtons() {
-        val visible = listOf(optionsButton, playOnTvButton, favButton, channelsButton).filter { it.visibility == View.VISIBLE }
-        visible.forEachIndexed { i, b ->
-            b.nextFocusLeftId = (visible.getOrNull(i - 1) ?: b).id
-            b.nextFocusRightId = (visible.getOrNull(i + 1) ?: b).id
-        }
-        val up = visible.lastOrNull()?.id ?: View.NO_ID
-        val controls = transportIds.mapNotNull { view.findViewById<View>(it) }
-        controls.forEach { it.nextFocusUpId = up }
-        val down = controls.firstOrNull { it.visibility == View.VISIBLE && it.isShown }?.id ?: View.NO_ID
-        visible.forEach { it.nextFocusDownId = down }
-    }
 
     /**
      * Media3 prints an unknown length as "00:00", so a stream without one read "00:07 · 00:00". The duration
@@ -1982,7 +1962,6 @@ class PlayerActivity : ComponentActivity() {
     private fun showControlsOn(id: Int) {
         view.showController()
         handler.post {
-            linkTopButtons()
             val target = view.findViewById<View>(id)?.takeIf { it.isShown }
                 ?: transportIds.firstNotNullOfOrNull { tid -> view.findViewById<View>(tid)?.takeIf { it.isShown } }
             target?.requestFocus()
@@ -2025,7 +2004,7 @@ class PlayerActivity : ComponentActivity() {
         val item = req.items[liveIndex]
         val ch = app.catalog.channelById[id]
         val added = Favourites.toggleChannel(app.store, req.profileId, id, ch?.name ?: item.title, ch?.logo ?: item.image)
-        favButton.text = Favourites.buttonLabel(added)
+        vm.relabel(TopId.FAVOURITE, Favourites.buttonLabel(added))
         Toast.makeText(this, Favourites.message(added), Toast.LENGTH_SHORT).show()
     }
 
@@ -2482,7 +2461,12 @@ class PlayerActivity : ComponentActivity() {
             return super.dispatchKeyEvent(event)
         }
         if (failing && event.keyCode != KeyEvent.KEYCODE_BACK) {
-            // Retry / Next channel buttons take the remote while the failure panel is up.
+            // The panel's buttons take the remote while it is up. If focus isn't on one yet (it opened a
+            // moment ago, or focus was elsewhere), an arrow or OK puts it there instead of acting behind it.
+            if (event.action == KeyEvent.ACTION_DOWN && !chrome.failureFocused && PlayerKeys.keyOf(event.keyCode) in NAV_KEYS) {
+                chrome.focusFailure()
+                return true
+            }
             return super.dispatchKeyEvent(event)
         }
         if (channelOverlayOpen || optionsOpen) {
@@ -2497,25 +2481,42 @@ class PlayerActivity : ComponentActivity() {
             return if (transport) true else super.dispatchKeyEvent(event)
         }
         val controlsUp = view.isControllerFullyVisible
-        // The controls are up but no shown control has focus (Media3 opened them on its own, or the focused
-        // button went away): the arrow or OK press puts focus on Play/Pause instead of going nowhere.
-        if (controlsUp && key in NAV_KEYS && event.repeatCount == 0 && currentFocus?.isShown != true) {
+        // The controls are up but no shown control has focus (Media3 opened them on its own, the focused
+        // button went away, or the chrome layer holds focus with no button in it): the arrow or OK press
+        // puts focus on Play/Pause instead of going nowhere.
+        val chromeEmpty = ::chromeView.isInitialized && chromeView.hasFocus() && !chrome.topBarFocused && !chrome.failureFocused
+        if (controlsUp && key in NAV_KEYS && event.repeatCount == 0 && (currentFocus?.isShown != true || chromeEmpty)) {
             showControlsOn(androidx.media3.ui.R.id.exo_play_pause)
             return true
+        }
+        // Between Media3's buttons and the top bar: two toolkits, so focus is moved across here.
+        if (controlsUp && event.repeatCount == 0) {
+            when (PlayerKeys.handoff(focusZone(), key, chrome.topBarVisible)) {
+                PlayerKeys.Handoff.TO_TOP_BAR -> {
+                    if (!chrome.focusTopBar()) AppLog.d("Focus", "Top bar not drawn yet; Up ignored")
+                    return true
+                }
+                PlayerKeys.Handoff.TO_CONTROLS -> {
+                    showControlsOn(androidx.media3.ui.R.id.exo_play_pause)
+                    return true
+                }
+                PlayerKeys.Handoff.STAY -> return true
+                null -> Unit
+            }
         }
         val state = PlayerKeys.State(
             live = req.live,
             controlsVisible = controlsUp,
             timeshift = req.live && timeshift != null,
             behindLive = req.live && timeshift != null && (!player.playWhenReady || tsBehindSec() > TimeshiftMath.AT_LIVE_SEC),
-            upNextShown = ::upNext.isInitialized && upNext.shown,
-            reminderShown = reminder.shown != null,
+            upNextShown = chrome.upNext != null,
+            reminderShown = chrome.reminder != null,
         )
         val handled = when (val action = PlayerKeys.route(state, key, event.repeatCount)) {
             PlayerKeys.Action.PassThrough -> false
             PlayerKeys.Action.Stats -> { toggleStats(); true }
             PlayerKeys.Action.Options -> { view.hideController(); openOptions(); true }
-            PlayerKeys.Action.WatchReminder -> { reminder.shown?.let { reminder.watch(it) }; true }
+            PlayerKeys.Action.WatchReminder -> { watchReminder(); true }
             PlayerKeys.Action.PlayUpNext -> { upNextPlayNow(); true }
             PlayerKeys.Action.Play -> { player.play(); true }
             PlayerKeys.Action.Pause -> { player.pause(); true }
@@ -2539,6 +2540,19 @@ class PlayerActivity : ComponentActivity() {
         }
         if (handled) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Where focus is while the controls show, for [PlayerKeys.handoff]. */
+    private fun focusZone(): PlayerKeys.Zone {
+        if (chrome.topBarFocused && chrome.topBarVisible && chromeView.hasFocus()) return PlayerKeys.Zone.TOP_BAR
+        val f = currentFocus ?: return PlayerKeys.Zone.OTHER
+        if (f.id == androidx.media3.ui.R.id.exo_progress) return PlayerKeys.Zone.SEEK_BAR
+        var v: View? = f
+        while (v != null) {
+            if (v === view) return PlayerKeys.Zone.CONTROLS
+            v = v.parent as? View
+        }
+        return PlayerKeys.Zone.OTHER
     }
 
     // ---------- Picture-in-picture (phones) ----------
@@ -2746,8 +2760,6 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         /** Stats for nerds stays on for the rest of the session once turned on. */
         @Volatile var statsOnThisSession = false
-        private val TOP_IDLE get() = Palette.overlayButton.toArgb()
-        private val TOP_FOCUSED get() = Palette.accent.toArgb()
 
         /** The player on screen, if any (for "Play on TV" handing over to this screen). Main thread. */
         var current: java.lang.ref.WeakReference<PlayerActivity>? = null

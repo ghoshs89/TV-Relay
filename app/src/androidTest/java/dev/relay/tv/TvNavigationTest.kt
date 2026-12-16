@@ -509,10 +509,69 @@ class TvNavigationTest {
             if (focusedText()?.contains("Options") != true) { device.pressDPadUp(); Thread.sleep(500) }
             val top = focusedText()
             if (top?.contains("Options") != true) throw AssertionError("Player: Up from the controls must reach Options (focus: '$top')")
+            // The top bar is Compose (PlayerChrome) over Media3's View controls: at its edges the remote must
+            // neither drop focus nor slip into the video behind it.
+            for ((name, press) in listOf<Pair<String, () -> Unit>>(
+                "Left" to { device.pressDPadLeft() }, "Right" to { device.pressDPadRight() }, "Up" to { device.pressDPadUp() },
+            )) {
+                press()
+                Thread.sleep(400)
+                val k = NativeFocus.key
+                if (k != "pc:options") throw AssertionError("Player: $name on Options (the only top button for a film on a TV) must stay on it (focus: $k)")
+            }
             device.pressDPadDown()
             Thread.sleep(500)
             val back = focusedText()
             if (back == null || back.contains("Options")) throw AssertionError("Player: Down from Options must return to the controls (focus: '$back')")
+            // And back again: the hand-off works both ways more than once.
+            device.pressDPadUp()
+            Thread.sleep(500)
+            if (focusedText()?.contains("Options") != true) { device.pressDPadUp(); Thread.sleep(500) }
+            if (NativeFocus.key != "pc:options") throw AssertionError("Player: a second Up must reach Options again (focus: ${NativeFocus.key})")
+        }
+    }
+
+    /**
+     * The failure panel (PlayerChrome, Compose) takes the remote: it opens with Retry focused, the arrows move
+     * between its buttons and stop at its edges, and no press lands on the controls or the video behind it.
+     */
+    @Test fun playerFailurePanelKeepsTheRemoteInside() {
+        signIn()
+        instrumentation.runOnMainSync {
+            app.pendingPlay = PlayRequest(
+                profile.id, listOf(PlayItem("movie:100001", "movie", "Test movie", streamId = "100001", ext = "ts")), 0,
+            )
+        }
+        ActivityScenario.launch(PlayerActivity::class.java).use { scenario ->
+            Thread.sleep(3_000)
+            // The panel the player shows when a source fails: Retry, then the three ways out.
+            scenario.onActivity { a ->
+                androidx.lifecycle.ViewModelProvider(a)[dev.relay.tv.player.PlayerViewModel::class.java].showFailure(
+                    dev.relay.tv.player.FailureInfo(
+                        "This source isn't responding", "Test failure.",
+                        canChooseSource = true, canPlayIptv = true, canReturnToDetails = true,
+                    ),
+                )
+            }
+            var key: String? = null
+            repeat(20) { if (key != "pf:retry") { Thread.sleep(150); key = NativeFocus.key } }
+            if (key != "pf:retry") throw AssertionError("Failure panel: must open with Retry focused (focus: $key; showing: ${onScreen()})")
+            val rows = listOf(listOf("pf:retry"), listOf("pf:source", "pf:iptv", "pf:details"))
+            fun expect(step: String, want: String) {
+                Thread.sleep(350)
+                val k = NativeFocus.key
+                if (k != want) throw AssertionError("Failure panel: $step must focus $want (focus: $k)")
+            }
+            device.pressDPadUp(); expect("Up from Retry", "pf:retry")
+            device.pressDPadLeft(); expect("Left from Retry", "pf:retry")
+            device.pressDPadRight(); expect("Right from Retry", "pf:retry")
+            device.pressDPadDown(); expect("Down from Retry", rows[1][0])
+            device.pressDPadLeft(); expect("Left from the first button of a row", rows[1][0])
+            device.pressDPadRight(); expect("Right", rows[1][1])
+            device.pressDPadRight(); expect("Right", rows[1][2])
+            device.pressDPadRight(); expect("Right from the last button", rows[1][2])
+            device.pressDPadDown(); expect("Down from the last row", rows[1][2])
+            device.pressDPadUp(); expect("Up to the first row", "pf:retry")
         }
     }
 

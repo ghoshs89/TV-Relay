@@ -770,6 +770,7 @@ flowchart TB
 | `data/XtreamApi` | All calls to the provider, and the list of stream URLs for the player. |
 | `data/Store` | Everything personal: profiles, favourites, history, settings and the login. Sync, backups and the phone page all read and write it. |
 | `player/` | A separate activity around Media3, with bundled FFmpeg audio decoders, buffer settings (`BufferPlan`, with tier-aware byte caps), per-session pause-buffer recording and automatic HLS-over-`.ts` playback. |
+| `player/PlayerChrome`, `PlayerViewModel` | Media3's control bar stays a View (`res/layout/relay_player_controls.xml`) for the remote's speed. Everything around it (the Options bar, the failure panel, the timeshift bar, Up next and the reminder) is one Compose layer drawn from `PlayerChromeState`, which `PlayerViewModel` owns. `PlayerKeys.handoff` moves focus between the two toolkits, and every panel keeps the remote inside it. |
 | `sync/` | Keeps screens the same through one encrypted file; also pairing a new screen, and Play on TV: on a TV with Relay open it listens on the home network for a phone of the same household. |
 | `companion/` | A scoped web server for backup transfer, library editing, add-on removal and log download. Its plain HTTP helpers (`LanHttp`) are shared with the Play on TV receiver. |
 | `ui/Type`, `ui/Palette`, `ui/BrandColors` | The text scale and colours every screen uses. Screens don't write their own sizes or hex colours (`DesignTokensTest` checks); other companies' rating colours live in `BrandColors`. |

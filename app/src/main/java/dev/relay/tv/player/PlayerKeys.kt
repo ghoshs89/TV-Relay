@@ -17,6 +17,10 @@ import android.view.KeyEvent
  * - OK opens the controls, and with a pause buffer also pauses or resumes.
  * - Left opens the channel list; Right opens the controls, with Options (audio and subtitle tracks) above them.
  * - While paused or behind live, Left and Right rewind and skip in the pause buffer instead.
+ *
+ * With the controls up, focus moves between Media3's buttons and the bar above them (Options and the
+ * rest, drawn by [PlayerChrome] in Compose) by [handoff]: two toolkits can't link their buttons, so the
+ * activity moves focus across, and nothing else lets it cross.
  */
 object PlayerKeys {
     enum class Key {
@@ -137,6 +141,36 @@ object PlayerKeys {
             Key.UP -> if (repeat == 0 && !s.upNextShown) Action.Options else Action.PassThrough
             else -> Action.PassThrough
         }
+    }
+
+    /** Where focus is while the controls show. */
+    enum class Zone {
+        /** One of Media3's buttons (play/pause, skips, previous and next). */
+        CONTROLS,
+
+        /** Media3's seek bar, below the buttons. */
+        SEEK_BAR,
+
+        /** A button in the bar above the controls. */
+        TOP_BAR,
+
+        /** Anything else, or nowhere. */
+        OTHER,
+    }
+
+    enum class Handoff { TO_TOP_BAR, TO_CONTROLS, STAY }
+
+    /**
+     * Moves between Media3's controls and the top bar. Up from a control button reaches the top bar
+     * (its right-most button); Up from the seek bar is left to Media3, which moves to the buttons above
+     * it. Down from the top bar goes back to the controls; Up from the top bar stays put, as does Up
+     * from the controls when there is no top bar. Null: not a move between the two.
+     */
+    fun handoff(zone: Zone, key: Key, topBar: Boolean): Handoff? = when {
+        zone == Zone.CONTROLS && key == Key.UP -> if (topBar) Handoff.TO_TOP_BAR else Handoff.STAY
+        zone == Zone.TOP_BAR && key == Key.DOWN -> Handoff.TO_CONTROLS
+        zone == Zone.TOP_BAR && key == Key.UP -> Handoff.STAY
+        else -> null
     }
 
     /**
