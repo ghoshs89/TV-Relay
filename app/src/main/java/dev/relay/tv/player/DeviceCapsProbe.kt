@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
 import android.view.Display
@@ -17,6 +18,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import dev.relay.tv.data.AudioCodec
 import dev.relay.tv.data.DeviceCaps
 import dev.relay.tv.data.Hdr
+import dev.relay.tv.data.ScreenHdr
 
 /**
  * What this device can play, for ranking other copies of a title (see `data/Sources.kt`) and for Settings →
@@ -62,29 +64,62 @@ object DeviceCapsProbe {
         return pass to atmos
     }
 
-    /** HDR types the screen shows, or null when Android doesn't say. */
-    fun screenHdr(ctx: Context): Set<Hdr>? = try {
+    /**
+     * HDR types the screen shows, or null when Android doesn't say. Android has three places for this and TVs fill
+     * different ones: the display's HDR capabilities (empty on some TVs), the current mode's types (API 34; empty
+     * when the menus run in an SDR mode) and every other mode's types. Relay takes all of them together. When all
+     * are empty it is treated as unknown, not as an SDR screen, so HDR copies are never ranked down on a guess.
+     */
+    fun screenHdr(ctx: Context): Set<Hdr>? = ScreenHdr.merge(rawHdr(ctx)?.all())
+
+    /** What Android reports about the screen's HDR, per place, for the log. */
+    class RawHdr(val caps: List<Int>?, val mode: List<Int>?, val otherModes: List<Int>?, val isHdr: Boolean?) {
+        fun all(): List<Int>? = if (caps == null && mode == null && otherModes == null) null
+        else caps.orEmpty() + mode.orEmpty() + otherModes.orEmpty()
+        override fun toString() = "caps ${caps ?: "-"}, mode ${mode ?: "-"}, other modes ${otherModes ?: "-"}, isHdr ${isHdr ?: "-"}"
+    }
+
+    fun rawHdr(ctx: Context): RawHdr? = try {
         val display = (ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
-        val types: IntArray? = when {
-            display == null -> null
-            Build.VERSION.SDK_INT >= 34 -> display.mode.supportedHdrTypes
-            else -> legacyHdrTypes(display)
-        }
-        types?.toList()?.mapNotNull {
-            when (it) {
-                Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> Hdr.DOLBY_VISION
-                Display.HdrCapabilities.HDR_TYPE_HDR10 -> Hdr.HDR10
-                Display.HdrCapabilities.HDR_TYPE_HLG -> Hdr.HLG
-                Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> Hdr.HDR10_PLUS
-                else -> null
-            }
-        }?.toSet()
+        if (display == null) null else RawHdr(
+            caps = runCatching { legacyHdrTypes(display)?.toList() }.getOrNull(),
+            mode = if (Build.VERSION.SDK_INT >= 34) runCatching { display.mode.supportedHdrTypes.toList() }.getOrNull() else null,
+            otherModes = if (Build.VERSION.SDK_INT >= 34) runCatching {
+                display.supportedModes.flatMap { it.supportedHdrTypes.toList() }.distinct()
+            }.getOrNull() else null,
+            isHdr = if (Build.VERSION.SDK_INT >= 26) runCatching { display.isHdr }.getOrNull() else null,
+        )
     } catch (_: Exception) {
         null
     }
 
     @Suppress("DEPRECATION")
     private fun legacyHdrTypes(display: Display): IntArray? = display.hdrCapabilities?.supportedHdrTypes
+
+    /** HDR the hardware video decoders take (from their profiles), whatever the screen does with it. */
+    fun decoderHdr(): Set<Hdr> = try {
+        val out = LinkedHashSet<Hdr>()
+        for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+            if (info.isEncoder || (Build.VERSION.SDK_INT >= 29 && !info.isHardwareAccelerated)) continue
+            for (type in info.supportedTypes) {
+                val profiles = runCatching { info.getCapabilitiesForType(type).profileLevels.map { it.profile } }.getOrNull() ?: continue
+                when {
+                    type.equals(MimeTypes.VIDEO_DOLBY_VISION, true) -> out += Hdr.DOLBY_VISION
+                    type.equals(MimeTypes.VIDEO_H265, true) -> {
+                        if (MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 in profiles) out += Hdr.HDR10
+                        if (Build.VERSION.SDK_INT >= 29 && MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus in profiles) out += Hdr.HDR10_PLUS
+                    }
+                    type.equals(MimeTypes.VIDEO_VP9, true) ->
+                        if (MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR in profiles) out += Hdr.HDR10
+                    type.equals(MimeTypes.VIDEO_AV1, true) ->
+                        if (Build.VERSION.SDK_INT >= 29 && MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10 in profiles) out += Hdr.HDR10
+                }
+            }
+        }
+        out
+    } catch (_: Exception) {
+        emptySet()
+    }
 
         /** One video format's decoders: hardware (with the tallest picture it takes) and Relay's own software one. */
     data class VideoSupport(val name: String, val hardwareHeight: Int?, val software: Boolean)
@@ -145,12 +180,11 @@ object DeviceCapsProbe {
             }
         }
         val screen = screenHdr(ctx)
-        rows += "Screen HDR" to when {
-            screen == null -> "Unknown"
-            screen.isEmpty() -> "None (HDR copies are shown in SDR)"
-            else -> listOf(Hdr.DOLBY_VISION to "Dolby Vision", Hdr.HDR10_PLUS to "HDR10+", Hdr.HDR10 to "HDR10", Hdr.HLG to "HLG")
-                .filter { it.first in screen }.joinToString(", ") { it.second }
+        rows += "Screen HDR" to when (screen) {
+            null -> "Not reported by Android (HDR copies are ranked as usual)"
+            else -> ScreenHdr.names(screen)
         }
+        rows += "Decoders take" to decoderHdr().let { if (it.isEmpty()) "SDR only" else ScreenHdr.names(it) }
         val (pass, atmos) = audio(ctx)
         rows += "Sound goes to" to audioRoute(ctx)
         val names = listOf(

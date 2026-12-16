@@ -277,7 +277,8 @@ class RelayApp : Application(), ImageLoaderFactory {
         )
         appendLine(
             "Plays: " + runCatching {
-                dev.relay.tv.player.DeviceCapsProbe.report(this@RelayApp).joinToString("; ") { (k, v) -> "$k: $v" }
+                dev.relay.tv.player.DeviceCapsProbe.report(this@RelayApp).joinToString("; ") { (k, v) -> "$k: $v" } +
+                    "; Screen HDR as Android reports it: ${dev.relay.tv.player.DeviceCapsProbe.rawHdr(this@RelayApp) ?: "no display"}"
             }.getOrDefault("unknown"),
         )
         appendLine("Profiles: ${store.profiles.size} (${store.profiles.count { it.kids }} kids); current ${if (session.profile?.kids == true) "kids" else "grown-up"}")
