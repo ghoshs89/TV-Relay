@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks the release APK size against warning and failure thresholds and prints a zip breakdown.
 
-Usage: apk-size-gate.py --apk <path> [--warn-bytes 11500000] [--max-bytes 12000000]
+Usage: apk-size-gate.py --apk <path> [--warn-bytes 15800000] [--max-bytes 16500000]
+
+The limits rose by about 4.5 MB in Plan 12, for the bundled FFmpeg audio and video decoders (ARM only).
 """
 import argparse
 import os
@@ -43,8 +45,8 @@ def format_mib(num_bytes: int) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Gate release APK size and report entry breakdown.")
     ap.add_argument("--apk", required=True, help="Path to the APK file")
-    ap.add_argument("--warn-bytes", type=int, default=11_500_000, help="Emit ::warning:: above this size")
-    ap.add_argument("--max-bytes", type=int, default=12_000_000, help="Emit ::error:: and exit 1 above this size")
+    ap.add_argument("--warn-bytes", type=int, default=15_800_000, help="Emit ::warning:: above this size")
+    ap.add_argument("--max-bytes", type=int, default=16_500_000, help="Emit ::error:: and exit 1 above this size")
     args = ap.parse_args()
 
     if not os.path.isfile(args.apk):

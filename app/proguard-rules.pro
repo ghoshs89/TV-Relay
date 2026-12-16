@@ -17,3 +17,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# FFmpeg decoders (NextLib): its native code reaches back into these classes by name.
+-keep class io.github.anilbeesetti.nextlib.** { *; }

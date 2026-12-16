@@ -472,6 +472,12 @@ data class DeviceCaps(
     val softwareAudio: Set<AudioCodec> = setOf(AudioCodec.AC3, AudioCodec.EAC3, AudioCodec.DTS, AudioCodec.DTS_HD, AudioCodec.TRUEHD),
     /** Measured download speed, or null before anything has been measured this session. */
     val bandwidthBps: Long? = null,
+    /** The HDR types the screen itself shows; null when unknown (then every copy is judged as before). */
+    val screenHdr: Set<Hdr>? = null,
+    /** Dolby Atmos (E-AC3 JOC) reaches the TV or receiver untouched; otherwise Atmos is decoded to plain sound. */
+    val atmosPassthrough: Boolean = false,
+    /** Video Relay can decode itself (FFmpeg) when the device has no decoder of its own; fine up to 1080p. */
+    val softwareVideo: Set<VideoCodec> = setOf(VideoCodec.HEVC, VideoCodec.H264),
 )
 
 data class SourcePolicy(
@@ -486,7 +492,7 @@ object SourceRank {
     /** Whether the TV can show this copy as it is. Unknown traits count as playable (the player still falls back). */
     fun playable(t: MediaTraits, caps: DeviceCaps): Boolean {
         when (t.video) {
-            VideoCodec.HEVC -> if (!caps.hevc && !caps.dolbyVision) return false
+            VideoCodec.HEVC -> if (!caps.hevc && !caps.dolbyVision && !softwareCanDo(t, caps)) return false
             VideoCodec.AV1 -> if (!caps.av1) return false
             else -> Unit
         }
@@ -504,7 +510,7 @@ object SourceRank {
 
     /** Why this TV may not show the copy as it is, or null when it should. Same rules as [playable]. */
     fun whyNotPlayable(t: MediaTraits, caps: DeviceCaps): String? {
-        if (t.video == VideoCodec.HEVC && !caps.hevc && !caps.dolbyVision) return "No HEVC decoder"
+        if (t.video == VideoCodec.HEVC && !caps.hevc && !caps.dolbyVision && !softwareCanDo(t, caps)) return "No HEVC decoder"
         if (t.video == VideoCodec.AV1 && !caps.av1) return "No AV1 decoder"
         if (t.hdr == Hdr.DOLBY_VISION && !caps.dolbyVision) {
             if (t.dvProfile == 5) return "Dolby Vision profile 5 needs a Dolby Vision TV"
@@ -530,15 +536,50 @@ object SourceRank {
         return bitrate > bw * 0.8
     }
 
-    private fun hdrScore(h: Hdr) = when (h) {
+    /** Relay's own (FFmpeg) decoder can show this copy: a codec it has, at 1080p or below. */
+    private fun softwareCanDo(t: MediaTraits, caps: DeviceCaps): Boolean =
+        t.video != null && t.video in caps.softwareVideo && (t.height ?: 0) <= 1080
+
+    /** The copy plays only through Relay's software decoder (no hardware one for its codec): ranked after the rest. */
+    fun needsSoftwareVideo(t: MediaTraits, caps: DeviceCaps): Boolean = when (t.video) {
+        VideoCodec.HEVC -> !caps.hevc && !caps.dolbyVision
+        else -> false
+    }
+
+    /**
+     * What the screen actually shows of a copy's HDR: Dolby Vision needs a DV decoder and screen (else its HDR10
+     * base layer counts), HDR10+ falls back to HDR10. Null when the screen shows none of it, so the picture is
+     * tone-mapped to SDR and usually looks washed out: such copies rank below plain SDR ones.
+     */
+    fun shownHdr(h: Hdr, caps: DeviceCaps): Hdr? {
+        val screen = caps.screenHdr ?: return if (h == Hdr.DOLBY_VISION && !caps.dolbyVision) Hdr.HDR10 else h
+        return when (h) {
+            Hdr.SDR -> Hdr.SDR
+            Hdr.DOLBY_VISION -> when {
+                caps.dolbyVision && Hdr.DOLBY_VISION in screen -> Hdr.DOLBY_VISION
+                Hdr.HDR10 in screen -> Hdr.HDR10
+                else -> null
+            }
+            Hdr.HDR10_PLUS -> when {
+                Hdr.HDR10_PLUS in screen -> Hdr.HDR10_PLUS
+                Hdr.HDR10 in screen -> Hdr.HDR10
+                else -> null
+            }
+            Hdr.HDR10 -> if (Hdr.HDR10 in screen) Hdr.HDR10 else null
+            Hdr.HLG -> if (Hdr.HLG in screen) Hdr.HLG else null
+        }
+    }
+
+    private fun hdrScore(h: Hdr, caps: DeviceCaps) = when (shownHdr(h, caps)) {
         Hdr.DOLBY_VISION -> 4
         Hdr.HDR10_PLUS -> 3
         Hdr.HDR10 -> 2
         Hdr.HLG -> 1
         Hdr.SDR -> 0
+        null -> -1
     }
 
-    private fun audioScore(t: MediaTraits): Int {
+    private fun audioScore(t: MediaTraits, caps: DeviceCaps): Int {
         val base = when (t.audio) {
             AudioCodec.TRUEHD -> 6
             AudioCodec.DTS_HD -> 5
@@ -548,7 +589,8 @@ object SourceRank {
             AudioCodec.AAC, AudioCodec.OPUS -> 1
             AudioCodec.OTHER, null -> 0
         }
-        return base * 10 + (if (t.atmos) 5 else 0) + (t.channels ?: 0)
+        // Atmos counts only when it reaches the receiver as Atmos; decoded, it is plain surround.
+        return base * 10 + (if (t.atmos && caps.atmosPassthrough) 5 else 0) + (t.channels ?: 0)
     }
 
     private fun readinessScore(r: Source.Readiness) = when (r) {
@@ -586,6 +628,7 @@ object SourceRank {
     ): List<Source> {
         val failed = policy.failedHosts.map { it.lowercase(java.util.Locale.ROOT) }.toSet()
         val base = compareByDescending<Source> { playable(it.traits, caps) }
+            .thenBy { needsSoftwareVideo(it.traits, caps) }
             .thenBy { failed.isNotEmpty() && directHost(it) in failed }
             .thenBy { policy.maxHeight > 0 && (it.traits.height ?: 0) > policy.maxHeight }
             .thenBy { tooBigFor(it.traits, caps, runtimeSec) }
@@ -595,20 +638,20 @@ object SourceRank {
             "reliability", "speed" -> base
                 .thenByDescending { readinessScore(it.readiness) }
                 .thenByDescending { it.traits.height ?: 0 }
-                .thenByDescending { hdrScore(it.traits.hdr) }
-                .thenByDescending { audioScore(it.traits) }
+                .thenByDescending { hdrScore(it.traits.hdr, caps) }
+                .thenByDescending { audioScore(it.traits, caps) }
                 .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
             "smaller", "data" -> base
                 .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
                 .thenByDescending { readinessScore(it.readiness) }
                 .thenByDescending { it.traits.height ?: 0 }
-                .thenByDescending { hdrScore(it.traits.hdr) }
-                .thenByDescending { audioScore(it.traits) }
+                .thenByDescending { hdrScore(it.traits.hdr, caps) }
+                .thenByDescending { audioScore(it.traits, caps) }
             else -> base
                 .thenByDescending { it.traits.height ?: 0 }
-                .thenByDescending { hdrScore(it.traits.hdr) }
+                .thenByDescending { hdrScore(it.traits.hdr, caps) }
                 .thenByDescending { readinessScore(it.readiness) }
-                .thenByDescending { audioScore(it.traits) }
+                .thenByDescending { audioScore(it.traits, caps) }
                 .thenBy { it.traits.sizeBytes ?: Long.MAX_VALUE }
         }
         return sources.sortedWith(cmp)

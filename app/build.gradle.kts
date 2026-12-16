@@ -68,12 +68,17 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // TVs and phones are ARM; leaving out the emulators' x86 copies of the FFmpeg decoders saves about 11 MB.
+            // Debug builds (the CI emulators) keep every ABI.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
         // Used only by the benchmark job in CI: the release build (shrunk, optimised) signed with the
         // debug key, plus the code under src/benchmark that signs in to a made-up provider on the
         // emulator. It is never published, and CI checks the release APK holds none of it.
         create("benchmark") {
             initWith(getByName("release"))
+            // The benchmark runs on an x86_64 emulator, with the decoders it would have on a device.
+            ndk { abiFilters.clear() }
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "BENCH", "true")
         }
@@ -149,8 +154,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
-    // FFmpeg audio decoders (AC3, E-AC3, DTS, TrueHD) for devices without hardware support.
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1")
+    // FFmpeg decoders for what a device lacks in hardware: audio (AC3, E-AC3 and Atmos's E-AC3 JOC, DTS, DTS-HD,
+    // TrueHD, Opus, FLAC) and, after the hardware decoders, video (H.264, HEVC, MPEG-2, VP8, VP9). One FFmpeg build;
+    // it replaces Jellyfin's audio-only one. Its FFmpeg has no AV1 software decoder.
+    implementation("io.github.anilbeesetti:nextlib-media3ext:1.8.0-0.9.0")
 
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

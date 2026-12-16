@@ -72,9 +72,28 @@ class RelayRenderersFactory(
     private val boostDb: Int = 0,
     private val nightMode: Boolean = false,
     dvMode: String = DecoderChoice.DV_AUTO,
-) : DefaultRenderersFactory(context) {
+) : io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory(context) {
     init {
         setMediaCodecSelector(RelayMediaCodecSelector(dvMode))
+    }
+
+    /**
+     * Software video decoders (FFmpeg: H.264, HEVC, MPEG-2, VP8, VP9) only ever come after the device's own: a copy
+     * the TV can't decode itself still plays, but "Relay's decoders first" (an audio setting, which shares this
+     * mode) never puts a 4K picture on a slow software decoder.
+     */
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: android.os.Handler,
+        eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        val videoMode = if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) EXTENSION_RENDERER_MODE_OFF else EXTENSION_RENDERER_MODE_ON
+        super.buildVideoRenderers(context, videoMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
     }
 
     override fun buildAudioSink(

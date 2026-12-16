@@ -275,6 +275,11 @@ class RelayApp : Application(), ImageLoaderFactory {
                 (if (s.disabledAddonIds.isNotEmpty()) " (${s.disabledAddonIds.size} off)" else "") +
                 ", offered on this profile ${dev.relay.tv.ui.sourcesOffered()}, usable ${dev.relay.tv.ui.sourcesEnabled()}",
         )
+        appendLine(
+            "Plays: " + runCatching {
+                dev.relay.tv.player.DeviceCapsProbe.report(this@RelayApp).joinToString("; ") { (k, v) -> "$k: $v" }
+            }.getOrDefault("unknown"),
+        )
         appendLine("Profiles: ${store.profiles.size} (${store.profiles.count { it.kids }} kids); current ${if (session.profile?.kids == true) "kids" else "grown-up"}")
         val acc = store.account
         val hosts = acc?.hosts.orEmpty()

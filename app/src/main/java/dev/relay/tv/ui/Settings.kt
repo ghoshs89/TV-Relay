@@ -133,6 +133,7 @@ fun SettingsTab() {
     var tmdbStatus by remember { mutableStateOf<String?>(null) }
     var ratingsStatus by remember { mutableStateOf<String?>(null) }
     var viewingLog by remember { mutableStateOf(false) }
+    var deviceReport by remember { mutableStateOf(false) }
     var logNote by remember { mutableStateOf<String?>(null) }
     var backupNote by remember { mutableStateOf<String?>(null) }
     var companion by remember { mutableStateOf(false) }
@@ -1159,6 +1160,11 @@ fun SettingsTab() {
                         }
                     }
                     item {
+                        Setting("What this device can play", "Decoders, the screen's HDR, and the sound formats your TV or receiver takes", false) {
+                            deviceReport = true
+                        }
+                    }
+                    item {
                         Setting(
                             "Dolby Vision",
                             when (s.dolbyVision) {
@@ -1434,6 +1440,7 @@ fun SettingsTab() {
         )
     }
 
+    if (deviceReport) DeviceReportDialog { deviceReport = false }
     if (viewingLog) LogViewer(onDismiss = { viewingLog = false })
 
     if (confirmSignOut) {
@@ -1742,3 +1749,27 @@ private fun SourcePreferencesDialog(onDismiss: () -> Unit) {
     }
 }
 
+/** Settings → What this device can play: decoders, the screen's HDR types and the sound route, in plain words. */
+@Composable
+private fun DeviceReportDialog(onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val rows = remember { dev.relay.tv.player.DeviceCapsProbe.report(ctx) }
+    val close = remember { FocusRequester() }
+    InitialFocus(close)
+    TvDialog(onDismiss, width = 620.dp) {
+        Text("What this device can play", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(
+            "Sources are ranked by this: an HDR copy your screen can't show, or Atmos your sound system won't get, counts for less.",
+            fontSize = Type.small, color = Palette.dim,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEach { (k, v) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(k, Modifier.width(200.dp), fontSize = Type.small, color = Palette.dim)
+                    Text(v, Modifier.weight(1f), fontSize = Type.small, color = Palette.text)
+                }
+            }
+        }
+        PillButton("Close", onDismiss, key = "device:close", focusRequester = close)
+    }
+}
