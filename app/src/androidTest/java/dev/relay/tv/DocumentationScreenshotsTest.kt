@@ -465,6 +465,11 @@ class DocumentationScreenshotsTest {
         }
         try {
             compose.onAllNodes(hasText("Download")).onFirst().performClick()
+            // With sources set up, Download first asks where from (Plan 12): the provider's copy, as before.
+            runCatching {
+                compose.waitUntil(timeoutMillis = 3_000) { compose.onAllNodes(hasText("Provider copy")).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hasText("Provider copy")).onFirst().performClick()
+            }
             step("download started")
             compose.waitUntil(timeoutMillis = 60_000) { dev.relay.tv.data.DownloadCenter.list().any { it.done } }
             step("download finished")

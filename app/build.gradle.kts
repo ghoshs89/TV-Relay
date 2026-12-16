@@ -68,17 +68,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
-            // TVs and phones are ARM; leaving out the emulators' x86 copies of the FFmpeg decoders saves about 11 MB.
-            // Debug builds (the CI emulators) keep every ABI.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+
         }
         // Used only by the benchmark job in CI: the release build (shrunk, optimised) signed with the
         // debug key, plus the code under src/benchmark that signs in to a made-up provider on the
         // emulator. It is never published, and CI checks the release APK holds none of it.
         create("benchmark") {
             initWith(getByName("release"))
-            // The benchmark runs on an x86_64 emulator, with the decoders it would have on a device.
-            ndk { abiFilters.clear() }
+
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "BENCH", "true")
         }
@@ -96,8 +93,6 @@ android {
         buildConfig = true
     }
     lint {
-        // Release builds carry ARM code only (TVs and phones; see ndk.abiFilters); ChromeOS isn't a target.
-        disable += "ChromeOsAbiSupport"
         // CI runs lint as its own step and fails only on the crash-class issues listed in
         // .github/lint-gate.py; the full report is kept with each build.
         checkReleaseBuilds = false
@@ -120,6 +115,10 @@ android {
     }
     packaging {
         resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.kotlin_module")
+        // The FFmpeg decoders ship for ARM only (TVs and phones): their x86 copies would add about 11 MB. x86 builds
+        // keep every other library, so they still install (the CI emulators) and play with the device's decoders.
+        val ffmpeg = listOf("libavcodec.so", "libavutil.so", "libswscale.so", "libswresample.so", "libmedia3ext.so")
+        jniLibs.excludes += listOf("x86", "x86_64").flatMap { abi -> ffmpeg.map { "lib/$abi/$it" } }
     }
 }
 
