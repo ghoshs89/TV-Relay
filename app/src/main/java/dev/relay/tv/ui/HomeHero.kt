@@ -126,14 +126,14 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             Crossfade(picture, animationSpec = tween(180), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
                 if (url != null) {
                     val ctx = LocalContext.current
-                    val pixels = constraints.maxWidth.coerceIn(480, 1920)
-                    val source = if (url.startsWith("https://image.tmdb.org/t/p/")) {
-                        when {
-                            featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url -> dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
-                            pixels > 1280 -> url.replace("/w1280/", "/original/")
-                            else -> url
-                        }
-                    } else url
+                    val pixels = constraints.maxWidth.coerceIn(480, 1280)
+                    val source = if (url.startsWith("https://image.tmdb.org/t/p/") &&
+                        featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url
+                    ) {
+                        dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
+                    } else {
+                        url
+                    }
                     val req = remember(source, pixels, portrait) {
                         ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
                     }
@@ -160,7 +160,12 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
         Column(
             Modifier
                 .align(if (featured && portrait) Alignment.BottomCenter else if (portrait) Alignment.BottomStart else Alignment.CenterStart)
-                .padding(start = if (portrait) 16.dp else 48.dp, end = if (portrait) 16.dp else 24.dp, top = 4.dp, bottom = if (featured) 82.dp else 4.dp)
+                .padding(
+                    start = if (portrait) 16.dp else 48.dp,
+                    end = if (portrait) 16.dp else 24.dp,
+                    top = 4.dp,
+                    bottom = if (featured) (if (height < 260.dp) 68.dp else 78.dp) else 4.dp,
+                )
                 .widthIn(max = if (compact) 440.dp else 640.dp),
             horizontalAlignment = if (featured && portrait) Alignment.CenterHorizontally else Alignment.Start,
         ) {
@@ -177,10 +182,28 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
 private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, featured: Boolean, height: Dp) {
     val parts = remember(f.name) { TitleParts.parse(f.name) }
     val logo = info?.logo
-    if (logo != null && (!compact || featured)) {
+    var logoLoaded by remember(logo) { mutableStateOf(false) }
+    var logoFailed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !logoFailed && (!compact || featured)) {
         val ctx = LocalContext.current
         val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(500, 200).build() }
-        AsyncImage(req, contentDescription = parts.title, contentScale = ContentScale.Fit, alignment = if (featured) Alignment.Center else Alignment.CenterStart, modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)).widthIn(max = 320.dp))
+        Box(contentAlignment = if (featured) Alignment.Center else Alignment.CenterStart) {
+            if (!logoLoaded) {
+                Text(
+                    parts.title.clip(160), color = Palette.text, fontSize = if (compact) Type.heading else Type.hero, fontWeight = FontWeight.ExtraBold,
+                    maxLines = if (featured && height >= 310.dp) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 26.sp else 34.sp,
+                )
+            }
+            AsyncImage(
+                req,
+                contentDescription = parts.title,
+                contentScale = ContentScale.Fit,
+                alignment = if (featured) Alignment.Center else Alignment.CenterStart,
+                modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)).widthIn(max = 320.dp),
+                onSuccess = { logoLoaded = true },
+                onError = { logoFailed = true },
+            )
+        }
     } else {
         Text(
             parts.title.clip(160), color = Palette.text, fontSize = if (compact) Type.heading else Type.hero, fontWeight = FontWeight.ExtraBold,
@@ -265,7 +288,14 @@ private fun LiveText(ch: Channel) {
 }
 
 @Composable
-internal fun PhoneFeatured(slides: List<HeroFocus.Title>, height: Dp, rotate: Boolean, details: (TitleRef) -> Unit) {
+internal fun PhoneFeatured(
+    slides: List<HeroFocus.Title>,
+    height: Dp,
+    rotate: Boolean,
+    details: (TitleRef) -> Unit,
+    canResume: (TitleRef) -> Boolean = { false },
+    onResume: ((TitleRef) -> Unit)? = null,
+) {
     if (slides.isEmpty()) return
     val ui = RelayApp.instance.ui
     val pager = rememberPagerState(initialPage = slides.indexOfFirst { it.ref?.key == ui.featuredKey }.coerceAtLeast(0),
@@ -289,9 +319,18 @@ internal fun PhoneFeatured(slides: List<HeroFocus.Title>, height: Dp, rotate: Bo
         HorizontalPager(state = pager, key = { slides[it].ref!!.key }) { i ->
             HomeHero(slides[i], height, compact = true, featured = true, active = pager.settledPage == i)
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            PillButton("View details", { slides.getOrNull(pager.currentPage)?.ref?.let(details) }, primary = true)
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val activeRef = slides.getOrNull(pager.currentPage)?.ref
+            val resumable = activeRef != null && onResume != null && canResume(activeRef)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (resumable && activeRef != null && onResume != null) {
+                    PillButton("Resume", { onResume(activeRef) }, primary = true, compact = true)
+                    PillButton("View details", { details(activeRef) }, primary = false, compact = true)
+                } else {
+                    PillButton("View details", { activeRef?.let(details) }, primary = true, compact = true)
+                }
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(slides.size) { index ->
                     val current = pager.currentPage == index
                     Box(Modifier.size(if (current) 22.dp else 6.dp, 6.dp)

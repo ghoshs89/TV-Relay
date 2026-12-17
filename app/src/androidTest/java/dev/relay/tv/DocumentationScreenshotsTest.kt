@@ -501,7 +501,7 @@ class DocumentationScreenshotsTest {
         capture(folder, if (tv) "audio-info" else "phone-audio-info", settleMs = 600)
         compose.onNodeWithText("Stats for nerds").performScrollTo().performClick()
         Thread.sleep(600)
-        compose.onNodeWithText("Close").performScrollTo().performClick() // the stats stay on
+        compose.onNodeWithText("Close").performClick() // the stats stay on
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().isEmpty() }
         step("audio panel gone")
         Thread.sleep(1_000)

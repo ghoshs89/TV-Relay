@@ -138,7 +138,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
         Text(
             "Tip: copy the message your provider sent you and press Paste provider message. " +
                 "Add every server URL you were given; if one stops answering, Relay moves to the next " +
-                "automatically. Your login stays on this device only.",
+                "automatically. Your login stays on this device unless you turn on encrypted Sync across your own screens.",
             fontSize = Type.small, color = Palette.dim, lineHeight = 21.sp,
         )
     }
@@ -148,6 +148,12 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)?) {
             note?.let { Text(it, color = Palette.accent, fontSize = Type.small) }
             TvTextField(name, { name = it }, "Playlist name", Modifier.fillMaxWidth(), focusRequester = first)
             TvTextField(host, { host = it }, "Server URL (e.g. http://example.com:8080)", Modifier.fillMaxWidth())
+            if (host.trim().startsWith("http://", ignoreCase = true)) {
+                Text(
+                    "Unencrypted HTTP — use https:// if your provider supports it.",
+                    fontSize = Type.caption, color = Palette.dim,
+                )
+            }
             TvTextField(backups, { backups = it }, "Backup servers (comma separated, optional)", Modifier.fillMaxWidth())
             TvTextField(user, { user = it }, "Username", Modifier.fillMaxWidth())
             TvTextField(

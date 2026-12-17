@@ -187,7 +187,8 @@ class CompanionServer(
             }
 
             method == "GET" && action == "backup.json" -> {
-                val json = onMain { RelayApp.instance.store.exportJson(BuildConfig.VERSION_NAME, forPhone = true) }
+                val snapshot = onMain { RelayApp.instance.store.snapshotBackup(BuildConfig.VERSION_NAME) }
+                val json = dev.relay.tv.data.Backups.encode(snapshot)
                 AppLog.i("Companion", "Backup downloaded")
                 respond(
                     sock, 200, "application/json", json.toByteArray(),

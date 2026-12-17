@@ -50,4 +50,15 @@ class HistoryEditsTest {
         val list = listOf(e("live:1", "live", "1"))
         assertEquals(list, HistoryEdits.withoutContinue(list))
     }
+
+    @Test
+    fun clearingAllChannelsRemovesOnlyLiveEntries() {
+        val list = listOf(
+            e("live:1", "live", "1"),
+            e("m:2", "movie", "2"),
+            e("live:3", "live", "3"),
+            e("ep:4", "episode", "4"),
+        )
+        assertEquals(listOf("m:2", "ep:4"), HistoryEdits.withoutAllChannels(list).map { it.key })
+    }
 }

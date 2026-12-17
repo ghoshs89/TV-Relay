@@ -55,6 +55,37 @@ internal data class BrowseGridKey(
     val sort: TitleSort,
 )
 
+internal data class BrowseStateSnapshot(
+    val tab: Int,
+    val liveCat: String,
+    val liveGrid: Boolean,
+    val liveCountry: String?,
+    val liveKind: String?,
+    val liveFilters: Set<String>,
+    val guideChannelId: Int?,
+    val guideTimeOrigin: Long?,
+    val guideAnchorMinutes: Float,
+    val movieCat: String,
+    val movieSeeAll: Boolean,
+    val movieSeeAllTitle: String,
+    val movieLangFilter: String?,
+    val movieKindFilter: String?,
+    val movieDubbedFilter: Boolean,
+    val movieSort: TitleSort,
+    val movieAgeBand: Pair<Int, Int>?,
+    val movieSeeAllFocusKey: String?,
+    val seriesCat: String,
+    val seriesSeeAll: Boolean,
+    val seriesSeeAllTitle: String,
+    val seriesLangFilter: String?,
+    val seriesKindFilter: String?,
+    val seriesDubbedFilter: Boolean,
+    val seriesSort: TitleSort,
+    val seriesAgeBand: Pair<Int, Int>?,
+    val seriesSeeAllFocusKey: String?,
+    val tabFocusKeys: Map<Int, String>,
+)
+
 /** Browsing state for the active profile. */
 class UiState {
     var tab by mutableIntStateOf(0)
@@ -143,40 +174,153 @@ class UiState {
         else -> tabFocus(tab)
     }
 
+    internal fun toBrowseSnapshot(): BrowseStateSnapshot = BrowseStateSnapshot(
+        tab = tab,
+        liveCat = liveCat,
+        liveGrid = liveGrid,
+        liveCountry = liveCountry,
+        liveKind = liveKind,
+        liveFilters = liveFilters,
+        guideChannelId = guideChannelId,
+        guideTimeOrigin = guideTimeOrigin,
+        guideAnchorMinutes = guideAnchorMinutes.floatValue,
+        movieCat = movieCat,
+        movieSeeAll = movieSeeAll,
+        movieSeeAllTitle = movieSeeAllTitle,
+        movieLangFilter = movieLangFilter,
+        movieKindFilter = movieKindFilter,
+        movieDubbedFilter = movieDubbedFilter,
+        movieSort = movieSort,
+        movieAgeBand = movieAgeBand,
+        movieSeeAllFocusKey = movieSeeAllFocus.lastKey,
+        seriesCat = seriesCat,
+        seriesSeeAll = seriesSeeAll,
+        seriesSeeAllTitle = seriesSeeAllTitle,
+        seriesLangFilter = seriesLangFilter,
+        seriesKindFilter = seriesKindFilter,
+        seriesDubbedFilter = seriesDubbedFilter,
+        seriesSort = seriesSort,
+        seriesAgeBand = seriesAgeBand,
+        seriesSeeAllFocusKey = seriesSeeAllFocus.lastKey,
+        tabFocusKeys = (Tabs.HOME..Tabs.DOWNLOADS).mapNotNull { dest ->
+            tabFocusMap[dest]?.lastKey?.let { dest to it }
+        }.toMap(),
+    )
+
+    internal fun applyBrowseSnapshot(snapshot: BrowseStateSnapshot) {
+        tab = snapshot.tab.takeIf { it in Tabs.HOME..Tabs.DOWNLOADS } ?: Tabs.HOME
+        liveCat = snapshot.liveCat
+        liveGrid = snapshot.liveGrid
+        liveCountry = snapshot.liveCountry
+        liveKind = snapshot.liveKind
+        liveFilters = snapshot.liveFilters
+        guideChannelId = snapshot.guideChannelId
+        guideTimeOrigin = snapshot.guideTimeOrigin
+        guideAnchorMinutes.floatValue = snapshot.guideAnchorMinutes
+        movieCat = snapshot.movieCat
+        movieSeeAll = snapshot.movieSeeAll
+        movieSeeAllTitle = snapshot.movieSeeAllTitle
+        movieLangFilter = snapshot.movieLangFilter
+        movieKindFilter = snapshot.movieKindFilter
+        movieDubbedFilter = snapshot.movieDubbedFilter
+        movieSort = snapshot.movieSort
+        movieAgeBand = snapshot.movieAgeBand
+        movieSeeAllFocus.lastKey = snapshot.movieSeeAllFocusKey
+        seriesCat = snapshot.seriesCat
+        seriesSeeAll = snapshot.seriesSeeAll
+        seriesSeeAllTitle = snapshot.seriesSeeAllTitle
+        seriesLangFilter = snapshot.seriesLangFilter
+        seriesKindFilter = snapshot.seriesKindFilter
+        seriesDubbedFilter = snapshot.seriesDubbedFilter
+        seriesSort = snapshot.seriesSort
+        seriesAgeBand = snapshot.seriesAgeBand
+        seriesSeeAllFocus.lastKey = snapshot.seriesSeeAllFocusKey
+        // Never leave private search terms behind on shared TVs across process death.
+        query = ""
+        liveFind = ""
+        for (destination in Tabs.HOME..Tabs.DOWNLOADS) {
+            tabFocus(destination).lastKey = snapshot.tabFocusKeys[destination]
+        }
+    }
+
     internal fun saveBrowseState(): android.os.Bundle = android.os.Bundle().apply {
-        putInt("tab", tab)
-        putString("liveCategory", liveCat)
-        putBoolean("guide", liveGrid)
-        guideChannelId?.let { putInt("guideChannel", it) }
-        guideTimeOrigin?.let { putLong("guideOrigin", it) }
-        putFloat("guideOffset", guideAnchorMinutes.floatValue)
-        putString("movieCategory", movieCat)
-        putString("seriesCategory", seriesCat)
+        val snap = toBrowseSnapshot()
+        putInt("tab", snap.tab)
+        putString("liveCategory", snap.liveCat)
+        putBoolean("guide", snap.liveGrid)
+        snap.liveCountry?.let { putString("liveCountry", it) }
+        snap.liveKind?.let { putString("liveKind", it) }
+        if (snap.liveFilters.isNotEmpty()) putStringArrayList("liveFilters", ArrayList(snap.liveFilters))
+        snap.guideChannelId?.let { putInt("guideChannel", it) }
+        snap.guideTimeOrigin?.let { putLong("guideOrigin", it) }
+        putFloat("guideOffset", snap.guideAnchorMinutes)
+        putString("movieCategory", snap.movieCat)
+        putBoolean("movieSeeAll", snap.movieSeeAll)
+        putString("movieSeeAllTitle", snap.movieSeeAllTitle)
+        snap.movieLangFilter?.let { putString("movieLangFilter", it) }
+        snap.movieKindFilter?.let { putString("movieKindFilter", it) }
+        putBoolean("movieDubbedFilter", snap.movieDubbedFilter)
+        putString("movieSort", snap.movieSort.name)
+        snap.movieAgeBand?.let { putIntArray("movieAgeBand", intArrayOf(it.first, it.second)) }
+        snap.movieSeeAllFocusKey?.let { putString("focus:movieSeeAll", it) }
+        putString("seriesCategory", snap.seriesCat)
+        putBoolean("seriesSeeAll", snap.seriesSeeAll)
+        putString("seriesSeeAllTitle", snap.seriesSeeAllTitle)
+        snap.seriesLangFilter?.let { putString("seriesLangFilter", it) }
+        snap.seriesKindFilter?.let { putString("seriesKindFilter", it) }
+        putBoolean("seriesDubbedFilter", snap.seriesDubbedFilter)
+        putString("seriesSort", snap.seriesSort.name)
+        snap.seriesAgeBand?.let { putIntArray("seriesAgeBand", intArrayOf(it.first, it.second)) }
+        snap.seriesSeeAllFocusKey?.let { putString("focus:seriesSeeAll", it) }
         for ((name, list) in savedLists()) {
             putIntArray(name, intArrayOf(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
         }
-        for (destination in Tabs.HOME..Tabs.DOWNLOADS) {
-            tabFocusMap[destination]?.lastKey?.let { putString("focus:$destination", it) }
+        for ((destination, key) in snap.tabFocusKeys) {
+            putString("focus:$destination", key)
         }
     }
 
     internal fun restoreBrowseState(state: android.os.Bundle) {
-        tab = state.getInt("tab").takeIf { it in Tabs.HOME..Tabs.DOWNLOADS } ?: Tabs.HOME
-        liveCat = state.getString("liveCategory") ?: ALL
-        liveGrid = state.getBoolean("guide")
-        guideChannelId = state.getInt("guideChannel").takeIf { state.containsKey("guideChannel") }
-        guideTimeOrigin = state.getLong("guideOrigin").takeIf { state.containsKey("guideOrigin") }
-        guideAnchorMinutes.floatValue = state.getFloat("guideOffset")
-        movieCat = state.getString("movieCategory") ?: RECENT
-        seriesCat = state.getString("seriesCategory") ?: RECENT
+        val focusKeys = (Tabs.HOME..Tabs.DOWNLOADS).mapNotNull { destination ->
+            state.getString("focus:$destination")?.let { destination to it }
+        }.toMap()
+        applyBrowseSnapshot(
+            BrowseStateSnapshot(
+                tab = state.getInt("tab").takeIf { it in Tabs.HOME..Tabs.DOWNLOADS } ?: Tabs.HOME,
+                liveCat = state.getString("liveCategory") ?: ALL,
+                liveGrid = state.getBoolean("guide"),
+                liveCountry = state.getString("liveCountry"),
+                liveKind = state.getString("liveKind"),
+                liveFilters = state.getStringArrayList("liveFilters")?.toSet().orEmpty(),
+                guideChannelId = state.getInt("guideChannel").takeIf { state.containsKey("guideChannel") },
+                guideTimeOrigin = state.getLong("guideOrigin").takeIf { state.containsKey("guideOrigin") },
+                guideAnchorMinutes = state.getFloat("guideOffset"),
+                movieCat = state.getString("movieCategory") ?: RECENT,
+                movieSeeAll = state.getBoolean("movieSeeAll"),
+                movieSeeAllTitle = state.getString("movieSeeAllTitle") ?: "",
+                movieLangFilter = state.getString("movieLangFilter"),
+                movieKindFilter = state.getString("movieKindFilter"),
+                movieDubbedFilter = state.getBoolean("movieDubbedFilter"),
+                movieSort = state.getString("movieSort")?.let { runCatching { TitleSort.valueOf(it) }.getOrNull() } ?: TitleSort.DEFAULT,
+                movieAgeBand = state.getIntArray("movieAgeBand")?.takeIf { it.size == 2 }?.let { it[0] to it[1] },
+                movieSeeAllFocusKey = state.getString("focus:movieSeeAll"),
+                seriesCat = state.getString("seriesCategory") ?: RECENT,
+                seriesSeeAll = state.getBoolean("seriesSeeAll"),
+                seriesSeeAllTitle = state.getString("seriesSeeAllTitle") ?: "",
+                seriesLangFilter = state.getString("seriesLangFilter"),
+                seriesKindFilter = state.getString("seriesKindFilter"),
+                seriesDubbedFilter = state.getBoolean("seriesDubbedFilter"),
+                seriesSort = state.getString("seriesSort")?.let { runCatching { TitleSort.valueOf(it) }.getOrNull() } ?: TitleSort.DEFAULT,
+                seriesAgeBand = state.getIntArray("seriesAgeBand")?.takeIf { it.size == 2 }?.let { it[0] to it[1] },
+                seriesSeeAllFocusKey = state.getString("focus:seriesSeeAll"),
+                tabFocusKeys = focusKeys,
+            ),
+        )
         // The fresh UI state has no measured items yet. Apply a saved offset on its first layout.
         for ((name, list) in savedLists()) {
             state.getIntArray(name)?.takeIf { it.size == 2 && it[0] >= 0 && it[1] >= 0 }?.let {
                 list.requestScrollToItem(it[0], it[1])
             }
-        }
-        for (destination in Tabs.HOME..Tabs.DOWNLOADS) {
-            tabFocus(destination).lastKey = state.getString("focus:$destination")
         }
     }
 

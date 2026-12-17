@@ -813,9 +813,10 @@ fun HomeTab() {
     val availWidthDp = maxWidth.value
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     // 30% on a TV: the hero, then a full row of cards and the start of the next (U-13).
+    val minHero = (190.dp * fontScale).coerceAtMost(maxHeight * 0.62f)
     val heroHeight = if (tv) maxHeight * 0.30f else {
-        // Reserve the header and enough card space to read the remaining-time badge on short phones.
-        minOf(maxHeight * 0.60f, maxHeight - 165.dp).coerceIn(230.dp * fontScale, 620.dp)
+        // Reserve room for the top bar, featured slide, and the first Continue Watching card + title above the bottom nav.
+        minOf(maxHeight * 0.50f, maxHeight - 195.dp).coerceIn(minHero, maxOf(minHero, 460.dp))
     }
     val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
@@ -853,7 +854,29 @@ fun HomeTab() {
                         }
                     }.filter { allowsRef(it.ref) }.distinctBy { it.ref?.key }.take(8)
                 }
-                key(pid) { PhoneFeatured(slides, heroHeight, st.rotateFeatured, ::details) }
+                val resumeByKey = remember(combined) {
+                    buildMap<String, ContinueItem> {
+                        for (c in combined) {
+                            val e = c.entry
+                            val k = when {
+                                e.seriesId != null -> "series:${e.seriesId}"
+                                e.kind == "movie" -> e.streamId.toIntOrNull()?.let { "movie:$it" }
+                                else -> null
+                            }
+                            if (k != null && k !in this) put(k, c)
+                        }
+                    }
+                }
+                key(pid) {
+                    PhoneFeatured(
+                        slides,
+                        heroHeight,
+                        st.rotateFeatured,
+                        ::details,
+                        canResume = { it.key in resumeByKey },
+                        onResume = { ref -> resumeByKey[ref.key]?.let(::play) },
+                    )
+                }
             }
         }
 
@@ -930,13 +953,27 @@ fun HomeTab() {
                             onFocused = { hero = HeroFocus.Live(ch) },
                         )
                     }
-                    row == HomeLayout.RECENT_CHANNELS -> Rail(HomeLayout.label(row), recentChannels, key = { it.id }, hint = if (tv) "Hold OK to remove" else null) { ch ->
+                    row == HomeLayout.RECENT_CHANNELS -> Rail(
+                        HomeLayout.label(row),
+                        recentChannels,
+                        key = { it.id },
+                        hint = if (tv) "Hold OK to remove" else null,
+                        footer = {
+                            PillButton("Clear all", {
+                                removal = Removal("Clear Recently watched", "Remove ${recentChannels.size} channels from Recently watched?") {
+                                    pendingRowRemoval = HomeLayout.RECENT_CHANNELS
+                                    store.clearChannelHistory(pid)
+                                }
+                            }, key = "rc:clear")
+                        },
+                    ) { ch ->
                         ChannelTile(
                             ch, { Playback.live(ctx, recentChannels, recentChannels.indexOf(ch)) },
                             key = "rc:${ch.id}", nowPlaying = catalog.nowPlaying(ch.id),
                             onFocused = { hero = HeroFocus.Live(ch) },
                             onLongClick = {
                                 removal = Removal("Remove from Recently watched", ProviderNames.clean(ch.name)) {
+                                    if (recentChannels.size <= 1) pendingRowRemoval = HomeLayout.RECENT_CHANNELS
                                     store.removeChannelHistory(pid, ch.id.toString())
                                 }
                             },
@@ -952,7 +989,8 @@ fun HomeTab() {
                     }
                     row.startsWith(HomeLayout.LANG) -> {
                         val lang = row.removePrefix(HomeLayout.LANG)
-                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, catalog.langVersion, hidden, kidsApprovals)
+                        // Background TMDB enrichment updates langVersion continuously; omit it here so focused cards never vanish mid-browse.
+                        val inputs = listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, kidsApprovals)
                         val cache = app.ui.homeLangRows
                         var list by remember(lang) { mutableStateOf(cache[lang]?.second ?: emptyList()) }
                         LaunchedEffect(lang, inputs) {
@@ -971,19 +1009,19 @@ fun HomeTab() {
                         Rail(HomeLayout.label(row), list, key = { it.railKey }) { t -> TitleCard(t, "nl:$lang", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.NEW_MOVIES -> {
-                        val list = rememberLibraryRow("moviesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                        val list = rememberLibraryRow("moviesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, kidsApprovals)) {
                             libraryRow(catalog.moviesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m -> TitleCard(HomeTitle.M(m), "ram", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.NEW_SERIES -> {
-                        val list = rememberLibraryRow("seriesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                        val list = rememberLibraryRow("seriesByAdded", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, kidsApprovals)) {
                             libraryRow(catalog.seriesByAdded, { it.id }) { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x -> TitleCard(HomeTitle.S(x), "ras", width = posterWidth) { hero = it } }
                     }
                     row == HomeLayout.TOP_MOVIES -> {
-                        val list = rememberLibraryRow("moviesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                        val list = rememberLibraryRow("moviesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, kidsApprovals)) {
                             libraryRow(catalog.moviesByRating, { it.id }) { catalog.allowed(it.categoryId, restrict) && "vod:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(false, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { m ->
@@ -995,7 +1033,7 @@ fun HomeTab() {
                         }
                     }
                     row == HomeLayout.TOP_SERIES -> {
-                        val list = rememberLibraryRow("seriesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, catalog.langVersion, kidsApprovals)) {
+                        val list = rememberLibraryRow("seriesByRating", listOf(catalog.libraryVersion, restrict, isKids, kidsAge ?: -2, hidden, kidsApprovals)) {
                             libraryRow(catalog.seriesByRating, { it.id }) { catalog.allowed(it.categoryId, restrict) && "series:${it.categoryId}" !in hidden && (!isKids || allowsRef(suggestions.ref(true, it.id))) }
                         }
                         Rail(HomeLayout.label(row), list, key = { it.id }) { x ->

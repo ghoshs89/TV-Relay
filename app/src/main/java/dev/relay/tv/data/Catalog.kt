@@ -1406,6 +1406,10 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             api.epg(id, full = false, limit = 10)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: XtreamApi.ActionPausedException) {
+            AppLog.d("Epg", "Guide paused for stream $id: ${e.message}")
+            failed = true
+            emptyList()
         } catch (e: Exception) {
             AppLog.w("Epg", "Guide unavailable for stream $id", e)
             failed = true
@@ -1428,6 +1432,9 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         shift(api.epg(id, full = true))
     } catch (e: CancellationException) {
         throw e
+    } catch (e: XtreamApi.ActionPausedException) {
+        AppLog.d("Epg", "Catch-up paused for stream $id: ${e.message}")
+        null
     } catch (e: Exception) {
         AppLog.w("Epg", "Catch-up list unavailable for stream $id", e)
         null
@@ -1448,6 +1455,10 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
                 if (ch.hasArchive) api.epg(ch.id, full = true) else api.epg(ch.id, full = false, limit = 30)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: XtreamApi.ActionPausedException) {
+                AppLog.d("Epg", "Grid guide paused for ${ch.id}: ${e.message}")
+                failed = true
+                emptyList()
             } catch (e: Exception) {
                 AppLog.w("Epg", "Grid guide unavailable for ${ch.id}", e)
                 failed = true

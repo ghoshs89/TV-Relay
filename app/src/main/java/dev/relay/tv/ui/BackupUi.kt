@@ -106,10 +106,11 @@ internal fun ExportBackupDialog(
                     busy = true
                     scope.launch {
                         try {
-                            val plain = store.exportJson(BuildConfig.VERSION_NAME)
-                            val contents = if (encrypted) withContext(Dispatchers.Default) {
-                                BackupProtection.encrypt(plain, picked, secret)
-                            } else plain
+                            val snapshot = store.snapshotBackup(BuildConfig.VERSION_NAME)
+                            val contents = withContext(Dispatchers.Default) {
+                                val plain = dev.relay.tv.data.Backups.encode(snapshot)
+                                if (encrypted) BackupProtection.encrypt(plain, picked, secret) else plain
+                            }
                             onCreate(contents, encrypted)
                         } catch (e: CancellationException) {
                             throw e

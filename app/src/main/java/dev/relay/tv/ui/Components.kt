@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -82,7 +83,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.requiredWidth
+import coil.imageLoader
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -988,6 +992,12 @@ fun PosterCard(
     var hasFocus by remember { mutableStateOf(false) }
     var wideArt by remember(wide) { mutableStateOf<dev.relay.tv.data.Tmdb.Info?>(null) }
     var expanded by remember(wide) { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val cardHeight = width / aspect
+    val wideWidth = cardHeight * (16f / 9f)
+    val wideHPx = with(density) { cardHeight.roundToPx() }.coerceIn(120, 540)
+    val wideWPx = wideHPx * 16 / 9
     if (wide != null) {
         LaunchedEffect(hasFocus, wide) {
             if (!hasFocus) {
@@ -1000,18 +1010,31 @@ fun PosterCard(
             repeat(2) { attempt ->
                 val info = tmdb.cached(wide.tv, wide.tmdbId, wide.name, wide.year)
                     ?: tmdb.cachedOrDisk(wide.tv, wide.tmdbId, wide.name, wide.year)
-                if (info?.backdrop != null) {
-                    wideArt = info
-                    expanded = true
+                val backdropUrl = info?.backdrop
+                if (backdropUrl != null) {
+                    val backdropReq = ImageRequest.Builder(ctx)
+                        .data(dev.relay.tv.data.TmdbImages.poster(backdropUrl, wideWPx))
+                        .size(wideWPx, wideHPx)
+                        .crossfade(false)
+                        .build()
+                    info.logo?.let { logoUrl ->
+                        ctx.imageLoader.enqueue(
+                            ImageRequest.Builder(ctx).data(logoUrl).size(400, 160).crossfade(false).build(),
+                        )
+                    }
+                    val result = ctx.imageLoader.execute(backdropReq)
+                    if (result is SuccessResult && hasFocus) {
+                        wideArt = info
+                        expanded = true
+                    }
                     return@LaunchedEffect
                 }
                 if (attempt == 0) delay(1_000)
             }
         }
     }
-    val cardHeight = width / aspect
     val shownWidth by androidx.compose.animation.core.animateDpAsState(
-        if (expanded) cardHeight * (16f / 9f) else width,
+        if (expanded) wideWidth else width,
         androidx.compose.animation.core.tween(260),
         label = "posterWidth",
     )
@@ -1051,8 +1074,7 @@ fun PosterCard(
                     )
                 }
                 if (!image.isNullOrBlank()) {
-                    val ctx = LocalContext.current
-                    val w = with(LocalDensity.current) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
+                    val w = with(density) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
                     val req = remember(image, aspect, w) {
                         val h = (w / aspect).toInt()
                         // A card-sized TMDB poster, not the provider's original: the artwork cache keeps what is downloaded.
@@ -1069,8 +1091,23 @@ fun PosterCard(
                 }
                 val art = wideArt
                 if (wide != null && art?.backdrop != null) {
-                    val a by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f, label = "wideArt")
-                    if (a > 0f) WideArt(art, shown, cardHeight, Modifier.fillMaxSize().graphicsLayer { alpha = a })
+                    val a by androidx.compose.animation.core.animateFloatAsState(
+                        if (expanded) 1f else 0f,
+                        androidx.compose.animation.core.tween(if (expanded) 180 else 90),
+                        label = "wideArt",
+                    )
+                    if (a > 0f) {
+                        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.CenterStart) {
+                            WideArt(
+                                art,
+                                shown,
+                                cardHeight,
+                                wideWPx,
+                                wideHPx,
+                                Modifier.requiredWidth(wideWidth).fillMaxHeight().graphicsLayer { alpha = a },
+                            )
+                        }
+                    }
                 }
                 if (tag != null) {
                     Text(
@@ -1134,19 +1171,24 @@ fun PosterCard(
 
 /** The widened poster: the landscape picture, a fade at the bottom, and the logo or the title on it. */
 @Composable
-private fun WideArt(info: dev.relay.tv.data.Tmdb.Info, title: String, height: Dp, modifier: Modifier) {
+private fun WideArt(
+    info: dev.relay.tv.data.Tmdb.Info,
+    title: String,
+    height: Dp,
+    wPx: Int,
+    hPx: Int,
+    modifier: Modifier,
+) {
     val ctx = LocalContext.current
-    val hPx = with(LocalDensity.current) { height.roundToPx() }.coerceIn(120, 540)
-    val wPx = hPx * 16 / 9
-    val backdrop = remember(info.backdrop, wPx) {
+    val backdrop = remember(info.backdrop, wPx, hPx) {
         ImageRequest.Builder(ctx).data(dev.relay.tv.data.TmdbImages.poster(info.backdrop, wPx)).size(wPx, hPx).crossfade(false).build()
     }
-    Box(modifier.background(Palette.surface2)) {
+    Box(modifier) {
         AsyncImage(backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.scrimStrong)))
         val logo = info.logo
         if (logo != null) {
-            val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(400, 160).build() }
+            val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(400, 160).crossfade(false).build() }
             AsyncImage(
                 req, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.55f).height(height * 0.28f),
@@ -1533,8 +1575,12 @@ fun ChannelTile(
                     // Initials stay visible until the logo actually loads, so a broken logo never leaves a blank tile.
                     if (!logoOk) Text(initials(title), color = Palette.logoInitials, fontSize = Type.heading, fontWeight = FontWeight.Bold)
                     if (!ch.logo.isNullOrBlank() && !LogoFailures.has(ch.logo)) {
+                        val ctx = LocalContext.current
+                        val logoReq = remember(ch.logo) {
+                            ImageRequest.Builder(ctx).data(ch.logo).size(240, 180).crossfade(false).build()
+                        }
                         AsyncImage(
-                            model = ch.logo, contentDescription = null, contentScale = ContentScale.Fit,
+                            model = logoReq, contentDescription = null, contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                             onSuccess = { logoOk = true },
                             onError = {

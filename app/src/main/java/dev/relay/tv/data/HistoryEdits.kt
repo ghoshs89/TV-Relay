@@ -9,6 +9,10 @@ object HistoryEdits {
     fun withoutChannel(list: List<WatchEntry>, streamId: String): List<WatchEntry> =
         list.filterNot { it.kind == "live" && it.streamId == streamId }
 
+    /** Takes out every live channel entry from "Recently watched", keeping films and series untouched. */
+    fun withoutAllChannels(list: List<WatchEntry>): List<WatchEntry> =
+        list.filterNot { it.kind == "live" }
+
     /** What "Clear Continue watching" takes out: every movie and episode still in progress. Finished titles and channels stay. */
     fun withoutContinue(list: List<WatchEntry>): List<WatchEntry> =
         list.filterNot { it.kind != "live" && it.inProgress }

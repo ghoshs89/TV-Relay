@@ -315,6 +315,7 @@ fun SourcesSheet(
         val short = cfg.screenHeightDp < 480
         val narrow = cfg.screenWidthDp < 560
         val compactHeader = narrow
+        val closeInHeader = short && cfg.screenWidthDp >= 420
         val baseTitle = titleOverride ?: if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
         val compactTitle = titleOverride ?: if (season != null && episode != null) "Sources · S$season E$episode" else "Sources"
         val sheetTitle = if (compactHeader) compactTitle else baseTitle
@@ -346,12 +347,12 @@ fun SourcesSheet(
                         Icon(Icons.Filled.Settings, contentDescription = null, tint = if (f) Color.Black else Palette.text, modifier = Modifier.size(18.dp))
                     }
                 }
-                if (short) {
-                    Spacer(Modifier.width(6.dp))
-                    PillButton("Close", close, key = "src:close", compact = true)
-                }
             } else {
                 PillButton("Source preferences", { prefsOpen = true }, key = "src:prefs", compact = true)
+            }
+            if (closeInHeader) {
+                Spacer(Modifier.width(6.dp))
+                PillButton("Close", close, key = "src:close", compact = true)
             }
         }
         SourceFilters(
@@ -457,7 +458,7 @@ fun SourcesSheet(
                 }
             }
         }
-        if (!short) PillButton("Close", close, key = "src:close")
+        if (!closeInHeader) PillButton("Close", close, key = "src:close", compact = short)
     }
     if (prefsOpen) SourcePreferencesSheetDialog { prefsOpen = false }
     details?.let { s -> SourceDetails(s, caps, state.runtimeSec) { details = null } }

@@ -72,6 +72,7 @@ class XtreamApi(
     }
 
     private class LoginRejectedException(msg: String) : IOException(msg)
+    internal class ActionPausedException(msg: String) : IOException(msg)
 
     private suspend fun <T> withHosts(params: Map<String, String>, block: (Response) -> T): T =
         withContext(Dispatchers.IO) {
@@ -83,7 +84,7 @@ class XtreamApi(
             val itemAction = action != null && action in HostHealth.ITEM_ACTIONS
             if (itemAction) {
                 breaker.pausedUntil(scope, action!!)?.let { until ->
-                    throw IOException("$action is paused for ${((until - health.clock()) / 1000).coerceAtLeast(1)} s after failing on every server")
+                    throw ActionPausedException("$action is paused for ${((until - health.clock()) / 1000).coerceAtLeast(1)} s after failing on every server")
                 }
             }
             var last: Exception? = null

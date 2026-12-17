@@ -40,7 +40,7 @@ fun LogoImage(url: String?, modifier: Modifier, fallback: @Composable () -> Unit
         return
     }
     val ctx = LocalContext.current
-    val request = remember(url) { ImageRequest.Builder(ctx).data(url).crossfade(false).build() }
+    val request = remember(url) { ImageRequest.Builder(ctx).data(url).size(160, 160).crossfade(false).build() }
     AsyncImage(
         model = request, contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit,
         onError = {

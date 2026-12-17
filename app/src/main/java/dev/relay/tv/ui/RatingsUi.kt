@@ -77,14 +77,73 @@ fun RatingsRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     badges: Boolean = false,
-    /** At most this many lines; ratings that don't fit are left out whole (the TV hero keeps them on one line). */
+    /** At most this many lines; ratings that don't fit are left out whole (the TV hero keeps them on one line with a +N badge). */
     maxLines: Int? = null,
 ) {
     val shown = ratingsToShow(score, tmdbRating)
     if (shown.isEmpty()) return
+    val gap = if (badges || compact) 10.dp else 18.dp
+    if (maxLines == 1) {
+        androidx.compose.ui.layout.SubcomposeLayout(modifier) { constraints ->
+            val gapPx = gap.roundToPx()
+            val itemPlaceables = subcompose("items") {
+                shown.forEach { (source, pct) ->
+                    if (badges) RatingBadge(source, pct) else RatingEntry(source, pct, compact)
+                }
+            }.map { it.measure(androidx.compose.ui.unit.Constraints()) }
+            val maxW = constraints.maxWidth
+            val totalW = itemPlaceables.sumOf { it.width } + (itemPlaceables.size - 1).coerceAtLeast(0) * gapPx
+            var fitCount = itemPlaceables.size
+            var overflowBadge: androidx.compose.ui.layout.Placeable? = null
+            if (totalW > maxW) {
+                fitCount = 0
+                for (count in (itemPlaceables.size - 1) downTo 0) {
+                    val omitted = itemPlaceables.size - count
+                    val badge = subcompose("overflow:$omitted") {
+                        Text(
+                            "+$omitted",
+                            color = Palette.dim,
+                            fontSize = dev.relay.tv.ui.Type.small,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }.first().measure(androidx.compose.ui.unit.Constraints())
+                    val itemsW = (0 until count).sumOf { itemPlaceables[it].width } + (count - 1).coerceAtLeast(0) * gapPx
+                    val neededW = itemsW + (if (count > 0) gapPx else 0) + badge.width
+                    if (neededW <= maxW || count == 0) {
+                        fitCount = count
+                        overflowBadge = badge
+                        break
+                    }
+                }
+            }
+            val visible = itemPlaceables.take(fitCount)
+            val width = (
+                visible.sumOf { it.width } +
+                    (visible.size - 1).coerceAtLeast(0) * gapPx +
+                    (overflowBadge?.let { (if (visible.isNotEmpty()) gapPx else 0) + it.width } ?: 0)
+                ).coerceIn(constraints.minWidth, maxW)
+            val height = maxOf(
+                visible.maxOfOrNull { it.height } ?: 0,
+                overflowBadge?.height ?: 0,
+            ).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(width, height) {
+                var x = 0
+                visible.forEach { p ->
+                    p.placeRelative(x, (height - p.height) / 2)
+                    x += p.width + gapPx
+                }
+                overflowBadge?.let { b ->
+                    b.placeRelative(x, (height - b.height) / 2)
+                }
+            }
+        }
+        return
+    }
     FlowRow(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (badges || compact) 10.dp else 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
         maxLines = maxLines ?: if (compact) 2 else Int.MAX_VALUE,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

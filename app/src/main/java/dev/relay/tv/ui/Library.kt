@@ -1386,8 +1386,12 @@ private fun <T> CharacterRow(
                         Box(Modifier.fillMaxSize().background(Palette.surface2), contentAlignment = Alignment.Center) {
                             Text(initials(name(t)), color = Palette.dim, fontSize = Type.title, fontWeight = FontWeight.Bold)
                             image(t)?.takeIf { it.isNotBlank() }?.let {
+                                val ctx = LocalContext.current
+                                val req = remember(it) {
+                                    coil.request.ImageRequest.Builder(ctx).data(it).size(200, 200).crossfade(false).build()
+                                }
                                 coil.compose.AsyncImage(
-                                    it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    req, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

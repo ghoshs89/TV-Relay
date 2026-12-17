@@ -55,6 +55,7 @@ internal fun ContinueCard(
     val cover = e.seriesId?.let { app.catalog.seriesById[it]?.cover }
     val still = e.image?.takeIf { e.kind == "episode" && it != cover }
     val image = still ?: backdrop ?: e.image ?: cover
+    val isPortraitFallback = still == null && backdrop == null && image != null
     val badge = if (item.next != null) "Next episode" else ContinueItem.remaining(e.duration, e.position)
     val episode = e.subtitle.takeIf { e.kind == "episode" }
     val title = TitleParts.parse(e.title).title
@@ -73,6 +74,7 @@ internal fun ContinueCard(
         play = play,
         options = options,
         onFocused = onFocused,
+        portraitFallback = isPortraitFallback,
     )
 }
 
@@ -90,6 +92,7 @@ internal fun ContinueCardContent(
     play: () -> Unit,
     options: () -> Unit,
     onFocused: () -> Unit,
+    portraitFallback: Boolean = false,
 ) {
     val cardWidthDp = ContinueCardLayout.widthDp(availableWidthDp, tv)
     val density = LocalDensity.current
@@ -99,6 +102,10 @@ internal fun ContinueCardContent(
     val sizedUrl = remember(image, wPx) { TmdbImages.poster(image, wPx) }
     val request = remember(sizedUrl, wPx, hPx, ctx) {
         sizedUrl?.let { ImageRequest.Builder(ctx).data(it).size(wPx, hPx).crossfade(false).build() }
+    }
+    val portraitRequest = remember(sizedUrl, hPx, portraitFallback, ctx) {
+        if (!portraitFallback || sizedUrl == null) null
+        else ImageRequest.Builder(ctx).data(sizedUrl).size((hPx * 2 / 3).coerceAtLeast(1), hPx).crossfade(false).build()
     }
 
     Focusable(
@@ -118,7 +125,20 @@ internal fun ContinueCardContent(
                     .aspectRatio(16f / 9f)
                     .testTag("continue_card_art"),
             ) {
-                if (request != null) {
+                if (portraitFallback && request != null && portraitRequest != null) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.22f },
+                        contentScale = ContentScale.Crop,
+                    )
+                    AsyncImage(
+                        model = portraitRequest,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else if (request != null) {
                     AsyncImage(
                         model = request,
                         contentDescription = null,

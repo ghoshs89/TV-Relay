@@ -239,4 +239,49 @@ class TimeshiftBufferTest {
         assertTrue("expected trimming under maxBytes=$cap", t.firstAvailable > 0L)
         assertTrue(t.written - t.firstAvailable <= cap + TimeshiftBuffer.SEG)
     }
+
+    @Test
+    fun zeroByteFailureCoolsFirstHostOnlyWhenSiblingHostStreams() {
+        val answered = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        a.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(403)
+        }
+        b.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse().setResponseCode(200).setBody(Buffer().write(ByteArray(256 * 1024) { 0x47 }))
+                    .throttleBody(64 * 1024, 20, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        val aUrl = a.url("/live/1.ts").toString()
+        val bUrl = b.url("/live/1.ts").toString()
+        val t = TimeshiftBuffer(
+            tmp.newFolder(), OkHttpClient(), listOf(aUrl, bUrl), "test", 15,
+            clock = { System.currentTimeMillis() }, retryDelayMs = 10, firstDataTimeoutMs = 500,
+            onHostAnswered = { url, _ -> answered += url },
+            onHostFailed = { url, _ -> failed += url },
+        )
+        buffer = t
+        t.start()
+        awaitBytes(t, 64 * 1024)
+        assertEquals(bUrl, t.activeUrl)
+        assertTrue(answered.contains(bUrl))
+        assertEquals(listOf(aUrl), failed)
+    }
+
+    @Test
+    fun failingOnEveryHostDoesNotReportHostFailure() {
+        val failed = mutableListOf<String>()
+        serve { MockResponse().setResponseCode(404) }
+        val aUrl = a.url("/live/1.ts").toString()
+        val bUrl = b.url("/live/1.ts").toString()
+        val t = TimeshiftBuffer(
+            tmp.newFolder(), OkHttpClient(), listOf(aUrl, bUrl), "test", 15,
+            clock = { System.currentTimeMillis() }, retryDelayMs = 10, firstDataTimeoutMs = 300,
+            onHostFailed = { url, _ -> failed += url },
+        )
+        buffer = t
+        t.start()
+        awaitGiveUp(t, 10_000)
+        assertTrue(failed.isEmpty())
+    }
 }

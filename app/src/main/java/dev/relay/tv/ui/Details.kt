@@ -1313,7 +1313,11 @@ private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix:
                 Box(Modifier.size(84.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initials(p.name), color = Palette.dim, fontSize = Type.heading, fontWeight = FontWeight.Bold)
                     if (p.photo != null) {
-                        AsyncImage(p.photo, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                        val ctx = LocalContext.current
+                        val photoReq = remember(p.photo) {
+                            ImageRequest.Builder(ctx).data(p.photo).size(200, 200).crossfade(false).build()
+                        }
+                        AsyncImage(photoReq, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     }
                 }
                 Spacer(Modifier.height(6.dp))

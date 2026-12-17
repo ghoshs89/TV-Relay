@@ -75,7 +75,8 @@ class StoreSyncLocal(private val app: RelayApp, private val screenName: String) 
     override fun backup(reason: String) {
         try {
             val dir = File(app.filesDir, "sync-backups").apply { mkdirs() }
-            val json = onMain { store.exportJson(BuildConfig.VERSION_NAME) }
+            val snapshot = onMain { store.snapshotBackup(BuildConfig.VERSION_NAME) }
+            val json = dev.relay.tv.data.Backups.encode(snapshot)
             File(dir, SyncBackups.fileName(System.currentTimeMillis())).writeText(json)
             SyncBackups.toDelete(dir.list()?.toList().orEmpty()).forEach { File(dir, it).delete() }
             AppLog.i("Sync", "Kept a local copy of the data $reason")

@@ -435,6 +435,11 @@ class Store(ctx: Context) {
         write("hist_$pid", HistoryEdits.withoutChannel(history(pid), streamId), history = true, sync = true)
     }
 
+    /** Empties "Recently watched" channels; films and series stay. */
+    fun clearChannelHistory(pid: String) {
+        write("hist_$pid", HistoryEdits.withoutAllChannels(history(pid)), history = true, sync = true)
+    }
+
     // ---------- Live TV browsing ----------
 
     /** Sort choice per category (index into LiveBrowse.SORTS). */
@@ -511,11 +516,11 @@ class Store(ctx: Context) {
 
     // ---------- Backup ----------
 
-    /** Everything a backup holds (format 2), without the login, PINs or keys. */
-    fun exportJson(appVersion: String, forPhone: Boolean = false): String {
+    /** Captures an immutable snapshot of backup data on the caller's thread so encoding can run off the UI thread. */
+    fun snapshotBackup(appVersion: String): BackupFile {
         flush()
         val ps = profiles
-        val b = BackupFile(
+        return BackupFile(
             appVersion = appVersion,
             created = System.currentTimeMillis(),
             profiles = ps,
@@ -533,8 +538,11 @@ class Store(ctx: Context) {
             dismissed = ps.associate { it.id to dismissed(it.id) }.filterValues { it.isNotEmpty() },
             marks = ps.associate { it.id to marks(it.id) }.filterValues { it.isNotEmpty() },
         )
-        return Backups.encode(b)
     }
+
+    /** Everything a backup holds (format 2), without the login, PINs or keys. */
+    fun exportJson(appVersion: String, forPhone: Boolean = false): String =
+        Backups.encode(snapshotBackup(appVersion))
 
     /**
      * Restores a backup, replacing profiles, favourites, history, channel groups, sort choices,

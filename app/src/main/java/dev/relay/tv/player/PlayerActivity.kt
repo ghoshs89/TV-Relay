@@ -162,6 +162,7 @@ class PlayerActivity : ComponentActivity() {
     private var bufferCapLogged = false
     @Volatile private var videoDecoder: String? = null
     @Volatile private var audioDecoder: String? = null
+    @Volatile private var audioPassthrough = false
     private val decoderKinds = HashMap<String, DecoderLabel.Kind>()
     private var previousLiveIndex: Int? = null
     private var hostAttempt = 0
@@ -616,6 +617,7 @@ class PlayerActivity : ComponentActivity() {
                 audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig,
             ) {
                 val pcm = androidx.media3.common.util.Util.isEncodingLinearPcm(audioTrackConfig.encoding)
+                audioPassthrough = !pcm
                 val mode = if (pcm) "pcm" else "passthrough"
                 val route = DeviceCapsProbe.audioRoute(this@PlayerActivity)
                 AppLog.i(
@@ -661,10 +663,7 @@ class PlayerActivity : ComponentActivity() {
             override fun onIsLoadingChanged(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, isLoading: Boolean,
             ) {
-                if (isLoading) {
-                    bufferCapLogged = false
-                    return
-                }
+                if (isLoading) return
                 val allocated = load.allocator.totalBytesAllocated
                 val bufferedUs = player.totalBufferedDuration * 1_000L
                 if (!bufferCapLogged && BufferPlan.capLimited(false, allocated, bufferCapBytes, bufferedUs, bufferMaxMs)) {
@@ -1344,6 +1343,8 @@ class PlayerActivity : ComponentActivity() {
         if (!keepRetries) liveFreezes.clear()
         freezeStartedAt = 0L
         viewerShifted = false
+        bufferCapLogged = false
+        audioPassthrough = false
         if (failing) hideFailure()
         val item = req.items[liveIndex]
         stopTimeshift()
@@ -1355,10 +1356,24 @@ class PlayerActivity : ComponentActivity() {
         val maxBytes = if (!s.timeshift || s.timeshiftMaxMb <= 0) 0L else s.timeshiftMaxMb.toLong() * 1024L * 1024L
         // An HLS source plays directly. Only MPEG-TS candidates go to the recorder.
         if (maxBytes > 0L && item.key !in tsDisabled && liveUrls.firstOrNull()?.let { !isHlsSource(it) } == true) {
+            val matchAccountHost: (String) -> String? = { url ->
+                app.api.account?.hosts?.firstOrNull { url.startsWith(it.trimEnd('/') + "/") }
+            }
             val ts = TimeshiftBuffer(
                 TimeshiftBuffer.sessionDir(cacheDir), app.http, liveUrls.filterNot(::isHlsSource),
                 s.userAgent.ifBlank { "RelayTV/1.0" }, s.timeshiftMinutes,
                 maxBytes = maxBytes,
+                onHostAnswered = { url, ms ->
+                    matchAccountHost(url)?.let { h ->
+                        app.api.health.answered(h, ms)
+                        app.api.host = h
+                    }
+                },
+                onHostFailed = { url, err ->
+                    matchAccountHost(url)?.let { h ->
+                        app.api.health.failed(h, err)
+                    }
+                },
             )
             timeshift = ts
             ts.start()
@@ -1613,6 +1628,8 @@ class PlayerActivity : ComponentActivity() {
             lastDuration = 0
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                 infoPending = true
+                bufferCapLogged = false
+                audioPassthrough = false
                 activeExternalSubtitle = null
                 activeSubtitleConfig = null
             }
@@ -1635,7 +1652,8 @@ class PlayerActivity : ComponentActivity() {
                 previousSource = null
                 playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
-                val activeUrl = currentItem()?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
+                val activeUrl = timeshift?.activeUrl
+                    ?: currentItem()?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
                 AppLog.d("Player", "Ready: ${currentItem()?.title} via ${hostOf(activeUrl)}")
                 behindLiveRetries = 0
                 liveStalls = 0
@@ -1737,10 +1755,15 @@ class PlayerActivity : ComponentActivity() {
             val screenHdr = DeviceCapsProbe.screenHdr(this)?.joinToString(",") { it.name }?.ifBlank { "SDR" } ?: "SDR"
             val vDesc = video?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.width}x${it.height}" } ?: "none"
             val aDesc = audioFormat?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.channelCount}ch" } ?: "none"
+            val aDecLabel = when {
+                audioDecoder != null -> "${audioDecoder}(${aKind.name.lowercase()})"
+                audioPassthrough -> "passthrough"
+                else -> "none(${aKind.name.lowercase()})"
+            }
             AppLog.i(
                 "Player",
                 "Playback ready: ${currentItem()?.title ?: "?"} | video=$vDesc vDec=${videoDecoder ?: "none"}(${vKind.name.lowercase()}) | " +
-                    "audio=$aDesc aDec=${audioDecoder ?: "none"}(${aKind.name.lowercase()}) route=$audioRoute | " +
+                    "audio=$aDesc aDec=$aDecLabel route=$audioRoute | " +
                     "screenHdr=$screenHdr" + (source?.let { " | $it" } ?: ""),
             )
             if (app.store.settings.showStreamInfo) {
@@ -2395,6 +2418,8 @@ class PlayerActivity : ComponentActivity() {
         player.playWhenReady = playing
         player.prepare()
         infoPending = true
+        bufferCapLogged = false
+        audioPassthrough = false
     }
 
     private fun canSearchExternalSubtitles(item: PlayItem?): Boolean {

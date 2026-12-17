@@ -73,4 +73,9 @@ class HostHealthTest {
         assertEquals(false, HostHealth.isServerFailure("get_live_streams", HostHealth.BODY, 200))
         assertEquals(false, HostHealth.isServerFailure(null, HostHealth.BODY, 200))
     }
+
+    @Test fun actionPausedExceptionIsAnIoException() {
+        val e: IOException = XtreamApi.ActionPausedException("paused")
+        assertEquals("paused", e.message)
+    }
 }

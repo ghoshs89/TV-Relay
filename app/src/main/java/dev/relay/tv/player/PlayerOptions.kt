@@ -213,104 +213,113 @@ fun PlayerOptionsPanel(
 ) {
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    // A plain, scrolling column: a stream has few tracks, and on a phone in landscape the buttons must stay reachable.
-    TvDialog(onDismiss, width = 620.dp) {
-        if (onChooseSource != null) PillButton("Switch source", onChooseSource, key = "opt:sources", focusRequester = first)
-        Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
-        else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            audio.forEachIndexed { i, o ->
-                Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0 && onChooseSource == null) first else null) { f ->
-                    Row(
-                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(if (o.selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
-                            if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+    // Pinned header keeps Options + Close reachable on landscape phones while the track/speed body scrolls.
+    TvDialog(onDismiss, width = 620.dp, scrollContent = false) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Options", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            PillButton("Close", onDismiss, key = "opt:close", compact = true)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (onChooseSource != null) PillButton("Switch source", onChooseSource, key = "opt:sources", focusRequester = first)
+            Text("Audio", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            if (audio.isEmpty()) Text("This stream has no audio track to choose.", fontSize = Type.small, color = Palette.dim)
+            else if (audio.size == 1) Text("This stream has one audio track.", fontSize = Type.small, color = Palette.dim)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                audio.forEachIndexed { i, o ->
+                    Focusable({ onPickAudio(o) }, Modifier.fillMaxWidth(), key = "opt:audio:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp), focusRequester = if (i == 0 && onChooseSource == null) first else null) { f ->
+                        Row(
+                            Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (o.selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
+                                if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+                            }
                         }
                     }
                 }
             }
-        }
-        Text("Subtitles", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val offSelected = subtitlesDisabled || (subtitles.none { it.selected } && activeExternalSubtitleId == null)
-            Focusable(
-                onDisableSubtitles,
-                Modifier.fillMaxWidth(),
-                key = "opt:sub:off",
-                shape = RoundedCornerShape(8.dp),
-                focusRequester = if (audio.isEmpty() && onChooseSource == null) first else null,
-            ) { f ->
-                Row(
-                    Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (offSelected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
-                    Text("Off", color = Palette.text, fontSize = Type.body)
-                }
-            }
-            subtitles.forEach { o ->
-                val selected = o.selected && !subtitlesDisabled && activeExternalSubtitleId == null
-                Focusable({ onPickSubtitle(o) }, Modifier.fillMaxWidth(), key = "opt:sub:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp)) { f ->
+            Text("Subtitles", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val offSelected = subtitlesDisabled || (subtitles.none { it.selected } && activeExternalSubtitleId == null)
+                Focusable(
+                    onDisableSubtitles,
+                    Modifier.fillMaxWidth(),
+                    key = "opt:sub:off",
+                    shape = RoundedCornerShape(8.dp),
+                    focusRequester = if (audio.isEmpty() && onChooseSource == null) first else null,
+                ) { f ->
                     Row(
                         Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
-                            if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+                        Text(if (offSelected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                        Text("Off", color = Palette.text, fontSize = Type.body)
+                    }
+                }
+                subtitles.forEach { o ->
+                    val selected = o.selected && !subtitlesDisabled && activeExternalSubtitleId == null
+                    Focusable({ onPickSubtitle(o) }, Modifier.fillMaxWidth(), key = "opt:sub:${o.group}:${o.track}", shape = RoundedCornerShape(8.dp)) { f ->
+                        Row(
+                            Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(o.label, color = if (o.supported) Palette.text else Palette.dim, fontSize = Type.body)
+                                if (!o.supported) Text("This TV can't decode this track", color = Palette.dim, fontSize = Type.caption)
+                            }
+                        }
+                    }
+                }
+                if (canSearchExternalSubtitles) {
+                    PillButton(
+                        if (externalSubtitlesLoading) "Searching subtitles…" else "Search external subtitles",
+                        { if (!externalSubtitlesLoading) onSearchExternalSubtitles() },
+                        key = "opt:sub:search",
+                        compact = true,
+                    )
+                }
+                if (externalSubtitlesError != null) {
+                    Text(externalSubtitlesError, fontSize = Type.small, color = Palette.dim)
+                }
+                externalSubtitles.forEach { sub ->
+                    val selected = sub.id == activeExternalSubtitleId
+                    Focusable({ onPickExternalSubtitle(sub) }, Modifier.fillMaxWidth(), key = "opt:extsub:${sub.id}", shape = RoundedCornerShape(8.dp)) { f ->
+                        Row(
+                            Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(sub.label, color = Palette.text, fontSize = Type.body)
+                                val meta = listOfNotNull(sub.langCode.takeIf { it.isNotBlank() }?.uppercase(), sub.addonName.takeIf { it.isNotBlank() }).joinToString(" · ")
+                                if (meta.isNotBlank()) Text(meta, color = Palette.dim, fontSize = Type.caption)
+                            }
                         }
                     }
                 }
             }
-            if (canSearchExternalSubtitles) {
-                PillButton(
-                    if (externalSubtitlesLoading) "Searching subtitles…" else "Search external subtitles",
-                    { if (!externalSubtitlesLoading) onSearchExternalSubtitles() },
-                    key = "opt:sub:search",
-                    compact = true,
-                )
-            }
-            if (externalSubtitlesError != null) {
-                Text(externalSubtitlesError, fontSize = Type.small, color = Palette.dim)
-            }
-            externalSubtitles.forEach { sub ->
-                val selected = sub.id == activeExternalSubtitleId
-                Focusable({ onPickExternalSubtitle(sub) }, Modifier.fillMaxWidth(), key = "opt:extsub:${sub.id}", shape = RoundedCornerShape(8.dp)) { f ->
-                    Row(
-                        Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(if (selected) "✓" else " ", color = Palette.accent, fontSize = Type.body, modifier = Modifier.width(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(sub.label, color = Palette.text, fontSize = Type.body)
-                            val meta = listOfNotNull(sub.langCode.takeIf { it.isNotBlank() }?.uppercase(), sub.addonName.takeIf { it.isNotBlank() }).joinToString(" · ")
-                            if (meta.isNotBlank()) Text(meta, color = Palette.dim, fontSize = Type.caption)
-                        }
+            // Speed lived in Media3's own settings menu, which Relay's controls no longer show.
+            if (speed != null) {
+                Text("Playback speed", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PLAYBACK_SPEEDS.forEach { v ->
+                        val label = (if (v % 1f == 0f) "${v.toInt()}" else "$v") + "×"
+                        PillButton(if (kotlin.math.abs(v - speed) < 0.01f) "✓ $label" else label, { onPickSpeed(v) }, key = "opt:speed:$v", compact = true)
                     }
                 }
             }
-        }
-        // Speed lived in Media3's own settings menu, which Relay's controls no longer show.
-        if (speed != null) {
-            Text("Playback speed", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PLAYBACK_SPEEDS.forEach { v ->
-                    val label = (if (v % 1f == 0f) "${v.toInt()}" else "$v") + "×"
-                    PillButton(if (kotlin.math.abs(v - speed) < 0.01f) "✓ $label" else label, { onPickSpeed(v) }, key = "opt:speed:$v", compact = true)
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 if (statsOn) "Hide stats for nerds" else "Stats for nerds", onToggleStats, key = "opt:stats",
             )
-            PillButton("Close", onDismiss, key = "opt:close")
         }
     }
 }

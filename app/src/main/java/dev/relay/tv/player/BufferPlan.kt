@@ -31,10 +31,10 @@ data class BufferPlan(
         /**
          * Cap on standard TVs with under [SMALL_RAM_MB] of RAM (2 GB sticks such as the onn 4K): ~19 s of a
          * 17 Mbps film. With a 260,000-title library already in memory, the 64 MB buffer made the process
-         * large enough for Android to close Relay after playback.
+         * large enough for Android to close Relay after playback, whereas 3 GB boxes (~2928 MB) can use 64 MB.
          */
         const val SMALL_RAM_TV_BYTES = 40 * 1024 * 1024
-        const val SMALL_RAM_MB = 3 * 1024
+        const val SMALL_RAM_MB = 2560
 
         fun forLive(live: Boolean): BufferPlan =
             if (live) BufferPlan(15_000, 60_000, LIVE_START_MS, LIVE_AFTER_STALL_MS) else BufferPlan(15_000, 60_000, 2_000, 4_000)

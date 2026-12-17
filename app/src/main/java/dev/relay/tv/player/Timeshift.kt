@@ -38,6 +38,8 @@ class TimeshiftBuffer(
     private val retryDelayMs: Long = 1_000,
     firstDataTimeoutMs: Long = RecorderPolicy.FIRST_DATA_TIMEOUT_MS,
     private val maxBytes: Long = HARD_CAP,
+    private val onHostAnswered: (url: String, connectMs: Long) -> Unit = { _, _ -> },
+    private val onHostFailed: (url: String, error: Throwable) -> Unit = { _, _ -> },
 ) {
     // A connection that sends nothing for this long is treated as failed.
     private val http = client.newBuilder().readTimeout(firstDataTimeoutMs, TimeUnit.MILLISECONDS).build()
@@ -49,6 +51,10 @@ class TimeshiftBuffer(
 
     /** Oldest byte still on disk. */
     @Volatile var firstAvailable = 0L
+        private set
+
+    /** URL that most recently delivered TS bytes (used for diagnostics and host-health feedback). */
+    @Volatile var activeUrl: String? = null
         private set
 
     @Volatile private var closed = false
@@ -103,6 +109,7 @@ class TimeshiftBuffer(
     private fun record() {
         val policy = RecorderPolicy(urls.size, clock)
         val buf = ByteArray(64 * 1024)
+        val pendingZeroByteFailures = LinkedHashMap<String, Throwable>()
         while (!closed) {
             val url = urls[policy.host % urls.size]
             val began = clock()
@@ -123,6 +130,16 @@ class TimeshiftBuffer(
                     while (!closed) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        if (n > 0 && bytes == 0L) {
+                            activeUrl = url
+                            onHostAnswered(url, (clock() - began).coerceAtLeast(0L))
+                            if (pendingZeroByteFailures.isNotEmpty()) {
+                                for ((failedUrl, err) in pendingZeroByteFailures) {
+                                    if (failedUrl != url) onHostFailed(failedUrl, err)
+                                }
+                                pendingZeroByteFailures.clear()
+                            }
+                        }
                         append(buf, n)
                         bytes += n
                     }
@@ -130,6 +147,9 @@ class TimeshiftBuffer(
             } catch (e: Exception) {
                 if (closed) break
                 error = true
+                if (bytes == 0L && url !in pendingZeroByteFailures) {
+                    pendingZeroByteFailures[url] = e
+                }
                 AppLog.w("Timeshift", "Connection to ${hostOf(url)} failed after ${bytes / 1024} KB", e)
             }
             if (closed) break
