@@ -1308,7 +1308,7 @@ private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix:
     val nav = LocalNav.current
     val list = castList(people, providerCast)
     Rail("Cast", list, key = { castKey(it) }, hint = "OK: movies & shows", sidePadding = sidePadding) { p ->
-        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(96.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
+        Focusable({ nav.push(Route.PersonDetail(p)) }, Modifier.width(108.dp), key = "$keyPrefix:cast:${castKey(p)}", scaleOnFocus = 1.04f) { f ->
             Column(Modifier.fillMaxWidth().background(if (f) Palette.surface2 else Color.Transparent).padding(horizontal = 4.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(84.dp).background(Palette.surface2, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initials(p.name), color = Palette.dim, fontSize = Type.heading, fontWeight = FontWeight.Bold)
@@ -1321,8 +1321,8 @@ private fun CastRow(people: List<Tmdb.Person>, providerCast: String?, keyPrefix:
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(p.name, color = Palette.text, fontSize = Type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                p.character?.let { Text(it, color = Palette.dim, fontSize = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+                Text(p.name, color = Palette.text, fontSize = Type.caption, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(p.character.orEmpty(), color = Palette.dim, fontSize = Type.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
     }

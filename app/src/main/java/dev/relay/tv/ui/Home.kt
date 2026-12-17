@@ -877,6 +877,7 @@ fun HomeTab() {
                         onResume = { ref -> resumeByKey[ref.key]?.let(::play) },
                     )
                 }
+                Spacer(Modifier.height(10.dp))
             }
         }
 

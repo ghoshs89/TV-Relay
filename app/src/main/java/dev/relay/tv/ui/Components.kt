@@ -1615,10 +1615,8 @@ fun ChannelTile(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.caption, color = Palette.text, fontWeight = FontWeight.SemiBold)
-        if (nowPlaying != null) {
-            Text(nowPlaying, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
-        }
+        Text(title, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = Type.caption, color = Palette.text, fontWeight = FontWeight.SemiBold)
+        Text(nowPlaying.orEmpty(), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = Type.label, color = Palette.dim)
     }
 }
 

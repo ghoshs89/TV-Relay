@@ -137,26 +137,62 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                     val req = remember(source, pixels, portrait) {
                         ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
                     }
+                    val cropAlignment = if ((featured && portrait) || !wide) {
+                        androidx.compose.ui.BiasAlignment(0f, -0.55f)
+                    } else {
+                        Alignment.Center
+                    }
                     Box(Modifier.fillMaxSize(), contentAlignment = if (portrait) Alignment.Center else Alignment.CenterEnd) {
-                        AsyncImage(
-                            req, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(if (portrait) 1f else 0.72f)
-                                .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
-                        )
+                        if (!portrait && !wide) {
+                            AsyncImage(
+                                req,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                alignment = cropAlignment,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.72f)
+                                    .graphicsLayer { alpha = if (featured) 0.30f else 0.18f },
+                            )
+                            AsyncImage(
+                                req,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.CenterEnd,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.42f)
+                                    .padding(end = 36.dp, top = 8.dp, bottom = 8.dp)
+                                    .graphicsLayer { alpha = if (featured) 1f else 0.72f },
+                            )
+                        } else {
+                            AsyncImage(
+                                req,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                alignment = cropAlignment,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(if (portrait) 1f else 0.72f)
+                                    .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
+                            )
+                        }
                     }
                 }
             }
         }
         Box(
             Modifier.fillMaxSize().background(
-                if (featured && portrait) Brush.verticalGradient(0.15f to Color.Transparent, 0.92f to Palette.bg)
+                if (featured && portrait) Brush.verticalGradient(0f to Palette.bg.copy(alpha = 0.72f), 0.14f to Color.Transparent, 0.90f to Palette.bg)
                 else if (portrait) Brush.horizontalGradient(0f to Palette.bg.copy(alpha = 0.85f), 1f to Palette.bg.copy(alpha = 0.25f))
                 else Brush.horizontalGradient(0f to Palette.bg, 0.3f to Palette.bg, 0.55f to Palette.bg.copy(alpha = 0.55f), 1f to Color.Transparent),
             ),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Palette.bg)))
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(0f to Palette.bg.copy(alpha = 0.65f), 0.14f to Color.Transparent, 0.58f to Color.Transparent, 1f to Palette.bg),
+            ),
+        )
         Column(
             Modifier
                 .align(if (featured && portrait) Alignment.BottomCenter else if (portrait) Alignment.BottomStart else Alignment.CenterStart)
