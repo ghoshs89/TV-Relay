@@ -156,7 +156,7 @@ class DocumentationScreenshotsTest {
                 compose.onNodeWithTag("series-details").performScrollToKey("sd:episodes")
                 compose.onNodeWithTag("episode-row").performScrollToIndex(1)
                 compose.onNodeWithTag("episode-sources:2").performScrollTo().performClick()
-                waitFor("Choose a source · S1 E2")
+                waitFor("Sources · S1 E2")
                 capture(folder, "episode-sources-$layout", settleMs = 300)
                 compose.onNodeWithText("Close").performClick()
                 compose.onNodeWithTag("series-details").performScrollToKey("sd:info")
@@ -493,7 +493,7 @@ class DocumentationScreenshotsTest {
         step("audio panel shown")
         if (!tv) {
             compose.onNodeWithText("Switch source").performScrollTo().performClick()
-            waitFor("Choose a source")
+            waitFor("Sources")
             capture(folder, "player-sources-$layout", settleMs = 300)
             compose.onNodeWithText("Close").performClick()
             waitFor("Stats for nerds")

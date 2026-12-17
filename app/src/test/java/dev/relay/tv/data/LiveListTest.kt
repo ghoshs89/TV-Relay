@@ -177,6 +177,6 @@ class LiveListTest {
     fun liveQueryEqualityReflectsKidsChannelsChanges() {
         val q1 = query().copy(kidsAge = 8, kidsChannels = setOf("1", "2"))
         val q2 = query().copy(kidsAge = 8, kidsChannels = setOf("1", "2", "3"))
-        assertNotEquals(q1, q2)
+        org.junit.Assert.assertNotEquals(q1, q2)
     }
 }
