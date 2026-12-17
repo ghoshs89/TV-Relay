@@ -25,7 +25,7 @@ class BrowseStateSnapshotTest {
             movieLangFilter = "bn"
             movieKindFilter = "Drama"
             movieDubbedFilter = true
-            movieSort = TitleSort.RATING
+            movieSort = TitleSort.TOP
             movieAgeBand = 5 to 8
             movieSeeAllFocus.lastKey = "m:99"
             seriesCat = "cat-s"
@@ -34,7 +34,7 @@ class BrowseStateSnapshotTest {
             seriesLangFilter = "en"
             seriesKindFilter = "Thriller"
             seriesDubbedFilter = false
-            seriesSort = TitleSort.YEAR
+            seriesSort = TitleSort.NAME
             seriesAgeBand = 9 to 12
             seriesSeeAllFocus.lastKey = "s:77"
             tabFocus(Tabs.MOVIES).lastKey = "mov:1"
@@ -65,7 +65,7 @@ class BrowseStateSnapshotTest {
         assertEquals("bn", restored.movieLangFilter)
         assertEquals("Drama", restored.movieKindFilter)
         assertEquals(true, restored.movieDubbedFilter)
-        assertEquals(TitleSort.RATING, restored.movieSort)
+        assertEquals(TitleSort.TOP, restored.movieSort)
         assertEquals(5 to 8, restored.movieAgeBand)
         assertEquals("m:99", restored.movieSeeAllFocus.lastKey)
         assertEquals("cat-s", restored.seriesCat)
@@ -74,7 +74,7 @@ class BrowseStateSnapshotTest {
         assertEquals("en", restored.seriesLangFilter)
         assertEquals("Thriller", restored.seriesKindFilter)
         assertEquals(false, restored.seriesDubbedFilter)
-        assertEquals(TitleSort.YEAR, restored.seriesSort)
+        assertEquals(TitleSort.NAME, restored.seriesSort)
         assertEquals(9 to 12, restored.seriesAgeBand)
         assertEquals("s:77", restored.seriesSeeAllFocus.lastKey)
         assertEquals("mov:1", restored.tabFocus(Tabs.MOVIES).lastKey)
