@@ -312,9 +312,8 @@ fun SourcesSheet(
     }
     TvDialog(backOrClose, width = 720.dp, scrollContent = false) {
         val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        val short = cfg.screenHeightDp < 480
         val narrow = cfg.screenWidthDp < 560
-        val compactHeader = narrow || short
+        val compactHeader = narrow
         val baseTitle = titleOverride ?: if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
         val compactTitle = titleOverride ?: if (season != null && episode != null) "Sources · S$season E$episode" else "Sources"
         val sheetTitle = if (compactHeader) compactTitle else baseTitle
