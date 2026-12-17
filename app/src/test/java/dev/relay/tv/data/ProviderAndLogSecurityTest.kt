@@ -108,4 +108,22 @@ class ProviderAndLogSecurityTest {
             AppLog.secrets = prev
         }
     }
+
+    @Test
+    fun playItemToStringOmitsUrlsAndHeaders() {
+        val item = PlayItem(
+            key = "movie:42",
+            kind = "movie",
+            title = "Sample",
+            streamId = "42",
+            ext = "mkv",
+            urls = listOf("https://secret.example/token/secret123/file.mkv"),
+            urlHeaders = mapOf("https://secret.example/token/secret123/file.mkv" to mapOf("Authorization" to "Bearer topsecret")),
+        )
+        val text = item.toString()
+        assertTrue(text.contains("movie:42"))
+        assertFalse(text.contains("secret123"))
+        assertFalse(text.contains("topsecret"))
+        assertFalse(text.contains("Authorization"))
+    }
 }

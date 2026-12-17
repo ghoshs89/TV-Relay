@@ -15,8 +15,9 @@ class SourceCredentials(
     val ratings: String? = null,
     val torbox: String? = null,
     val addons: List<String>? = null,
+    val xmltvUrl: String? = null,
 ) {
-    fun isEmpty(): Boolean = tmdb == null && ratings == null && torbox == null && addons == null
+    fun isEmpty(): Boolean = tmdb == null && ratings == null && torbox == null && addons == null && xmltvUrl == null
 
     fun applyTo(settings: Settings, replaceAddons: Boolean): Settings {
         val urls = when {
@@ -31,6 +32,7 @@ class SourceCredentials(
             torboxKey = torbox ?: settings.torboxKey,
             addonUrls = urls,
             disabledAddonIds = settings.disabledAddonIds.intersect(urls.map(AddonClient::addonIdentity).toSet()),
+            xmltvUrl = xmltvUrl ?: settings.xmltvUrl,
         )
     }
 
@@ -42,7 +44,11 @@ class SourceCredentials(
             require(it.length <= 8192)
             requireNotNull(AddonInstallIntent.parse(it)).baseUrl
         }?.distinct()
-        return SourceCredentials(key(tmdb), key(ratings), key(torbox), urls)
+        val epg = xmltvUrl?.trim()?.also {
+            require(it.isNotEmpty() && it.length <= 8192 && it.none(Char::isISOControl))
+            require(it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true))
+        }
+        return SourceCredentials(key(tmdb), key(ratings), key(torbox), urls, epg)
     }
 }
 

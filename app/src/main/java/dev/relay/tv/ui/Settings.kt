@@ -1126,14 +1126,18 @@ fun SettingsTab() {
                 SettingsPage.ADVANCED -> {
                     item {
                         Setting("Live stream format", if (s.liveExt == "ts") "MPEG-TS (most compatible)" else "HLS (m3u8)", false) {
-                            store.settings = s.copy(liveExt = if (s.liveExt == "ts") "m3u8" else "ts")
+                            val next = if (s.liveExt == "ts") "m3u8" else "ts"
+                            store.settings = s.copy(liveExt = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set liveExt=$next")
                         }
                     }
                     item { Setting("Player user agent", s.userAgent, kidsLocked) { edit = Edit.UA } }
                     item {
                         val mode = dev.relay.tv.player.FrameRateMode.of(s)
                         Setting("Match TV refresh rate to video", dev.relay.tv.player.FrameRateMode.label(mode), false) {
-                            store.settings = s.copy(frameRateMode = dev.relay.tv.player.FrameRateMode.next(mode))
+                            val next = dev.relay.tv.player.FrameRateMode.next(mode)
+                            store.settings = s.copy(frameRateMode = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set frameRateMode=$next")
                         }
                     }
                     item {
@@ -1146,17 +1150,23 @@ fun SettingsTab() {
                             },
                             false,
                         ) {
-                            store.settings = s.copy(audioOutput = when (s.audioOutput) { "auto" -> "ffmpeg"; "ffmpeg" -> "stereo"; else -> "auto" })
+                            val next = when (s.audioOutput) { "auto" -> "ffmpeg"; "ffmpeg" -> "stereo"; else -> "auto" }
+                            store.settings = s.copy(audioOutput = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set audioOutput=$next")
                         }
                     }
                     item {
                         Setting("Night mode (quieter loud scenes, clearer dialogue)", if (s.nightMode) "On" else "Off", false) {
-                            store.settings = s.copy(nightMode = !s.nightMode)
+                            val next = !s.nightMode
+                            store.settings = s.copy(nightMode = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set nightMode=$next")
                         }
                     }
                     item {
                         Setting("Volume boost", if (s.volumeBoostDb == 0) "Off" else "+${s.volumeBoostDb} dB", false) {
-                            store.settings = s.copy(volumeBoostDb = when (s.volumeBoostDb) { 0 -> 3; 3 -> 6; 6 -> 9; else -> 0 })
+                            val next = when (s.volumeBoostDb) { 0 -> 3; 3 -> 6; 6 -> 9; else -> 0 }
+                            store.settings = s.copy(volumeBoostDb = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set volumeBoostDb=$next")
                         }
                     }
                     item {
@@ -1174,7 +1184,9 @@ fun SettingsTab() {
                             },
                             false,
                         ) {
-                            store.settings = s.copy(dolbyVision = when (s.dolbyVision) { "auto" -> "hevc"; "hevc" -> "off"; else -> "auto" })
+                            val next = when (s.dolbyVision) { "auto" -> "hevc"; "hevc" -> "off"; else -> "auto" }
+                            store.settings = s.copy(dolbyVision = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set dolbyVision=$next")
                         }
                     }
                     item {
@@ -1183,12 +1195,16 @@ fun SettingsTab() {
                             if (s.tunneling) "On (TVs only; not with lip-sync, boost, night mode or stereo)" else "Off",
                             false,
                         ) {
-                            store.settings = s.copy(tunneling = !s.tunneling)
+                            val next = !s.tunneling
+                            store.settings = s.copy(tunneling = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set tunneling=$next")
                         }
                     }
                     item {
                         Setting("Show stream info when playback starts", if (s.showStreamInfo) "On, 5 seconds" else "Off", false) {
-                            store.settings = s.copy(showStreamInfo = !s.showStreamInfo)
+                            val next = !s.showStreamInfo
+                            store.settings = s.copy(showStreamInfo = next)
+                            dev.relay.tv.data.AppLog.i("Settings", "User set showStreamInfo=$next")
                         }
                     }
                     item { Setting("Lip-sync adjustment", lipSyncLabel(s.audioDelayMs), false) { lipSync = true } }

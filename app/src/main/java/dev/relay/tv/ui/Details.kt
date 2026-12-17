@@ -259,6 +259,8 @@ fun MovieDetailScreen(m: Movie) {
         playIptv = { if (pickingForDownload) { pickingForDownload = false; queueMovie(null, null) } else Playback.movie(ctx, m, ext, resumeAt) },
         playResolved = { url, headers, label -> Playback.movieFromSource(ctx, m, ext, resumeAt, url, headers, label) },
         onClose = { pickingForDownload = false },
+        onlyChosen = pickingForDownload,
+        titleOverride = if (pickingForDownload) "Download from" else null,
         onSourcePicked = { chosen, url, headers, label ->
             val imdbId = sources.imdbId
             if (pickingForDownload) {
@@ -549,9 +551,9 @@ fun SeriesDetailScreen(s: Series) {
     val nextResume = if (lastIdx == nextIdx && last?.inProgress == true) (last?.position ?: 0L) else 0L
     val playScope = rememberCoroutineScope()
     var episodeSourceId by remember(s.id, pid) { mutableStateOf<String?>(null) }
-    // Download from a chosen source: the episodes being downloaded (the sheet picks for the first), and the pick.
+    // Download from a chosen source: the episodes being downloaded (the sheet picks for the first), and the callback.
     var downloadPick by remember(s.id, pid) { mutableStateOf<List<Episode>?>(null) }
-    var pickedForDownload by remember(s.id, pid) { mutableStateOf<Pair<dev.relay.tv.data.SavedSource?, String?>?>(null) }
+    var onEpisodesPicked: ((List<Episode>, dev.relay.tv.data.SavedSource?, String?) -> Unit)? = null
     val chosenEpisode = all.firstOrNull { it.id == episodeSourceId }
     val chosenSources = rememberSources(chosenEpisode?.id, chosenEpisode?.durationSecs, initiallyOpen = true) {
         val ep = chosenEpisode ?: return@rememberSources null
@@ -568,22 +570,27 @@ fun SeriesDetailScreen(s: Series) {
         val at = history.firstOrNull { it.key == "ep:${ep.id}" && it.inProgress }?.position ?: 0L
         SourcesSheet(chosenSources, ep.season, ep.number,
             playIptv = {
-                if (downloadPick != null) {
-                    pickedForDownload = null to null
+                val pending = downloadPick
+                if (pending != null) {
+                    downloadPick = null
                     episodeSourceId = null
+                    onEpisodesPicked?.invoke(pending, null, null)
                 } else {
                     Playback.episodes(ctx, s, all, index, at)
                 }
             },
             playResolved = { url, headers, label -> Playback.episodesFromSource(ctx, s, all, index, at, url, headers, label) },
-            onClose = { episodeSourceId = null; if (pickedForDownload == null) downloadPick = null }, onlyChosen = true,
+            onClose = { episodeSourceId = null; downloadPick = null }, onlyChosen = true,
+            titleOverride = if (downloadPick != null) "Download from" else null,
             onSourcePicked = { chosen, url, headers, label ->
                 val imdbId = chosenSources.imdbId
                 val saved = chosen.toSavedSource(imdbId)
-                if (downloadPick != null) {
-                    pickedForDownload = saved.takeIf { it.kind != "iptv" } to label
+                val pending = downloadPick
+                if (pending != null) {
+                    downloadPick = null
                     chosenSources.open = false
                     episodeSourceId = null
+                    onEpisodesPicked?.invoke(pending, saved.takeIf { it.kind != "iptv" }, label)
                     return@SourcesSheet
                 }
                 Playback.episodesFromSource(
@@ -738,6 +745,7 @@ fun SeriesDetailScreen(s: Series) {
             }
         })
     }
+    onEpisodesPicked = { episodes, saved, label -> queueEpisodes(episodes, saved, label) }
     fun askToDownload(episodes: List<Episode>) {
         if (!canQueue() || episodes.isEmpty()) return
         if (sourcesOffered() && sourcesEnabled()) askDownloadFor = episodes else queueEpisodes(episodes, null, null)
@@ -746,16 +754,9 @@ fun SeriesDetailScreen(s: Series) {
         DownloadFromDialog(
             season = episodes.size > 1,
             onProvider = { queueEpisodes(episodes, null, null) },
-            onChoose = { downloadPick = episodes; pickedForDownload = null; episodeSourceId = episodes.first().id },
+            onChoose = { downloadPick = episodes; episodeSourceId = episodes.first().id },
             onDismiss = { askDownloadFor = null },
         )
-    }
-    // The sheet (declared above) hands its pick over here, where the download helpers are.
-    LaunchedEffect(pickedForDownload) {
-        val pick = pickedForDownload ?: return@LaunchedEffect
-        downloadPick?.let { queueEpisodes(it, pick.first, pick.second) }
-        downloadPick = null
-        pickedForDownload = null
     }
     fun downloadEpisode(e: Episode) {
         if (!canQueue()) return
@@ -1033,7 +1034,7 @@ fun SeriesDetailScreen(s: Series) {
                         val idx = all.indexOf(e)
                         Column(Modifier.width(if (compact) 210.dp else 250.dp)) {
                             PosterCard(
-                                title = "E${e.number}  ${e.title}",
+                                title = "S${e.season} E${e.number} · ${e.title}",
                                 image = e.image ?: s.cover,
                                 onClick = {
                                     if (h?.inProgress == true && h.source != null && h.source.kind != "iptv") {
@@ -1059,6 +1060,7 @@ fun SeriesDetailScreen(s: Series) {
                                     else -> null
                                 },
                                 progress = h?.takeIf { it.duration > 0 }?.let { it.position.toFloat() / it.duration },
+                                showCaption = true,
                             )
                             // TV: the card is the only stop (hold OK or press Menu for Sources, Watched and
                             // Download), so Down from an episode reaches the cast in one press.
@@ -1269,11 +1271,13 @@ private fun FullBackdrop(url: String?, wide: Boolean) {
 /** TMDB's title logo when there is one, otherwise the title in large type. */
 @Composable
 private fun TitleOrLogo(name: String, logo: String?, compact: Boolean) {
-    if (logo != null) {
+    var logoFailed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !logoFailed) {
         val ctx = LocalContext.current
         val req = remember(logo) { coil.request.ImageRequest.Builder(ctx).data(logo).size(500, 200).build() }
         AsyncImage(
             req, contentDescription = displayTitle(name), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
+            onError = { logoFailed = true },
             modifier = Modifier.heightIn(max = if (compact) 64.dp else 110.dp).widthIn(max = if (compact) 280.dp else 420.dp),
         )
     } else {

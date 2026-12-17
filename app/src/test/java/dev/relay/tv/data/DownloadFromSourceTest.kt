@@ -50,4 +50,19 @@ class DownloadFromSourceTest {
         assertEquals("mkv", DownloadNames.extensionOf(null, "mkv"))
         assertEquals("mkv", DownloadNames.extensionOf("archive.rar", "mkv"))
     }
+
+    @Test
+    fun effectiveProviderExtPreservesOriginalProviderContainer() {
+        val d = Download(
+            key = "ep:10",
+            kind = "episode",
+            title = "Show",
+            streamId = "10",
+            ext = "mkv",
+            providerExt = "mp4",
+            match = pick,
+        )
+        assertEquals("mp4", d.effectiveProviderExt())
+        assertEquals("mkv", d.copy(providerExt = "").effectiveProviderExt())
+    }
 }

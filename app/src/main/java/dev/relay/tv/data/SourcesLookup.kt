@@ -559,6 +559,53 @@ class SourcesLookup(
         }
     }
 
+    sealed interface ResolveOutcome {
+        data class Found(val source: Source, val play: Resolved.Play) : ResolveOutcome
+        data class NotFound(val reason: String) : ResolveOutcome
+        data class TemporaryFailure(val reason: String) : ResolveOutcome
+    }
+
+    suspend fun resolveSavedSourceOutcome(
+        saved: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
+    ): ResolveOutcome = try {
+        val found = resolveSavedSource(saved, query, torboxKey, addonUrls, disabledAddonIds)
+        if (found != null) ResolveOutcome.Found(found.first, found.second)
+        else ResolveOutcome.NotFound("This source is no longer available.")
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (e: java.io.IOException) {
+        ResolveOutcome.TemporaryFailure(e.message ?: "Network error while looking up source.")
+    } catch (e: Exception) {
+        ResolveOutcome.TemporaryFailure(e.message ?: "Could not reach source right now.")
+    }
+
+    suspend fun resolveBingeNextOutcome(
+        prev: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
+    ): ResolveOutcome {
+        if (prev.bingeGroup.isNullOrBlank() || prev.addonId.isNullOrBlank()) {
+            return ResolveOutcome.NotFound("This source does not support episode matching.")
+        }
+        return try {
+            val found = resolveBingeNext(prev, query, torboxKey, addonUrls, disabledAddonIds)
+            if (found != null) ResolveOutcome.Found(found.first, found.second)
+            else ResolveOutcome.NotFound("No matching copy for this episode.")
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: java.io.IOException) {
+            ResolveOutcome.TemporaryFailure(e.message ?: "Network error while looking up matching episode.")
+        } catch (e: Exception) {
+            ResolveOutcome.TemporaryFailure(e.message ?: "Could not check for a matching episode right now.")
+        }
+    }
+
     /** Matches `bingeGroup` + `addonId` for next episodes in a series. */
     suspend fun resolveBingeNext(
         prev: SavedSource,

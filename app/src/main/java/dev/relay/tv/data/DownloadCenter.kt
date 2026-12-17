@@ -217,7 +217,27 @@ object DownloadCenter {
                 val i = next.indexOfFirst { it.key == d.key && it.accountId == account }
                 if (i >= 0) {
                     val cur = next[i]
-                    if (retryExisting && (cur.state == Download.FAILED || cur.state == Download.PAUSED)) next[i] = cur.copy(state = Download.QUEUED, error = null)
+                    if (retryExisting && (cur.state == Download.FAILED || cur.state == Download.PAUSED)) {
+                        val sourceChanged = cur.source != d.source || cur.match != d.match || cur.ext != d.ext
+                        if (sourceChanged) {
+                            deleteOwned(cur)
+                            next[i] = cur.copy(
+                                state = Download.QUEUED,
+                                error = null,
+                                source = d.source,
+                                match = d.match,
+                                sourceLabel = d.sourceLabel,
+                                ext = d.ext,
+                                providerExt = d.providerExt.ifBlank { cur.providerExt },
+                                file = "",
+                                partialUri = null,
+                                bytes = 0L,
+                                total = 0L,
+                            )
+                        } else {
+                            next[i] = cur.copy(state = Download.QUEUED, error = null)
+                        }
+                    }
                     continue
                 }
                 next += d.copy(state = Download.QUEUED, addedAt = System.currentTimeMillis(),
@@ -232,6 +252,13 @@ object DownloadCenter {
         if (added > 0) askForNotificationsOnce(ctx)
         AppLog.i("Downloads", "Queued $added download(s)")
         return Start.QUEUED
+    }
+
+    fun clearPartial(localId: String) {
+        synchronized(lock) {
+            val cur = items.firstOrNull { it.localId == localId } ?: return
+            deleteOwned(cur)
+        }
     }
 
     fun resumeWaiting(ctx: Context) {

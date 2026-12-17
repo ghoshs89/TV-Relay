@@ -977,6 +977,8 @@ fun PosterCard(
      * looked the title up, so it is usually in the cache already). Same height, so Up and Down are unchanged.
      */
     wide: dev.relay.tv.data.TitleRef? = null,
+    /** When true, show a fixed-height title and subtitle strip below the art (used for episode cards). */
+    showCaption: Boolean = false,
 ) {
     // Provider names like "ES - Nocturno (2026) (US)" show as "Nocturno" with an "ES" tag on the art.
     val parts = titleParts ?: remember(title, parseTitle) { if (parseTitle) dev.relay.tv.data.TitleParts.parse(title) else null }
@@ -1105,6 +1107,26 @@ fun PosterCard(
                         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Palette.accent))
                     }
                 }
+            }
+        }
+        if (showCaption) {
+            Spacer(Modifier.height(6.dp))
+            Column(Modifier.fillMaxWidth().height(38.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    shown,
+                    color = Palette.text,
+                    fontSize = Type.small,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle.orEmpty(),
+                    color = Palette.dim,
+                    fontSize = Type.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

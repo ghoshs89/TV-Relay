@@ -37,4 +37,18 @@ class BackupProtectionTest {
         val tampered = original.replaceRange(index, index + 1, if (original[index] == 'A') "B" else "A")
         assertThrows(BackupException::class.java) { BackupProtection.decrypt(tampered, password) }
     }
+
+    @Test fun encryptedBackupOptionallyRestoresXmltvUrl() {
+        val local = Settings(xmltvUrl = "https://local.example/epg.xml")
+        val protected = BackupProtection.encrypt(
+            standard,
+            SourceCredentials(xmltvUrl = "https://backup.example/epg.xml?token=abc"),
+            password,
+        )
+        assertFalse(protected.contains("backup.example"))
+        val restored = BackupProtection.decrypt(protected, password)
+        val applied = restored.credentials.applyTo(local, replaceAddons = false)
+        assertEquals("https://backup.example/epg.xml?token=abc", applied.xmltvUrl)
+        assertEquals(local.xmltvUrl, SourceCredentials().applyTo(local, replaceAddons = false).xmltvUrl)
+    }
 }

@@ -48,7 +48,10 @@ data class Download(
     val match: SavedSource? = null,
     /** Where the file comes from, for the Downloads list ("Torrentio RD · 4K DV"); null for the provider's copy. */
     val sourceLabel: String? = null,
+    /** Original IPTV provider container extension (e.g. "mp4"), kept when an external source overrides [ext]. */
+    val providerExt: String = "",
 ) {
+    fun effectiveProviderExt(): String = providerExt.ifBlank { ext }
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
     val fraction: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f

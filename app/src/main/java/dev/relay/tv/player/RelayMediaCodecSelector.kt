@@ -38,6 +38,7 @@ object DecoderChoice {
 @OptIn(UnstableApi::class)
 class RelayMediaCodecSelector(private val dvMode: String) : MediaCodecSelector {
     private val base = MediaCodecSelector.DEFAULT
+    private val logged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override fun getDecoderInfos(mimeType: String, requiresSecureDecoder: Boolean, requiresTunnelingDecoder: Boolean): List<MediaCodecInfo> {
         val infos = if (mimeType == MimeTypes.VIDEO_DOLBY_VISION) {
@@ -51,6 +52,14 @@ class RelayMediaCodecSelector(private val dvMode: String) : MediaCodecSelector {
         // Video only: Media3 orders some audio decoders on purpose (Google's raw decoder before vendors' ones,
         // which decode inconsistently; a faulty FLAC decoder last), and vendor audio decoders report hardware.
         if (!MimeTypes.isVideo(mimeType)) return infos
-        return DecoderChoice.hardwareFirst(infos) { it.hardwareAccelerated && !it.softwareOnly }
+        val sorted = DecoderChoice.hardwareFirst(infos) { it.hardwareAccelerated && !it.softwareOnly }
+        if (logged.add("$mimeType|$dvMode|$requiresSecureDecoder|$requiresTunnelingDecoder")) {
+            val desc = sorted.joinToString(", ") {
+                val hw = it.hardwareAccelerated && !it.softwareOnly
+                "${it.name}(${if (hw) "hw" else "sw"})"
+            }.ifBlank { "none" }
+            dev.relay.tv.data.AppLog.i("Decoder", "Candidates for $mimeType (dv=$dvMode): $desc")
+        }
+        return sorted
     }
 }

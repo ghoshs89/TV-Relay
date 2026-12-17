@@ -198,7 +198,9 @@ class PlayerActivity : ComponentActivity() {
     private var statsBadgeNames by androidx.compose.runtime.mutableStateOf(emptyList<String>())
     private var optionsOpen by mutableStateOf(false)
     private var sourceTarget by mutableStateOf<SourceTarget?>(null)
-    private data class SourceTarget(val index: Int, val item: PlayItem)
+    private data class SourceTarget(val index: Int, val item: PlayItem) {
+        override fun toString(): String = "SourceTarget(index=$index, key=${item.key})"
+    }
     private data class PreviousSource(val target: SourceTarget, val attempt: Int, val position: Long, val playing: Boolean)
     private var previousSource: PreviousSource? = null
     private var audioOptions by mutableStateOf<List<AudioTracks.Option>>(emptyList())
@@ -535,10 +537,12 @@ class PlayerActivity : ComponentActivity() {
                     .setTunnelingEnabled(tunnel),
             )
         }
-        if (tunnel) AppLog.i("Player", "Hardware tunneling on")
-        if (s.audioOutput != AudioOutput.AUTO || s.volumeBoostDb != 0 || s.nightMode) {
-            AppLog.i("Player", "Audio: output ${s.audioOutput}, boost ${s.volumeBoostDb} dB, night mode ${s.nightMode}")
-        }
+        AppLog.i(
+            "Player",
+            "Player config: audio=${s.audioOutput}, dv=${s.dolbyVision}, tunneling=$tunnel (pref=${s.tunneling}), " +
+                "refresh=${FrameRateMode.label(FrameRateMode.of(s))}, boost=${s.volumeBoostDb}dB, " +
+                "night=${s.nightMode}, delay=${s.audioDelayMs}ms",
+        )
         val plan = BufferPlan.forLive(req.live)
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val lowRam = am?.isLowRamDevice == true
@@ -588,7 +592,11 @@ class PlayerActivity : ComponentActivity() {
             override fun onVideoDecoderInitialized(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
-            ) { videoDecoder = decoderName }
+            ) {
+                videoDecoder = decoderName
+                val kind = decoderKind(decoderName).name.lowercase()
+                AppLog.i("Decoder", "Video decoder: $decoderName ($kind) in ${initializationDurationMs}ms")
+            }
 
             override fun onDroppedVideoFrames(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long,
@@ -597,7 +605,48 @@ class PlayerActivity : ComponentActivity() {
             override fun onAudioDecoderInitialized(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
-            ) { audioDecoder = decoderName }
+            ) {
+                audioDecoder = decoderName
+                val kind = decoderKind(decoderName).name.lowercase()
+                AppLog.i("Decoder", "Audio decoder: $decoderName ($kind) in ${initializationDurationMs}ms")
+            }
+
+            override fun onAudioTrackInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig,
+            ) {
+                val pcm = androidx.media3.common.util.Util.isEncodingLinearPcm(audioTrackConfig.encoding)
+                val mode = if (pcm) "pcm" else "passthrough"
+                val route = DeviceCapsProbe.audioRoute(this@PlayerActivity)
+                AppLog.i(
+                    "Player",
+                    "AudioTrack: $mode (enc=${audioTrackConfig.encoding}, rate=${audioTrackConfig.sampleRate}Hz, " +
+                        "tunnel=${audioTrackConfig.tunneling}, offload=${audioTrackConfig.offload}, route=$route)",
+                )
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+            ) {
+                AppLog.d(
+                    "Player",
+                    "Video format: ${format.sampleMimeType ?: "?"}(${format.codecs ?: "?"}) " +
+                        "${format.width}x${format.height}@${format.frameRate} color=${format.colorInfo?.toLogString() ?: "sdr"}",
+                )
+            }
+
+            override fun onAudioInputFormatChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+            ) {
+                AppLog.d(
+                    "Player",
+                    "Audio format: ${format.sampleMimeType ?: "?"}(${format.codecs ?: "?"}) ${format.channelCount}ch ${format.sampleRate}Hz lang=${format.language ?: "und"}",
+                )
+            }
 
             // A decoder let go (for example, a channel whose sound now goes straight to the receiver) stops being named.
             override fun onVideoDecoderReleased(
@@ -1154,7 +1203,15 @@ class PlayerActivity : ComponentActivity() {
                 freezeStartedAt = SystemClock.elapsedRealtime()
                 freezeCause = cause
             }
-            AppLog.w("Player", "Live '${item.title}' froze ($cause; reconnect $liveStalls of ${StallWatchdog.LIVE_TRIES})")
+            val vFmt = player.videoFormat?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"})" } ?: "none"
+            val aFmt = player.audioFormat?.let { "${it.sampleMimeType ?: "?"}" } ?: "none"
+            val bps = if (::bandwidth.isInitialized) bandwidth.bitrateEstimate else -1L
+            AppLog.w(
+                "Player",
+                "Live '${item.title}' froze ($cause; reconnect $liveStalls of ${StallWatchdog.LIVE_TRIES}; " +
+                    "v=$vFmt vDec=${videoDecoder ?: "none"}, a=$aFmt aDec=${audioDecoder ?: "none"}, " +
+                    "buf=${player.totalBufferedDuration}ms, bw=${if (bps > 0) "${bps / 1000}kbps" else "?"})",
+            )
             frozenWatch.reset()
             // The second freeze in a minute: this version is unreliable right now, so try another version first.
             if (liveFreezes.record() && tryNextVersion()) return
@@ -1570,6 +1627,7 @@ class PlayerActivity : ComponentActivity() {
                 onReady()
             }
             prefetchUpNextSimilar(currentItem())
+            prefetchNextEpisodeBingeMatch()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -1666,19 +1724,27 @@ class PlayerActivity : ComponentActivity() {
         if (FrameRateMode.of(app.store.settings) == FrameRateMode.ALWAYS && isTv) {
             video?.frameRate?.let { frameRate.match(it) }
         }
+        prefetchNextEpisodeBingeMatch()
         if (infoPending) {
             infoPending = false
+            val audioFormat = player.audioFormat
+            val vKind = videoDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN
+            val aKind = audioDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN
+            val decoders = DecoderLabel.line(videoDecoder, vKind, audioDecoder, aKind, audioFormat?.sampleMimeType)
+            val source = currentItem()?.takeIf { it.externalUrls > hostAttempt }?.sourceLabel?.let { "Source: $it" }
+            val streamDesc = StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }
+            val audioRoute = DeviceCapsProbe.audioRoute(this)
+            val screenHdr = DeviceCapsProbe.screenHdr(this).joinToString(",") { it.label }.ifBlank { "SDR" }
+            val vDesc = video?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.width}x${it.height}" } ?: "none"
+            val aDesc = audioFormat?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.channelCount}ch" } ?: "none"
+            AppLog.i(
+                "Player",
+                "Playback ready: ${currentItem()?.title ?: "?"} | video=$vDesc vDec=${videoDecoder ?: "none"}(${vKind.name.lowercase()}) | " +
+                    "audio=$aDesc aDec=${audioDecoder ?: "none"}(${aKind.name.lowercase()}) route=$audioRoute | " +
+                    "screenHdr=$screenHdr" + (source?.let { " | $it" } ?: ""),
+            )
             if (app.store.settings.showStreamInfo) {
-                val audioFormat = player.audioFormat
-                val decoders = DecoderLabel.line(
-                    videoDecoder, videoDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN,
-                    audioDecoder, audioDecoder?.let(::decoderKind) ?: DecoderLabel.Kind.UNKNOWN,
-                    audioFormat?.sampleMimeType,
-                )
-                // Which copy is playing, when it isn't the IPTV one (and only while that copy is the one in use).
-                val source = currentItem()?.takeIf { it.externalUrls > hostAttempt }?.sourceLabel?.let { "Source: $it" }
-                val text = listOfNotNull(source, StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }, decoders)
-                    .joinToString("\n")
+                val text = listOfNotNull(source, streamDesc, decoders).joinToString("\n")
                 if (text.isNotBlank()) {
                     infoView.text = text
                     infoView.visibility = View.VISIBLE
@@ -1816,11 +1882,93 @@ class PlayerActivity : ComponentActivity() {
     private var upNextSimilarFor: String? = null
     private var upNextSimilar: List<dev.relay.tv.data.TitleRef> = emptyList()
     private var upNextSimilarJob: Job? = null
+    private var upNextBingeFor: String? = null
+    private var upNextBingeJob: Job? = null
 
     private fun currentTitleRef(item: PlayItem): dev.relay.tv.data.TitleRef? = when (item.kind) {
         "movie" -> item.streamId.toIntOrNull()?.let { app.suggestions.ref(false, it) }
         "episode" -> item.seriesId?.let { app.suggestions.ref(true, it) }
         else -> null
+    }
+
+    private fun prefetchNextEpisodeBingeMatch() {
+        if (req.live || !::player.isInitialized || !player.hasNextMediaItem()) return
+        val nextIdx = player.currentMediaItemIndex + 1
+        val next = req.items.getOrNull(nextIdx) ?: return
+        if (next.kind != "episode" || next.externalUrls > 0) return
+        val cur = currentItem()
+        val binge = next.bingeMatch
+            ?: cur?.bingeMatch
+            ?: cur?.sourceChoice?.takeIf { !it.bingeGroup.isNullOrBlank() }
+            ?: return
+        if (binge.bingeGroup.isNullOrBlank() || binge.addonId.isNullOrBlank()) return
+        val stamp = "${next.key}|${binge.bingeGroup}|${binge.addonId}"
+        if (upNextBingeFor == stamp) return
+        upNextBingeFor = stamp
+        upNextBingeJob?.cancel()
+        upNextBingeJob = lifecycleScope.launch {
+            try {
+                val series = next.seriesId?.let { app.catalog.seriesById[it] }
+                val episodes = next.seriesId?.let { sid ->
+                    app.suggestions.episodesOf(sid) ?: runCatching {
+                        withTimeoutOrNull(8_000) {
+                            app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) }
+                        }
+                    }.getOrNull()
+                }.orEmpty()
+                val ep = episodes.firstOrNull { it.id == next.streamId }
+                if (ep == null) {
+                    AppLog.d("Sources", "Binge prefetch skipped for ${next.key}: missing episode coordinates")
+                    return@launch
+                }
+                val s = app.store.settings
+                val query = dev.relay.tv.data.SourceQueries.forTitle(
+                    app,
+                    tv = true,
+                    title = series?.name ?: next.title,
+                    year = series?.year,
+                    tmdbId = series?.tmdbId,
+                    season = ep.season,
+                    episode = ep.number,
+                    knownImdbId = next.imdbId ?: binge.imdbId,
+                )
+                when (val outcome = app.sourcesLookup.resolveBingeNextOutcome(binge, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)) {
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
+                        val play = outcome.play
+                        val chosen = outcome.source
+                        val label = "${chosen.originName} · ${dev.relay.tv.data.SourceParser.badge(chosen.traits)}"
+                        val saved = chosen.toSavedSource(query.imdbId ?: next.imdbId)
+                        val updated = next.copy(
+                            urls = listOf(play.url) + app.api.streamUrls(next.kind, next.streamId, next.ext),
+                            externalUrls = 1,
+                            sourceLabel = label,
+                            urlHeaders = if (play.headers.isEmpty()) emptyMap() else mapOf(play.url to play.headers),
+                            sourceChoice = saved,
+                            bingeMatch = saved.takeIf { !it.bingeGroup.isNullOrBlank() } ?: binge,
+                            imdbId = query.imdbId ?: next.imdbId,
+                        )
+                        val currentNext = req.items.getOrNull(nextIdx)
+                        if (currentNext?.key == updated.key && ::player.isInitialized && player.currentMediaItemIndex < nextIdx) {
+                            req = req.copy(items = req.items.toMutableList().apply { set(nextIdx, updated) })
+                            player.replaceMediaItem(nextIdx, mediaItem(updated, 0))
+                            AppLog.i("Sources", "Prefetched binge-matched source for ${updated.key}: $label")
+                        }
+                    }
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
+                        upNextBingeFor = null
+                        AppLog.d("Sources", "Binge prefetch temporary failure for ${next.key}: ${outcome.reason}")
+                    }
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
+                        AppLog.d("Sources", "No binge-matched source for ${next.key}: ${outcome.reason}")
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                upNextBingeFor = null
+                AppLog.w("Sources", "Binge prefetch failed for ${next.key}", e)
+            }
+        }
     }
 
     private fun prefetchUpNextSimilar(item: PlayItem?) {
@@ -1845,12 +1993,16 @@ class PlayerActivity : ComponentActivity() {
         if (failing || upNextLaunching || (::stillWatching.isInitialized && stillWatching.asking)) return vm.hideUpNext()
         val item = currentItem() ?: return vm.hideUpNext()
         val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return vm.hideUpNext()
+        if (player.hasNextMediaItem() && dur - player.currentPosition <= 75_000L) {
+            prefetchNextEpisodeBingeMatch()
+        }
         val offer = UpNextRules.offer(item.kind, dur, player.currentPosition, player.hasNextMediaItem(), app.store.settings.autoNext, upNextHiddenFor == item.key)
         when (offer) {
             null -> vm.hideUpNext()
             is UpNextRules.NextEpisode -> {
+                prefetchNextEpisodeBingeMatch()
                 val next = req.items.getOrNull(player.currentMediaItemIndex + 1)
-                vm.showUpNext("Up next in ${offer.secondsLeft} s", listOfNotNull(next?.title, next?.subtitle).joinToString(" · "))
+                vm.showUpNext("Up next in ${offer.secondsLeft} s", listOfNotNull(next?.title, next?.subtitle, next?.sourceLabel).joinToString(" · "))
             }
             UpNextRules.Recommend -> {
                 // Prefer titles similar to what just finished (e.g. another Bengali film), then profile's Watch Next.
@@ -2124,14 +2276,19 @@ class PlayerActivity : ComponentActivity() {
                 iptvSource(item.key, item.streamId, title), app.tmdb.titles(key, tv, info))
         }
         SourcesSheet(state, resolvedCoordinates?.first, resolvedCoordinates?.second,
-            playIptv = { switchVodSource(target, null, emptyMap(), null, null) },
+            playIptv = {
+                AppLog.i("Sources", "User switched source to IPTV for ${item.key}")
+                switchVodSource(target, null, emptyMap(), null, null)
+            },
             playResolved = { url, headers, label ->
                 val matched = state.ranked.firstOrNull {
                     (it.kind as? Source.Kind.DirectUrl)?.url == url ||
                         (it.origin != Source.Origin.IPTV && "${it.originName} · ${SourceParser.badge(it.traits)}" == label)
                 }
-                val saved = matched?.toSavedSource(item.imdbId)
-                    ?: SavedSource(kind = "addon", originName = label.substringBefore(" · "), label = label, imdbId = item.imdbId)
+                val imdbId = state.imdbId ?: item.imdbId
+                val saved = matched?.toSavedSource(imdbId)
+                    ?: SavedSource(kind = "addon", originName = label.substringBefore(" · "), label = label, imdbId = imdbId)
+                AppLog.i("Sources", "User switched source to ${saved.originName}: ${saved.label}")
                 switchVodSource(target, url, headers, label, saved)
             },
             onClose = {
@@ -2142,6 +2299,12 @@ class PlayerActivity : ComponentActivity() {
                 }
             },
             onlyChosen = true,
+            onSourcePicked = { chosen, url, headers, label ->
+                val imdbId = state.imdbId ?: item.imdbId
+                val saved = chosen.toSavedSource(imdbId)
+                AppLog.i("Sources", "User switched source to ${saved.originName}: ${saved.label}")
+                switchVodSource(target, url, headers, label, saved)
+            },
         )
     }
 
@@ -2175,6 +2338,8 @@ class PlayerActivity : ComponentActivity() {
         vodStalls = 0
         saveProgress(finished = false)
         previousSource = if (wasFailing) null else PreviousSource(target, hostAttempt, position, playing)
+        val nextImdbId = target.item.imdbId ?: sourceChoice?.imdbId
+        val nextBinge = if (url == null) null else sourceChoice?.takeIf { !it.bingeGroup.isNullOrBlank() }
         val replacement = target.item.copy(
             urls = urls,
             externalUrls = if (url == null) 0 else 1,
@@ -2182,7 +2347,19 @@ class PlayerActivity : ComponentActivity() {
             urlHeaders = if (url == null || headers.isEmpty()) emptyMap() else mapOf(url to headers),
             downloadId = null,
             sourceChoice = if (url == null) SavedSource(kind = "iptv", originName = "IPTV", label = "IPTV") else sourceChoice,
+            bingeMatch = nextBinge,
+            imdbId = nextImdbId,
         )
+        if (replacement.kind == "episode" && target.index + 1 < req.items.size) {
+            val updated = req.items.toMutableList()
+            for (i in (target.index + 1) until updated.size) {
+                updated[i] = updated[i].copy(
+                    bingeMatch = nextBinge,
+                    imdbId = updated[i].imdbId ?: nextImdbId,
+                )
+            }
+            req = req.copy(items = updated)
+        }
         val audioLang = currentSelectedLanguage(C.TRACK_TYPE_AUDIO)
         val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val textLang = if (textDisabled) null else currentSelectedLanguage(C.TRACK_TYPE_TEXT)
@@ -2270,7 +2447,9 @@ class PlayerActivity : ComponentActivity() {
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, o.track))
             .build()
-        AppLog.i("Player", "Audio track chosen: ${o.label}")
+        val fmt = group.getTrackFormat(o.track)
+        val route = DeviceCapsProbe.audioRoute(this)
+        AppLog.i("Player", "Audio track chosen: ${o.label} (mime=${fmt.sampleMimeType}, ch=${fmt.channelCount}, route=$route)")
         closeOptions()
     }
 

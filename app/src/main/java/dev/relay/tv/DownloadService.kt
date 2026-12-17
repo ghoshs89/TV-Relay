@@ -264,20 +264,40 @@ class DownloadService : Service() {
         var identity: String? = null
         val chosen = d.source ?: d.match
         if (chosen != null) {
-            val found = resolveChosen(app, d)
-            if (found != null) {
-                urls = listOf(found.first)
-                headers = found.second
-                identity = dev.relay.tv.data.SourceQueries.identity(chosen)
-            } else if (d.source != null) {
-                AppLog.w("Downloads", "${d.key}: the chosen source is no longer available")
-                changeRunning(id) {
-                    it.copy(state = Download.FAILED, error = "This source is no longer available. Choose another source or the provider copy.")
+            when (val outcome = resolveChosen(app, d)) {
+                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
+                    urls = listOf(outcome.play.url)
+                    headers = outcome.play.headers
+                    identity = dev.relay.tv.data.SourceQueries.identity(chosen)
                 }
-                return
-            } else {
-                AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
-                d = changeRunning(id, durable = true) { it.copy(match = null, sourceLabel = "Provider copy (no matching copy)") } ?: d
+                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
+                    AppLog.w("Downloads", "${d.key}: temporary source lookup failure: ${outcome.reason}")
+                    changeRunning(id) { it.copy(state = Download.FAILED, error = outcome.reason) }
+                    return
+                }
+                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
+                    if (d.source != null) {
+                        AppLog.w("Downloads", "${d.key}: the chosen source is no longer available")
+                        changeRunning(id) {
+                            it.copy(state = Download.FAILED, error = "This source is no longer available. Choose another source or the provider copy.")
+                        }
+                        return
+                    } else {
+                        AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
+                        DownloadCenter.clearPartial(d.localId)
+                        d = changeRunning(id, durable = true) {
+                            it.copy(
+                                match = null,
+                                ext = it.effectiveProviderExt(),
+                                file = "",
+                                partialUri = null,
+                                bytes = 0L,
+                                total = 0L,
+                                sourceLabel = "Provider copy (no matching copy)",
+                            )
+                        } ?: d
+                    }
+                }
             }
         }
         if (urls.isEmpty()) {
@@ -355,14 +375,15 @@ class DownloadService : Service() {
         changeRunning(id) { it.copy(state = Download.FAILED, error = "$who could not finish the download") }
     }
 
-    /** The chosen copy's current link and headers, or null when it can't be found any more. Runs on the worker thread. */
-    private fun resolveChosen(app: RelayApp, d: Download): Pair<String, Map<String, String>>? = try {
+    /** The chosen copy's current link and headers, or why it failed. Runs on the worker thread. */
+    private fun resolveChosen(app: RelayApp, d: Download): dev.relay.tv.data.SourcesLookup.ResolveOutcome = try {
         kotlinx.coroutines.runBlocking {
             kotlinx.coroutines.withTimeoutOrNull(45_000) {
                 val tv = d.kind == "episode"
                 val series = d.seriesId?.let { app.catalog.seriesById[it] }
                 val movie = if (!tv) d.streamId.toIntOrNull()?.let { app.catalog.movieById[it] } else null
-                val saved = d.source ?: d.match ?: return@withTimeoutOrNull null
+                val saved = d.source ?: d.match
+                    ?: return@withTimeoutOrNull dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound("No source saved.")
                 val query = dev.relay.tv.data.SourceQueries.forTitle(
                     app, tv,
                     title = series?.name ?: movie?.name ?: d.title,
@@ -372,17 +393,18 @@ class DownloadService : Service() {
                     knownImdbId = saved.imdbId,
                 )
                 val s = app.store.settings
-                val found = if (d.source != null) {
-                    app.sourcesLookup.resolveSavedSource(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
+                if (d.source != null) {
+                    app.sourcesLookup.resolveSavedSourceOutcome(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
                 } else {
-                    app.sourcesLookup.resolveBingeNext(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
+                    app.sourcesLookup.resolveBingeNextOutcome(saved, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
                 }
-                found?.second?.let { it.url to it.headers }
-            }
+            } ?: dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure("Timed out looking up source.")
         }
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
     } catch (e: Exception) {
         AppLog.w("Downloads", "${d.key}: looking up the chosen source failed", e)
-        null
+        dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure(e.message ?: "Could not reach source right now.")
     }
 
     private fun gateClosed(app: RelayApp) = DownloadGate.closed(app.store.settings, DownloadCenter.metered(applicationContext))

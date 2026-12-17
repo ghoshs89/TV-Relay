@@ -522,7 +522,7 @@ class Store(ctx: Context) {
             lockedProfiles = ps.filter { !it.pin.isNullOrEmpty() }.map { it.id },
             favourites = ps.associate { it.id to favs(it.id) }.filterValues { it.isNotEmpty() },
             history = ps.associate { it.id to history(it.id) }.filterValues { it.isNotEmpty() },
-            settings = if (forPhone) settings.copy(xmltvUrl = "") else settings,
+            settings = settings,
             channels = channelCustom,
             pinnedCategories = pinnedCats,
             liveSort = read<Map<String, Int>>("livesort", emptyMap()),
@@ -557,7 +557,7 @@ class Store(ctx: Context) {
             logUntil = local.logUntil,
             // A drive that was on the other device's list isn't on this one.
             downloadDir = local.downloadDir,
-            xmltvUrl = if (fromPhone) local.xmltvUrl else b.settings.xmltvUrl,
+            xmltvUrl = local.xmltvUrl,
         )
         val newSettings = credentials?.checked()?.applyTo(restoredSettings, replaceAddons = true) ?: restoredSettings
         // Shared settings from a restore are changes made on this screen.

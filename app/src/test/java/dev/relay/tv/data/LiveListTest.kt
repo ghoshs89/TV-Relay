@@ -172,4 +172,11 @@ class LiveListTest {
         val q = query().copy(kind = ContentKinds.NEWS)
         assertEquals(listOf(1), buildLiveList(withKinds, q).channels.map { it.id })
     }
+
+    @Test
+    fun liveQueryEqualityReflectsKidsChannelsChanges() {
+        val q1 = query().copy(kidsAge = 8, kidsChannels = setOf(1, 2))
+        val q2 = query().copy(kidsAge = 8, kidsChannels = setOf(1, 2, 3))
+        assertNotEquals(q1, q2)
+    }
 }

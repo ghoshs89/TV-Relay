@@ -77,12 +77,14 @@ internal fun StorageSettings(kidsLocked: Boolean) {
         if (b != null) {
             fun fmt(bytes: Long) = Formatter.formatFileSize(context, bytes)
 
-            Text("RAM usage · ${b.ramUsedMb} / ${b.ramTotalMb} MB", color = Palette.text)
+            Text("Device RAM · ${b.ramUsedMb} / ${b.ramTotalMb} MB", color = Palette.text)
             Spacer(Modifier.height(6.dp))
 
             val cacheUsed = b.artworkBytes + b.metadataBytes
-            val ratio = (cacheUsed.toFloat() / b.cacheBudgetBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-            Text("Cache usage · ${fmt(cacheUsed)} / ${fmt(b.cacheBudgetBytes)}", color = Palette.text, fontWeight = FontWeight.Medium)
+            val artworkLimit = loader.diskCache?.maxSize ?: resolvedTier.artworkBytes
+            val cacheBudget = (artworkLimit + resolvedTier.metadataBytes).coerceAtLeast(1L)
+            val ratio = (cacheUsed.toFloat() / cacheBudget.toFloat()).coerceIn(0f, 1f)
+            Text("Cache usage · ${fmt(cacheUsed)} / ${fmt(cacheBudget)}", color = Palette.text, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Box(
                 Modifier
@@ -100,7 +102,9 @@ internal fun StorageSettings(kidsLocked: Boolean) {
             }
             Spacer(Modifier.height(10.dp))
 
-            Text("Installed APK files · ${fmt(b.apkBytes)}", color = Palette.text)
+            Text("Installed app size · ${fmt(b.appApkBytes)}", color = Palette.text)
+            Spacer(Modifier.height(6.dp))
+            Text("Downloaded updates · ${fmt(b.apkBytes)}", color = Palette.text)
             Spacer(Modifier.height(6.dp))
             Text("Artwork cache · ${fmt(b.artworkBytes)}", color = Palette.text)
             Spacer(Modifier.height(6.dp))

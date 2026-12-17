@@ -204,18 +204,30 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             // A chosen source that can't be found any more: the provider's copy instead, or back to the title to pick again.
             if (d.state == Download.FAILED && (d.source != null || d.match != null)) {
                 PillButton("Use provider copy", {
+                    DownloadCenter.clearPartial(d.localId)
                     DownloadCenter.update(d.localId) {
-                        it.copy(source = null, match = null, sourceLabel = null, representation = null, validator = null, bytes = 0L, total = 0L)
+                        it.copy(
+                            source = null, match = null, sourceLabel = null,
+                            ext = it.effectiveProviderExt(), file = "",
+                            partialUri = null, representation = null, validator = null, bytes = 0L, total = 0L,
+                        )
                     }
                     DownloadCenter.resume(ctx, d.key)
                     onDismiss()
                 }, key = "dla:provider", fill = true)
                 PillButton("Choose another source", {
                     val catalog = RelayApp.instance.catalog
-                    DownloadCenter.removeId(d.localId)
-                    onDismiss()
-                    if (d.kind == "episode") d.seriesId?.let { catalog.seriesById[it] }?.let { nav.push(Route.SeriesDetail(it)) }
-                    else d.streamId.toIntOrNull()?.let { catalog.movieById[it] }?.let { nav.push(Route.MovieDetail(it)) }
+                    val targetRoute = if (d.kind == "episode") {
+                        d.seriesId?.let { catalog.seriesById[it] }?.let { Route.SeriesDetail(it) }
+                    } else {
+                        d.streamId.toIntOrNull()?.let { catalog.movieById[it] }?.let { Route.MovieDetail(it) }
+                    }
+                    if (targetRoute == null) {
+                        android.widget.Toast.makeText(ctx, "This title is no longer in your library.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        onDismiss()
+                        nav.push(targetRoute)
+                    }
                 }, key = "dla:another", fill = true)
             }
             PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.removeId(d.localId); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
@@ -380,10 +392,10 @@ internal fun downloadButtonLabel(d: Download?): String = when {
 /** A film as a download; the history key is the same one playing it uses. */
 internal fun movieDownload(m: dev.relay.tv.data.Movie, ext: String): Download = Download(
     key = "movie:${m.id}", kind = "movie", title = displayTitle(m.name), subtitle = m.year, image = m.poster,
-    streamId = m.id.toString(), ext = ext, year = m.year,
+    streamId = m.id.toString(), ext = ext, providerExt = ext, year = m.year,
 )
 
 internal fun episodeDownload(s: dev.relay.tv.data.Series, e: dev.relay.tv.data.Episode): Download = Download(
     key = "ep:${e.id}", kind = "episode", title = displayTitle(s.name), subtitle = "S${e.season} E${e.number} · ${e.title}",
-    image = e.image ?: s.cover, streamId = e.id, ext = e.ext, seriesId = s.id, season = e.season, episode = e.number,
+    image = e.image ?: s.cover, streamId = e.id, ext = e.ext, providerExt = e.ext, seriesId = s.id, season = e.season, episode = e.number,
 )

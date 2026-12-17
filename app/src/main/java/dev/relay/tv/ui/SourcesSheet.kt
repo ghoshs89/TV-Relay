@@ -1,5 +1,6 @@
 package dev.relay.tv.ui
 
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import android.widget.Toast
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
@@ -26,6 +28,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -190,7 +195,7 @@ fun rememberSources(key: Any?, runtimeSec: Int?, initiallyOpen: Boolean = false,
                 addonMetas = app.store.addonMeta(),
             )
             state.report = report
-            AppLog.d("Sources", report.logLine(key.toString()))
+            AppLog.d("Sources", report.logLine(safeLogKey(key)))
         } finally {
             state.loading = false
         }
@@ -227,6 +232,15 @@ fun playWithSources(state: SourcesState, scope: kotlinx.coroutines.CoroutineScop
     }
 }
 
+internal fun safeLogKey(key: Any?): String {
+    val raw = key?.toString()?.trim().orEmpty()
+    if (raw.isEmpty()) return "-"
+    if (raw.contains("://") || raw.contains("?") || raw.contains("\n")) {
+        return "opaque#${raw.hashCode().toUInt().toString(16)}"
+    }
+    return raw.take(64)
+}
+
 /**
  * The Sources sheet: every copy, best first (highest resolution down), with a one-line legend for the status marks.
  * Choosing an IPTV copy plays it; a ready copy is resolved (a one-time TorBox link) and played with the IPTV copy as
@@ -242,6 +256,7 @@ fun SourcesSheet(
     onClose: () -> Unit = {},
     onlyChosen: Boolean = false,
     onSourcePicked: ((Source, String, Map<String, String>, String) -> Unit)? = null,
+    titleOverride: String? = null,
 ) {
     if (!state.open) return
     if (!sourcesEnabled()) {
@@ -255,10 +270,16 @@ fun SourcesSheet(
     var confirm by remember { mutableStateOf<Source?>(null) }
     var details by remember { mutableStateOf<Source?>(null) }
     var prefsOpen by remember { mutableStateOf(false) }
+    var filtersExpanded by remember { mutableStateOf(false) }
     val caps = state.caps
     val first = remember { FocusRequester() }
     InitialFocus(first)
     val close = { state.open = false; onClose() }
+    val deliver: (() -> Unit) -> Unit = { action ->
+        state.open = false
+        action()
+        onClose()
+    }
     val deliverResolved: (Source, String, Map<String, String>, String) -> Unit = { src, url, headers, label ->
         if (onSourcePicked != null) onSourcePicked(src, url, headers, label)
         else playResolved(url, headers, label)
@@ -290,30 +311,53 @@ fun SourcesSheet(
         if (tv && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) toTop() else close()
     }
     TvDialog(backOrClose, width = 720.dp, scrollContent = false) {
-        val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
-        val sheetTitle = if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
-        if (short) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(sheetTitle, Modifier.weight(1f).padding(end = 8.dp), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (scrolled) {
-                    PillButton("↑ Top", toTop, key = "src:top", compact = true)
-                    Spacer(Modifier.width(6.dp))
-                }
-                PillButton("Source preferences", { prefsOpen = true }, key = "src:prefs", compact = true)
+        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+        val short = cfg.screenHeightDp < 480
+        val narrow = cfg.screenWidthDp < 560
+        val compactHeader = narrow || short
+        val baseTitle = titleOverride ?: if (season != null && episode != null) "Choose a source · S$season E$episode" else "Choose a source"
+        val compactTitle = titleOverride ?: if (season != null && episode != null) "Sources · S$season E$episode" else "Sources"
+        val sheetTitle = if (compactHeader) compactTitle else baseTitle
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                sheetTitle,
+                Modifier.weight(1f).padding(end = 8.dp),
+                fontSize = if (compactHeader) Type.title else Type.heading,
+                fontWeight = FontWeight.Bold,
+                color = Palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (scrolled) {
+                PillButton("↑ Top", toTop, key = "src:top", compact = true)
                 Spacer(Modifier.width(6.dp))
-                PillButton("Close", close, key = "src:close", compact = true)
             }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(sheetTitle, Modifier.weight(1f).padding(end = 8.dp), fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (scrolled) {
-                    PillButton("↑ Top", toTop, key = "src:top", compact = true)
-                    Spacer(Modifier.width(6.dp))
+            if (compactHeader) {
+                Focusable(
+                    { prefsOpen = true },
+                    Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp).semantics { contentDescription = "Source preferences" },
+                    key = "src:prefs",
+                    shape = CircleShape,
+                ) { f ->
+                    Box(
+                        Modifier.background(if (f) Palette.accent2 else Palette.surface2, CircleShape).padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = null, tint = if (f) Color.Black else Palette.text, modifier = Modifier.size(18.dp))
+                    }
                 }
+                if (short) {
+                    Spacer(Modifier.width(6.dp))
+                    PillButton("Close", close, key = "src:close", compact = true)
+                }
+            } else {
                 PillButton("Source preferences", { prefsOpen = true }, key = "src:prefs", compact = true)
             }
         }
-        SourceFilters(state.ranked, filter) { filter = it }
+        SourceFilters(
+            state.ranked, filter, compact = compactHeader,
+            expanded = filtersExpanded, onToggleExpand = { filtersExpanded = !filtersExpanded },
+        ) { filter = it }
         if (!short) SourceLegend()
         if (state.loading) Text("Still looking for more copies…", fontSize = Type.small, color = Palette.dim)
         else if (state.ranked.isEmpty() && onlyChosen) {
@@ -361,10 +405,7 @@ fun SourcesSheet(
                 SourceRow(s, playable, busy == s.id, if (i == 0) first else null, onInfo = { details = s }) {
                     when {
                         busy != null -> Unit
-                        s.origin == Source.Origin.IPTV -> {
-                            close()
-                            playIptv()
-                        }
+                        s.origin == Source.Origin.IPTV -> deliver { playIptv() }
                         s.readiness == Source.Readiness.NEEDS_FETCH -> confirm = s
                         else -> {
                             busy = s.id
@@ -374,8 +415,9 @@ fun SourcesSheet(
                                     val resolved = app.sourcesLookup.resolve(s, key, season, episode)
                                     busy = null
                                     if (resolved is SourcesLookup.Resolved.Play) {
-                                        close()
-                                        deliverResolved(s, resolved.url, resolved.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                                        deliver {
+                                            deliverResolved(s, resolved.url, resolved.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                                        }
                                     } else {
                                         Toast.makeText(ctx, (resolved as SourcesLookup.Resolved.Failed).message, Toast.LENGTH_LONG).show()
                                     }
@@ -387,15 +429,16 @@ fun SourcesSheet(
                                     Toast.makeText(ctx, "$msg Trying the next copy…", Toast.LENGTH_SHORT).show()
                                 }
                                 busy = null
-                                close()
                                 if (got != null) {
                                     val (used, r) = got
                                     AppLog.i("Sources", "Playing a ${SourceParser.badge(used.traits)} copy from ${used.originName}")
-                                    deliverResolved(used, r.url, r.headers, "${used.originName} · ${SourceParser.badge(used.traits)}")
+                                    deliver {
+                                        deliverResolved(used, r.url, r.headers, "${used.originName} · ${SourceParser.badge(used.traits)}")
+                                    }
                                 } else {
                                     AppLog.i("Sources", "No other copy resolved; playing IPTV")
                                     Toast.makeText(ctx, "Those copies didn't work. Playing your IPTV copy.", Toast.LENGTH_LONG).show()
-                                    playIptv()
+                                    deliver { playIptv() }
                                 }
                             }
                         }
@@ -445,14 +488,15 @@ fun SourcesSheet(
                         scope.launch {
                             val r = app.sourcesLookup.resolve(s, app.store.settings.torboxKey, season, episode)
                             busy = null
-                            if (r is SourcesLookup.Resolved.Play || !onlyChosen) close()
                             if (r is SourcesLookup.Resolved.Play) {
                                 AppLog.i("Sources", "Opening uncached ${SourceParser.badge(s.traits)} copy from ${s.originName}")
-                                deliverResolved(s, r.url, r.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                                deliver {
+                                    deliverResolved(s, r.url, r.headers, "${s.originName} · ${SourceParser.badge(s.traits)}")
+                                }
                             } else {
                                 val msg = (r as? SourcesLookup.Resolved.Failed)?.message ?: "Couldn't open that copy."
                                 Toast.makeText(ctx, if (onlyChosen) msg else "$msg Playing your IPTV copy.", Toast.LENGTH_LONG).show()
-                                if (!onlyChosen) playIptv()
+                                if (!onlyChosen) deliver { playIptv() }
                             }
                         }
                     }, key = "src:open_uncached", focusRequester = yes, primary = true)
@@ -675,7 +719,14 @@ private fun SourcePreferencesSheetDialog(onDismiss: () -> Unit) {
 /** Single compact filter row: All, "Ready only", quality chips, top languages, and source chips. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourceFilters(all: List<Source>, filter: SourceGroups.Filter, onChange: (SourceGroups.Filter) -> Unit) {
+private fun SourceFilters(
+    all: List<Source>,
+    filter: SourceGroups.Filter,
+    compact: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {},
+    onChange: (SourceGroups.Filter) -> Unit,
+) {
     if (all.isEmpty()) return
     val dots = SourceGroups.dotCounts(all, filter)
     val readyCount = dots.getValue(SourceGroups.Dot.READY)
@@ -687,6 +738,12 @@ private fun SourceFilters(all: List<Source>, filter: SourceGroups.Filter, onChan
     val show4k = (qualities[SourceGroups.QualityChip.UHD_4K] ?: 0) > 0 || filter.quality == SourceGroups.QualityChip.UHD_4K
     val show1080 = (qualities[SourceGroups.QualityChip.FHD_1080] ?: 0) > 0 || filter.quality == SourceGroups.QualityChip.FHD_1080
     val showPlaces = places.size > 1 || filter.place != null
+    val hasSecondary = show4k || show1080 || langs.isNotEmpty() || showPlaces
+    val secondaryActiveCount =
+        (if (filter.quality != SourceGroups.QualityChip.ALL) 1 else 0) +
+            (if (filter.lang != null) 1 else 0) +
+            (if (filter.place != null) 1 else 0)
+    val showSecondary = !compact || expanded
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LegendChip("All", all.size, null, !filter.active, "src:filter:all") {
             onChange(SourceGroups.Filter())
@@ -698,34 +755,42 @@ private fun SourceFilters(all: List<Source>, filter: SourceGroups.Filter, onChan
                 onChange(filter.copy(dot = if (filter.dot == SourceGroups.Dot.READY) null else SourceGroups.Dot.READY))
             }
         }
-        if (show4k) {
-            LegendChip(
-                "4K", qualities[SourceGroups.QualityChip.UHD_4K] ?: 0, null,
-                filter.quality == SourceGroups.QualityChip.UHD_4K, "src:filter:4k",
-            ) {
-                val next = if (filter.quality == SourceGroups.QualityChip.UHD_4K) SourceGroups.QualityChip.ALL else SourceGroups.QualityChip.UHD_4K
-                onChange(filter.copy(quality = next))
+        if (compact && hasSecondary) {
+            val label = if (secondaryActiveCount > 0) "Filters ($secondaryActiveCount)" else if (expanded) "Hide filters" else "Filters"
+            LegendChip(label, null, null, expanded || secondaryActiveCount > 0, "src:filter:more") {
+                onToggleExpand()
             }
         }
-        if (show1080) {
-            LegendChip(
-                "1080p", qualities[SourceGroups.QualityChip.FHD_1080] ?: 0, null,
-                filter.quality == SourceGroups.QualityChip.FHD_1080, "src:filter:1080p",
-            ) {
-                val next = if (filter.quality == SourceGroups.QualityChip.FHD_1080) SourceGroups.QualityChip.ALL else SourceGroups.QualityChip.FHD_1080
-                onChange(filter.copy(quality = next))
+        if (showSecondary) {
+            if (show4k) {
+                LegendChip(
+                    "4K", qualities[SourceGroups.QualityChip.UHD_4K] ?: 0, null,
+                    filter.quality == SourceGroups.QualityChip.UHD_4K, "src:filter:4k",
+                ) {
+                    val next = if (filter.quality == SourceGroups.QualityChip.UHD_4K) SourceGroups.QualityChip.ALL else SourceGroups.QualityChip.UHD_4K
+                    onChange(filter.copy(quality = next))
+                }
             }
-        }
-        for ((l, n) in langs) {
-            LegendChip(l, n, null, filter.lang == l, "src:filter:lang:$l") {
-                onChange(filter.copy(lang = if (filter.lang == l) null else l))
+            if (show1080) {
+                LegendChip(
+                    "1080p", qualities[SourceGroups.QualityChip.FHD_1080] ?: 0, null,
+                    filter.quality == SourceGroups.QualityChip.FHD_1080, "src:filter:1080p",
+                ) {
+                    val next = if (filter.quality == SourceGroups.QualityChip.FHD_1080) SourceGroups.QualityChip.ALL else SourceGroups.QualityChip.FHD_1080
+                    onChange(filter.copy(quality = next))
+                }
             }
-        }
-        if (showPlaces) {
-            for ((p, n) in places) {
-                if (n == 0 && filter.place != p) continue
-                LegendChip(p, n, null, filter.place == p, "src:filter:place:$p") {
-                    onChange(filter.copy(place = if (filter.place == p) null else p))
+            for ((l, n) in langs) {
+                LegendChip(l, n, null, filter.lang == l, "src:filter:lang:$l") {
+                    onChange(filter.copy(lang = if (filter.lang == l) null else l))
+                }
+            }
+            if (showPlaces) {
+                for ((p, n) in places) {
+                    if (n == 0 && filter.place != p) continue
+                    LegendChip(p, n, null, filter.place == p, "src:filter:place:$p") {
+                        onChange(filter.copy(place = if (filter.place == p) null else p))
+                    }
                 }
             }
         }
@@ -741,6 +806,7 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
         if (!playable) "may not play on this TV" else null,
         if (busy) "getting the link…" else null,
     ).joinToString(" · ")
+    val tv = rememberIsTv()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 520.dp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -761,15 +827,12 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
                                 Box(Modifier.alpha(if (playable) 1f else 0.55f)) { QualityBadgeRow(t, height = 15.dp) }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 140.dp).border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                            if (details.isNotEmpty()) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                        Text(
+                            SourceGroups.place(s), color = Palette.text, fontSize = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.border(1.dp, Palette.dim.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                        if (details.isNotEmpty()) {
+                            Text(details, color = if (playable) Palette.text else Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(s.label.clip(140), color = Palette.dim, fontSize = Type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -803,9 +866,19 @@ private fun SourceRow(s: Source, playable: Boolean, busy: Boolean, focusRequeste
                 }
             }
             Spacer(Modifier.width(6.dp))
-            Focusable(onInfo, Modifier, key = "src:i:${s.id}", shape = RoundedCornerShape(16.dp)) { f ->
+            Focusable(
+                onInfo,
+                Modifier
+                    .then(if (tv) Modifier else Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp))
+                    .semantics { contentDescription = "Details for ${SourceGroups.place(s)}" },
+                key = "src:i:${s.id}",
+                shape = RoundedCornerShape(16.dp),
+            ) { f ->
                 Box(
-                    Modifier.background(if (f) Palette.accent2 else Palette.surface2, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier
+                        .then(if (tv) Modifier else Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp))
+                        .background(if (f) Palette.accent2 else Palette.surface2, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("i", color = if (f) Color.Black else Palette.text, fontSize = Type.body, fontWeight = FontWeight.Bold) }
             }

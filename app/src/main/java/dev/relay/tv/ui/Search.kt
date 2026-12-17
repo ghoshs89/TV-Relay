@@ -79,7 +79,8 @@ fun SearchTab() {
     val searchList = ui.searchList
 
     val kidsAge = catalog.kidsGate()
-    LaunchedEffect(query, profile, approvals, catalog.channels, catalog.movies, catalog.series, restrict, kidsAge) {
+    val hiddenCats = app.store.settings.hiddenCats
+    LaunchedEffect(query, profile, approvals, catalog.channels, catalog.movies, catalog.series, restrict, kidsAge, hiddenCats) {
         val match = SearchText.matcher(query)
         val ready = SearchText.matcherNormalized(query)
         if (match == null || ready == null) {
@@ -93,23 +94,36 @@ fun SearchTab() {
         val rank = app.session.langRank(app.store.settings)
         results = withContext(Dispatchers.Default) {
             // Gather more than shown, then put your languages first.
-            val hidden = app.store.settings.hiddenCats
+            val hidden = hiddenCats
+            val hiddenLiveCatIds = buildSet {
+                catalog.liveCats.forEach { if ("live:${it.id}" in hidden) add(it.id) }
+                LiveBrowse.group(catalog.liveCats)?.forEach { g ->
+                    if ("livegroup:${g.key}" in hidden) g.cats.forEach { add(it.id) }
+                }
+            }
             // The same check as playback: adult categories and, on a kids profile, the child's age.
             val access = catalog.restrictions(restrict)
             Results(
                 onTv = catalog.searchGuide(match).filter { (ch, _) ->
-                    access.allowsChannel(ch.id) && "live:${ch.categoryId}" !in hidden
+                    access.allowsChannel(ch.id) && "live:${ch.categoryId}" !in hidden && ch.categoryId !in hiddenLiveCatIds
                 }.sortedBy { (ch, _) -> rank.rank(catalog.channelLang(ch.id)) }.take(30),
-                channels = found(catalog.channels, catalog.searchChannels, 400, ready) { access.allowsChannel(it.id) }
-                    .sortedBy { rank.rank(catalog.channelLang(it.id)) }.take(40),
-                movies = found(catalog.movies, catalog.searchMovies, 600, ready) { access.allowsTitle(false, it.id) }
-                    .sortedBy { rank.rank(catalog.movieLang(it.id)) }.take(60),
-                series = found(catalog.series, catalog.searchSeries, 600, ready) { access.allowsTitle(true, it.id) }
-                    .sortedBy { rank.rank(catalog.seriesLang(it.id)) }.take(60),
+                channels = found(catalog.channels, catalog.searchChannels, 400, ready) {
+                    access.allowsChannel(it.id) && "live:${it.categoryId}" !in hidden && it.categoryId !in hiddenLiveCatIds
+                }.sortedBy { rank.rank(catalog.channelLang(it.id)) }.take(40),
+                movies = found(catalog.movies, catalog.searchMovies, 600, ready) {
+                    access.allowsTitle(false, it.id) && "vod:${it.categoryId}" !in hidden
+                }.sortedBy { rank.rank(catalog.movieLang(it.id)) }.take(60),
+                series = found(catalog.series, catalog.searchSeries, 600, ready) {
+                    access.allowsTitle(true, it.id) && "series:${it.categoryId}" !in hidden
+                }.sortedBy { rank.rank(catalog.seriesLang(it.id)) }.take(60),
             )
         }
         searching = false
-        AppLog.d("Search", "\"$query\" searched in ${System.currentTimeMillis() - t0} ms")
+        AppLog.d(
+            "Search",
+            "Query (${query.length} chars) in ${System.currentTimeMillis() - t0} ms: " +
+                "onTv=${results.onTv.size}, ch=${results.channels.size}, movies=${results.movies.size}, series=${results.series.size}",
+        )
     }
 
     val relay = useRelayKeyboard()

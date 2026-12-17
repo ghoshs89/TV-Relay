@@ -499,15 +499,11 @@ class DocumentationScreenshotsTest {
             waitFor("Stats for nerds")
         }
         capture(folder, if (tv) "audio-info" else "phone-audio-info", settleMs = 600)
-        compose.onNodeWithText("Stats for nerds").performClick()
+        compose.onNodeWithText("Stats for nerds").performScrollTo().performClick()
         Thread.sleep(600)
-        compose.onNodeWithText("Close").performClick() // the stats stay on
-        try {
-            compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().isEmpty() }
-            step("audio panel gone")
-        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-            android.util.Log.w("RelayTest", "the audio panel is still showing 10 s after Close")
-        }
+        compose.onNodeWithText("Close").performScrollTo().performClick() // the stats stay on
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().isEmpty() }
+        step("audio panel gone")
         Thread.sleep(1_000)
         capture(folder, if (tv) "stats-for-nerds" else "phone-stats-for-nerds", settleMs = 300)
         step("stats shown")

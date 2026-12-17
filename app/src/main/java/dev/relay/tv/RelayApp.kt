@@ -276,8 +276,16 @@ class RelayApp : Application(), ImageLoaderFactory {
                 ", offered on this profile ${dev.relay.tv.ui.sourcesOffered()}, usable ${dev.relay.tv.ui.sourcesEnabled()}",
         )
         appendLine(
+            "Playback prefs: audio=${s.audioOutput}, dv=${s.dolbyVision}, tunneling=${s.tunneling}, " +
+                "refresh=${dev.relay.tv.player.FrameRateMode.label(dev.relay.tv.player.FrameRateMode.of(s))}, " +
+                "boost=${s.volumeBoostDb}dB, night=${s.nightMode}, delay=${s.audioDelayMs}ms, streamInfo=${s.showStreamInfo}",
+        )
+        appendLine("ABIs: ${android.os.Build.SUPPORTED_ABIS.joinToString(",")}")
+        appendLine(
             "Plays: " + runCatching {
                 dev.relay.tv.player.DeviceCapsProbe.report(this@RelayApp).joinToString("; ") { (k, v) -> "$k: $v" } +
+                    "; Audio route: ${dev.relay.tv.player.DeviceCapsProbe.audioRoute(this@RelayApp)}" +
+                    "; Decoder HDR: ${dev.relay.tv.player.DeviceCapsProbe.decoderHdr().joinToString(",") { it.label }.ifBlank { "none" }}" +
                     "; Screen HDR as Android reports it: ${dev.relay.tv.player.DeviceCapsProbe.rawHdr(this@RelayApp) ?: "no display"}"
             }.getOrDefault("unknown"),
         )

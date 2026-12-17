@@ -81,6 +81,7 @@ object Backups {
         torboxKey = "",
         addonUrls = emptyList(),
         disabledAddonIds = emptySet(),
+        xmltvUrl = "",
         logUntil = 0L,
     )
 

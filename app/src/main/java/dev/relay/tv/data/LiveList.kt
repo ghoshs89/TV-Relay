@@ -42,6 +42,8 @@ data class LiveQuery(
     val kind: String? = null,
     /** On a kids profile, the child's age: only channels suited to it are kept ([KidsAge.BLOCKED] keeps none). */
     val kidsAge: Int? = null,
+    /** On a kids profile, parent-approved channel ids included in the query key. */
+    val kidsChannels: Set<Int> = emptySet(),
 )
 
 class LiveResult(

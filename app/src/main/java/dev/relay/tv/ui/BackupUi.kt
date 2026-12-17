@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class CredentialField(val label: String) {
-    TMDB("TMDB"), RATINGS("MDBList"), TORBOX("TorBox"), ADDONS("Configured add-on links")
+    TMDB("TMDB"), RATINGS("MDBList"), TORBOX("TorBox"), ADDONS("Configured add-on links"), XMLTV("External guide URL")
 }
 
 private fun SourceCredentials.available(): Set<CredentialField> = buildSet {
@@ -23,6 +23,7 @@ private fun SourceCredentials.available(): Set<CredentialField> = buildSet {
     if (ratings != null) add(CredentialField.RATINGS)
     if (torbox != null) add(CredentialField.TORBOX)
     if (addons != null) add(CredentialField.ADDONS)
+    if (xmltvUrl != null) add(CredentialField.XMLTV)
 }
 
 private fun SourceCredentials.select(fields: Set<CredentialField>) = SourceCredentials(
@@ -30,6 +31,7 @@ private fun SourceCredentials.select(fields: Set<CredentialField>) = SourceCrede
     ratings.takeIf { CredentialField.RATINGS in fields },
     torbox.takeIf { CredentialField.TORBOX in fields },
     addons.takeIf { CredentialField.ADDONS in fields },
+    xmltvUrl.takeIf { CredentialField.XMLTV in fields },
 )
 
 @Composable
@@ -58,6 +60,7 @@ internal fun ExportBackupDialog(
         settings.ratingsKey.takeIf(String::isNotBlank),
         settings.torboxKey.takeIf(String::isNotBlank),
         settings.addonUrls.takeIf { it.isNotEmpty() },
+        settings.xmltvUrl.takeIf(String::isNotBlank),
     )
     val available = credentials.available()
     val scope = rememberCoroutineScope()

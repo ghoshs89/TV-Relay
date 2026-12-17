@@ -435,7 +435,10 @@ data class PlayItem(
     val sourceChoice: SavedSource? = null,
     val bingeMatch: SavedSource? = null,
     val imdbId: String? = null,
-)
+) {
+    override fun toString(): String =
+        "PlayItem(key=$key, kind=$kind, title=$title, streamId=$streamId, urls=${urls.size}, externalUrls=$externalUrls, sourceLabel=$sourceLabel)"
+}
 
 data class PlayRequest(
     val profileId: String,

@@ -113,6 +113,16 @@ class BackupTest {
         assertTrue(r.summary().startsWith("Restored 2 profiles"))
     }
 
+    @Test
+    fun ordinaryBackupStripsXmltvUrl() {
+        val encoded = Backups.encode(BackupFile(
+            profiles = listOf(Profile("p1", "Dad")),
+            settings = Settings(xmltvUrl = "https://guide.example/xmltv.php?username=u&password=p"),
+        ))
+        assertFalse(encoded.contains("guide.example"))
+        assertEquals("", Backups.decode(encoded).settings.xmltvUrl)
+    }
+
     private fun expectReject(text: String) {
         try {
             Backups.decode(text)

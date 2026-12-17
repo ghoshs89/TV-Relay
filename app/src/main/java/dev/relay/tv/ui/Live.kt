@@ -236,6 +236,7 @@ fun LiveTab() {
     val kindCounts = remember(catalog.channels, catalog.langVersion) { catalog.channelKindCounts }
     val availableKinds = remember(kindCounts) { ContentKinds.LIVE_ORDER.filter { (kindCounts[it] ?: 0) > 0 } }
     val activeKind = ui.liveKind?.takeIf { it in availableKinds }
+    val kidsChannelSet = catalog.kidsChannels()
     val query = LiveQuery(
         cat = cat, selection = selection, sort = sort, filters = ui.liveFilters, find = find,
         blockedCats = if (restrict) catalog.adultCats else emptySet(), hiddenCats = hiddenIds,
@@ -244,11 +245,11 @@ fun LiveTab() {
         preferred = st.preferredVersions,
         kind = activeKind,
         kidsAge = kidsAge,
+        kidsChannels = if (kidsAge != null) kidsChannelSet else emptySet(),
     )
     // The list is built off the screen thread. A new query cancels the one still running, and the
     // previous list stays up until the new one is ready.
     // A parent's change to the allowed channels rebuilds the list too.
-    val kidsChannelSet = catalog.kidsChannels()
     LaunchedEffect(query, catalog.channels, catalog.langVersion, kidsChannelSet) {
         val t = SystemClock.elapsedRealtime()
         val built = withContext(Dispatchers.Default) { buildLiveList(catalog.liveData, query) { ensureActive() } }

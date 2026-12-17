@@ -12,6 +12,7 @@ object TempFileCleanup {
 
     data class StorageBreakdown(
         val apkBytes: Long,
+        val appApkBytes: Long,
         val artworkBytes: Long,
         val metadataBytes: Long,
         val catalogBytes: Long,
@@ -29,6 +30,7 @@ object TempFileCleanup {
         val filesDir = context.filesDir
 
         val apkBytes = dirBytes(File(cacheDir, "updates"))
+        val appApkBytes = runCatching { File(context.applicationInfo.sourceDir).length() }.getOrDefault(0L)
         val artworkBytes = dirBytes(File(cacheDir, "images"))
         val metadataBytes = dirBytes(File(cacheDir, "tmdb")) + dirBytes(File(cacheDir, "lists"))
 
@@ -59,6 +61,7 @@ object TempFileCleanup {
 
         return StorageBreakdown(
             apkBytes = apkBytes,
+            appApkBytes = appApkBytes,
             artworkBytes = artworkBytes,
             metadataBytes = metadataBytes,
             catalogBytes = catalogBytes,
