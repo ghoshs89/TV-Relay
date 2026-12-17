@@ -1734,7 +1734,7 @@ class PlayerActivity : ComponentActivity() {
             val source = currentItem()?.takeIf { it.externalUrls > hostAttempt }?.sourceLabel?.let { "Source: $it" }
             val streamDesc = StreamInfo.describe(video, audioFormat, bandwidth.bitrateEstimate).ifBlank { null }
             val audioRoute = DeviceCapsProbe.audioRoute(this)
-            val screenHdr = DeviceCapsProbe.screenHdr(this).joinToString(",") { it.label }.ifBlank { "SDR" }
+            val screenHdr = DeviceCapsProbe.screenHdr(this)?.joinToString(",") { it.name }?.ifBlank { "SDR" } ?: "SDR"
             val vDesc = video?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.width}x${it.height}" } ?: "none"
             val aDesc = audioFormat?.let { "${it.sampleMimeType ?: "?"}(${it.codecs ?: "?"}) ${it.channelCount}ch" } ?: "none"
             AppLog.i(

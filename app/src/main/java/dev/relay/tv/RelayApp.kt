@@ -285,7 +285,7 @@ class RelayApp : Application(), ImageLoaderFactory {
             "Plays: " + runCatching {
                 dev.relay.tv.player.DeviceCapsProbe.report(this@RelayApp).joinToString("; ") { (k, v) -> "$k: $v" } +
                     "; Audio route: ${dev.relay.tv.player.DeviceCapsProbe.audioRoute(this@RelayApp)}" +
-                    "; Decoder HDR: ${dev.relay.tv.player.DeviceCapsProbe.decoderHdr().joinToString(",") { it.label }.ifBlank { "none" }}" +
+                    "; Decoder HDR: ${dev.relay.tv.player.DeviceCapsProbe.decoderHdr().joinToString(",") { it.name }.ifBlank { "none" }}" +
                     "; Screen HDR as Android reports it: ${dev.relay.tv.player.DeviceCapsProbe.rawHdr(this@RelayApp) ?: "no display"}"
             }.getOrDefault("unknown"),
         )

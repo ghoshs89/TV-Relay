@@ -630,7 +630,7 @@ private fun SourceLegend(modifier: Modifier = Modifier) {
 
 /** One legend entry, which is also a filter: lit when it is the one chosen. */
 @Composable
-private fun LegendChip(label: String, count: Int, dot: SourceGroups.Dot?, selected: Boolean, key: String, onClick: () -> Unit) {
+private fun LegendChip(label: String, count: Int?, dot: SourceGroups.Dot?, selected: Boolean, key: String, onClick: () -> Unit) {
     Focusable(onClick, Modifier, key = key, shape = RoundedCornerShape(14.dp), scaleOnFocus = 1.04f) { f ->
         Row(
             Modifier
@@ -644,8 +644,10 @@ private fun LegendChip(label: String, count: Int, dot: SourceGroups.Dot?, select
                 Spacer(Modifier.width(6.dp))
             }
             Text(label, color = if (selected) Palette.accent else Palette.text, fontSize = Type.caption, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
-            Text(count.toString(), color = Palette.dim, fontSize = Type.caption)
+            if (count != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(count.toString(), color = Palette.dim, fontSize = Type.caption)
+            }
         }
     }
 }
