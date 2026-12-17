@@ -119,7 +119,11 @@ class SourcesDeviceTest {
                     }
                 }
             }
-            compose.onNode(hasText("Choose a source") or hasText("Sources")).assertIsDisplayed()
+            if (compose.onAllNodesWithText("Choose a source").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("Choose a source").assertIsDisplayed()
+            } else {
+                compose.onNodeWithText("Sources").assertIsDisplayed()
+            }
             // The list scrolls, so a copy lower down may not be on screen yet: check that it is listed.
             compose.onNodeWithText("Film.2160p.WEB-DL.HEVC.DDP5.1").assertExists()
             // The single "Ready only" chip filters out Unverified copies; pressing it again shows all.
@@ -468,7 +472,11 @@ class SourcesDeviceTest {
                     }
                 }
             }
-            compose.onNode(hasText("Choose a source") or hasText("Sources")).assertIsDisplayed()
+            if (compose.onAllNodesWithText("Choose a source").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("Choose a source").assertIsDisplayed()
+            } else {
+                compose.onNodeWithText("Sources").assertIsDisplayed()
+            }
             compose.onNodeWithText("↑ Top").assertDoesNotExist()
             compose.onNodeWithTag("sources_list").performScrollToIndex(many.size - 1)
             compose.waitForIdle()
