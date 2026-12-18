@@ -150,7 +150,7 @@ class SyncEngine(
                     e.wrongKey -> SyncResult.WrongKey
                     else -> SyncResult.Problem
                 },
-                e.message.orEmpty(), retryAt = e.retryAt,
+                e.message.orEmpty(),
             )
         } catch (e: SyncDocException) {
             return SyncOutcome(SyncResult.Problem, e.message.orEmpty())

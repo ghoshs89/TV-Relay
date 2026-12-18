@@ -423,7 +423,7 @@ Two households never mix: the file is tied to the provider account, and a screen
 <details>
 <summary><b>How and when it runs</b></summary>
 
-- A screen syncs a few seconds after Relay opens, when it comes back to the front, about 30 seconds after you change something, when a film or channel closes, and every 10 minutes while it is open. **Sync now** in Settings does it straight away.
+- The current prerelease checks for household changes about once a minute while open. Pause or exit playback to queue your progress. **Sync now** is available in Settings → Account & sync. An update may wait for an active sync, a library refresh, or network recovery. Stable 2.0.267 checks every ten minutes.
 - Relay writes only when something changed, and an idle screen touches the file about once every six hours to show it is still there.
 - Two screens changing different things at the same time both win. Two screens changing the same thing: the later change wins, and screens' clocks are compared safely, so a TV whose clock is slow or fast can't win or lose for ever.
 - Playback position reaches the other screens when the player closes, not every few seconds.
