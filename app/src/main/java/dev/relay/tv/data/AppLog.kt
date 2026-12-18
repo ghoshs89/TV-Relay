@@ -176,13 +176,13 @@ object AppLog {
         Thread.setDefaultUncaughtExceptionHandler { thread, ex ->
             crashReserve = null
             try {
+                crashFile?.bufferedWriter()?.use { writer ->
+                    writer.appendLine("${ex.javaClass.name} at ${System.currentTimeMillis()}")
+                    ex.stackTrace.take(12).forEach { writer.appendLine("    at $it") }
+                }
                 writeCrash(thread, ex)
             } catch (_: Throwable) {
-                // Last try: the exception and where it happened, nothing else.
-                try {
-                    crashFile?.writeText("Crash on thread ${thread.name}: $ex\n" + ex.stackTrace.take(30).joinToString("\n") { "    at $it" })
-                } catch (_: Throwable) {
-                }
+                // Keep the minimal report if the full one cannot be constructed.
             }
             previousHandler?.uncaughtException(thread, ex)
         }
@@ -198,6 +198,13 @@ object AppLog {
             // Out of memory: fewer lines, so the report itself fits in what was freed.
             recent().takeLast(if (oom) 30 else 80).forEach { append(it).append('\n') }
         }
-        crashFile?.writeText(text.take(MAX_CRASH_BYTES))
+        val target = crashFile ?: return
+        val tmp = File(target.parentFile, "crash.tmp")
+        try {
+            tmp.writeText(text.take(MAX_CRASH_BYTES))
+            tmp.renameTo(target)
+        } finally {
+            tmp.delete()
+        }
     }
 }

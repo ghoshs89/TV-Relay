@@ -240,6 +240,8 @@ class RelayApp : Application(), ImageLoaderFactory {
             lowRam = am.isLowRamDevice,
             tv = isTv(),
             refreshHz = refreshHz(),
+            totalRamMb = android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo).totalMem / 1_048_576,
+            is32Bit = !android.os.Process.is64Bit(),
         )
     }
 
@@ -336,7 +338,11 @@ class RelayApp : Application(), ImageLoaderFactory {
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(imageHttp)
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(memPct).build() }
+            .memoryCache {
+                val builder = MemoryCache.Builder(this)
+                if (tier.constrained) builder.maxSizeBytes(32 * 1_048_576) else builder.maxSizePercent(memPct)
+                builder.build()
+            }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(cacheTier.artworkBytes).build() }
             .crossfade(tier.posterFade)
             .build()

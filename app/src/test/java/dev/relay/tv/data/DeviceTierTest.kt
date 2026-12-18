@@ -27,10 +27,14 @@ class DeviceTierTest {
     }
 
     @Test
-    fun theTvFromTheLogGetsTheStandardTier() {
+    fun theTvFromTheLogUsesConstrainedLimits() {
         // onn 4K Plus: 4 cores, 384 MB app limit, 60 Hz.
-        val t = DeviceTier.of(cores = 4, memoryLimitMb = 384, lowRam = false, tv = true, refreshHz = 60f)
-        assertEquals(DeviceTier.STANDARD, t)
+        val t = DeviceTier.of(cores = 4, memoryLimitMb = 384, lowRam = false, tv = true, refreshHz = 60f, totalRamMb = 1917)
+        assertTrue(t.constrained)
+        assertEquals(1, t.parallelLists)
+        assertEquals(1, t.gridGuideRequests)
+        assertEquals(3, t.imageRequests)
+        assertEquals(2, t.imageRequestsPerHost)
     }
 
     @Test

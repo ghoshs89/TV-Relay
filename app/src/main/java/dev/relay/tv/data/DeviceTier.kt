@@ -37,6 +37,7 @@ data class DeviceTier(
     /** One display frame, in milliseconds; a frame that takes more than two of these is logged as slow. */
     val framePeriodMs: Float,
 ) {
+    val constrained: Boolean get() = name == "constrained TV"
     val fast: Boolean get() = name == FAST_NAME
 
     /** One line for the top of the log, so a log says which numbers were in force. */
@@ -85,9 +86,18 @@ data class DeviceTier(
          * The tier for a device. Fast needs all of: not a TV, not marked low-memory by Android, six or more
          * cores, and an app memory limit of at least 256 MB. Anything else, and anything unknown, is standard.
          */
-        fun of(cores: Int, memoryLimitMb: Long, lowRam: Boolean, tv: Boolean, refreshHz: Float): DeviceTier =
-            if (!tv && !lowRam && cores >= 6 && memoryLimitMb >= 256) fast(cores, refreshHz)
-            else standard(cores, refreshHz, touch = !tv)
+        fun of(
+            cores: Int, memoryLimitMb: Long, lowRam: Boolean, tv: Boolean, refreshHz: Float,
+            totalRamMb: Long = Long.MAX_VALUE, is32Bit: Boolean = false,
+        ): DeviceTier = when {
+            tv && (totalRamMb <= 3072 || lowRam || (is32Bit && memoryLimitMb <= 384)) ->
+                standard(cores, refreshHz).copy(
+                    name = "constrained TV", parallelLists = 1, rowGuideRequests = 1,
+                    gridGuideRequests = 1, imageRequests = 3, imageRequestsPerHost = 2,
+                )
+            !tv && !lowRam && cores >= 6 && memoryLimitMb >= 256 -> fast(cores, refreshHz)
+            else -> standard(cores, refreshHz, touch = !tv)
+        }
 
         private fun period(refreshHz: Float): Float = if (refreshHz in 24f..360f) 1000f / refreshHz else 1000f / 60f
 

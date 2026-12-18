@@ -502,8 +502,13 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
             if (gen != snapGen.get()) return@launch
             withContext(Dispatchers.IO) {
                 // Lists saved by an older version are compressed first, so the copy is made from the files as they will stay.
-                val stamped = compressLegacyLists(source.stamps)?.let { source.withStamps(it) } ?: source
-                saveSnapshot(stamped, gen)
+                val write = {
+                    if (gen == snapGen.get()) {
+                        val stamped = compressLegacyLists(source.stamps)?.let { source.withStamps(it) } ?: source
+                        saveSnapshot(stamped, gen)
+                    }
+                }
+                if (DeviceTier.current.constrained) mutex.withLock { write() } else write()
             }
         }
     }
@@ -621,6 +626,10 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         }
     }
 
+    /** Keep whole-catalogue and guide work from overlapping another large allocation on small TVs. */
+    internal suspend fun <T> withBackgroundMemory(block: suspend () -> T): T =
+        if (DeviceTier.current.constrained) mutex.withLock { block() } else block()
+
     /**
      * Channels the provider's full guide is kept for when guide search is on: your languages and
      * favourites, capped so the saved guide stays small. Set by the app.
@@ -642,21 +651,35 @@ class Catalog(private val ctx: Context, private val api: XtreamApi) {
         // One at a time: two callers at start-up used to download the same guide twice. The second
         // waits here and then finds the guide fresh.
         guideLock.withLock {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (guideRetryKey != key) {
+                guideRetryKey = key
+                guideRetryAt = 0L
+                guideFailures = 0
+            }
+            if (now < guideRetryAt) return@withLock
             try {
                 if (force || g.needsRefresh(key)) {
                     AppLog.i("Epg", if (key == PROVIDER_GUIDE) "Downloading the provider's full guide for ${list.size} channels" else "Downloading external guide")
-                    g.refresh(url, list, key)
+                    withBackgroundMemory { g.refresh(url, list, key) }
+                    guideFailures = 0
                     clearGuideCache()
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val backoff = (60_000L shl guideFailures).coerceAtMost(900_000L)
+                guideFailures = (guideFailures + 1).coerceAtMost(4)
+                guideRetryAt = android.os.SystemClock.elapsedRealtime() + backoff
                 AppLog.e("Epg", "External guide refresh failed", e)
             }
         }
     }
 
     private val guideLock = Mutex()
+    private var guideRetryKey: String? = null
+    private var guideRetryAt = 0L
+    private var guideFailures = 0
 
     fun clear() {
         liveCats = emptyList(); vodCats = emptyList(); seriesCats = emptyList()

@@ -124,7 +124,10 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("Guide download failed (HTTP ${r.code})")
                 val body = r.body ?: throw IOException("Empty guide")
-                parseStream(bounded(maybeGunzip(body.byteStream()), MAX_STREAM_BYTES), channels, key)
+                parseStream(
+                    bounded(maybeGunzip(body.byteStream()), MAX_STREAM_BYTES), channels, key,
+                    maxProgrammes = if (DeviceTier.current.constrained) 225_000 else 450_000,
+                )
             }
         }
         withContext(Dispatchers.IO) { writeCache(file, cache) }
@@ -146,7 +149,6 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
     companion object {
         private const val REFRESH_MS = 12 * 3600_000L
         internal const val MAX_PER_CHANNEL = 150
-        private const val MAX_COLLECT_PER_CHANNEL = MAX_PER_CHANNEL * 4
         internal const val MAX_STREAM_BYTES = 256L * 1_048_576L
         private val PREFIX = Regex("^\\s*[\\[(|]?\\s*[A-Za-z]{2,3}\\s*[\\])|]?\\s*[:|\\-]\\s*")
         private val QUALITY = Regex("\\b(hd|fhd|uhd|4k|sd|hevc)\\b")
@@ -212,6 +214,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             channels: List<Channel>,
             url: String,
             nowSec: Long = System.currentTimeMillis() / 1000,
+            maxProgrammes: Int = 450_000,
         ): Cache {
             val byEpgId = channels.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!!.lowercase() }
             val byName = channels.groupBy { norm(it.name) }
@@ -219,7 +222,9 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             val to = nowSec + 2 * 86_400
 
             val xmlToIds = HashMap<String, List<Int>>()
-            val out = HashMap<Int, MutableList<Prog>>()
+            val out = HashMap<Int, java.util.PriorityQueue<Prog>>()
+            var retained = 0
+            val latestFirst = compareByDescending<Prog> { it.s }.thenByDescending { it.e }.thenByDescending { it.t }
 
             val fmtZone = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
             val fmtUtc = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -293,7 +298,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
 
                 override fun characters(ch: CharArray, offset: Int, length: Int) {
                     if (captureTag != null && textBuf.length < 4096) {
-                        textBuf.append(ch, offset, length)
+                        textBuf.append(ch, offset, minOf(length, 4096 - textBuf.length))
                     }
                 }
 
@@ -322,10 +327,18 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
                             val pc = progCh
                             if (pc != null && start > 0 && stop > start && stop > from && start < to && title.isNotBlank()) {
                                 val ids = xmlToIds[pc] ?: byEpgId[pc.lowercase()]?.map { it.id }
-                                ids?.forEach { cid ->
-                                    val list = out.getOrPut(cid) { mutableListOf() }
-                                    if (list.size < MAX_COLLECT_PER_CHANNEL) {
-                                        list += Prog(start, stop, title.trim(), desc.trim().take(300))
+                                if (!ids.isNullOrEmpty()) {
+                                    val programme = Prog(start, stop, title.trim(), desc.trim().take(300))
+                                    ids.forEach { cid ->
+                                        val queue = out.getOrPut(cid) { java.util.PriorityQueue(16, latestFirst) }
+                                        if (queue.size < MAX_PER_CHANNEL) {
+                                            if (retained >= maxProgrammes) throw IOException("Guide exceeds the programme memory limit")
+                                            retained++
+                                            queue.add(programme)
+                                        } else if (latestFirst.compare(programme, queue.peek()) > 0) {
+                                            queue.remove()
+                                            queue.add(programme)
+                                        }
                                     }
                                 }
                             }
@@ -339,7 +352,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             return Cache(
                 url,
                 System.currentTimeMillis(),
-                out.mapValues { (_, v) -> v.sortedBy { it.s }.take(MAX_PER_CHANNEL) },
+                out.mapValues { (_, v) -> v.sortedWith(latestFirst.reversed()) },
             )
         }
     }
