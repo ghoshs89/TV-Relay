@@ -277,6 +277,8 @@ class ReliabilityTest {
     @Test @OptIn(UnstableApi::class)
     fun aFrozenLiveChannelReconnectsWithinFourteenSeconds() {
         val frozen = PlayItem("live:3", "live", "Freezing channel", streamId = "3", ext = "ts")
+        // The fake channel freezes only on its first connection: start from that, whatever ran before this test.
+        java.net.URL("http://10.0.2.2:8099/test/reset-freeze").openStream().use { it.readBytes() }
         instrumentation.runOnMainSync {
             app.store.profiles = listOf(adult)
             app.store.parentPin = null

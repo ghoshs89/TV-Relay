@@ -1771,25 +1771,48 @@ private fun SourcePreferencesDialog(onDismiss: () -> Unit) {
 
 /** Settings → What this device can play: decoders, the screen's HDR types and the sound route, in plain words. */
 @Composable
-private fun DeviceReportDialog(onDismiss: () -> Unit) {
+internal fun DeviceReportDialog(onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val rows = remember { dev.relay.tv.player.DeviceCapsProbe.report(ctx) }
+    DeviceReportContent(rows, onDismiss)
+}
+
+/**
+ * The rows of [DeviceReportDialog]. Close sits at the top, where focus starts, and every row takes focus, so the
+ * remote moves down through all of them and the dialog scrolls with it: on a 540 dp TV the list is taller than the
+ * screen, and rows that can't take focus left the top or bottom unreachable.
+ */
+@Composable
+internal fun DeviceReportContent(rows: List<Pair<String, String>>, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     InitialFocus(close)
     TvDialog(onDismiss, width = 620.dp) {
-        Text("What this device can play", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "What this device can play", Modifier.weight(1f).padding(end = 12.dp),
+                fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text,
+            )
+            PillButton("Close", onDismiss, key = "device:close", focusRequester = close, compact = true)
+        }
         Text(
             "Sources are ranked by this: an HDR copy your screen can't show, or Atmos your sound system won't get, counts for less.",
             fontSize = Type.small, color = Palette.dim,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            rows.forEach { (k, v) ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(k, Modifier.width(200.dp), fontSize = Type.small, color = Palette.dim)
-                    Text(v, Modifier.weight(1f), fontSize = Type.small, color = Palette.text)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            rows.forEachIndexed { i, (k, v) ->
+                Focusable({}, Modifier.fillMaxWidth(), key = "device:row:$i", scaleOnFocus = 1f) { f ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(if (f) Palette.surface2 else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(k, Modifier.width(200.dp), fontSize = Type.small, color = Palette.dim)
+                        Text(v, Modifier.weight(1f), fontSize = Type.small, color = Palette.text)
+                    }
                 }
             }
         }
-        PillButton("Close", onDismiss, key = "device:close", focusRequester = close)
     }
 }

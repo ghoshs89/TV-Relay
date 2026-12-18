@@ -109,19 +109,12 @@ class Suggestions(private val app: RelayApp) {
     private fun keepLastGood(pid: String, next: State) {
         lastGood = lastGood + (slot(pid) to next)
         val text = WatchNextCache.encode(next, provider())
-        val file = cacheFile(pid)
-        app.appScope.launch(Dispatchers.IO) {
-            runCatching {
-                if (text == null) file.delete()
-                else {
-                    file.parentFile?.mkdirs()
-                    val tmp = java.io.File(file.path + ".tmp")
-                    tmp.writeText(text)
-                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-                }
-            }.onFailure { AppLog.w("Suggestions", "Couldn't save Watch next rows", it) }
-        }
+        // One writer, in order, newest wins: two quick saves no longer share one ".tmp" file, and an older save
+        // can't land after a newer one and bring back stale rows on the next start.
+        cacheWriter.submit(cacheFile(pid), text)
     }
+
+    private val cacheWriter = dev.relay.tv.data.LatestFileWriter { e -> AppLog.w("Suggestions", "Couldn't save Watch next rows", e) }
 
     /** At start: this profile's rows from last time, once the library they point into is loaded. */
     private fun restoreLastGood(pid: String, stamp: String) {

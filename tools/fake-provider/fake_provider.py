@@ -240,6 +240,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_error(404)
             elif u.path in ("/cdn/film.ts", "/cdn/alt-film.ts"):
                 self.stream()
+            elif u.path == "/test/reset-freeze":
+                # Each device test that needs the freezing channel starts from its first (freezing) connection,
+                # whatever ran before it against this provider.
+                Handler.freeze_connections = 0
+                self.send_bytes(b"ok", "text/plain")
             elif u.path == "/live/bench/bench/3.ts":
                 # A channel that freezes: its first connection sends about 6 s of video, then goes silent with the
                 # connection still open (as a stuck IPTV server does). Later connections play normally.

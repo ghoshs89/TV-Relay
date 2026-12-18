@@ -1,0 +1,59 @@
+package dev.relay.tv.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.concurrent.Executor
+
+/** Watch next rows are saved in order, newest wins, with no shared temporary file. */
+class LatestFileWriterTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    /** Runs queued work only when asked: the test decides when the writer's turn comes. */
+    private class Manual : Executor {
+        val queue = ArrayDeque<Runnable>()
+        override fun execute(command: Runnable) { queue.addLast(command) }
+        fun runAll() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+    }
+
+    @Test fun anOlderSaveThatHasntRunYetNeverOverwritesANewerOne() {
+        val exec = Manual()
+        val writer = LatestFileWriter(exec)
+        val file = tmp.root.resolve("watchnext/p1.json")
+        writer.submit(file, "old")
+        writer.submit(file, "new")
+        exec.runAll()
+        assertEquals("new", file.readText())
+        assertTrue("no temporary file is left behind", file.parentFile!!.listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
+    @Test fun profilesAreWrittenIndependentlyAndNullDeletes() {
+        val exec = Manual()
+        val writer = LatestFileWriter(exec)
+        val a = tmp.root.resolve("a.json")
+        val b = tmp.root.resolve("b.json")
+        writer.submit(a, "A")
+        writer.submit(b, "B")
+        exec.runAll()
+        assertEquals("A", a.readText())
+        assertEquals("B", b.readText())
+        writer.submit(a, null)
+        exec.runAll()
+        assertFalse(a.exists())
+        assertEquals("B", b.readText())
+    }
+
+    @Test fun aFailedWriteIsReportedNotThrown() {
+        val exec = Manual()
+        var error: Throwable? = null
+        val writer = LatestFileWriter(exec) { error = it }
+        // A file where the folder should be: the write cannot happen.
+        val blocker = tmp.newFile("blocked")
+        writer.submit(blocker.resolve("x.json"), "x")
+        exec.runAll()
+        assertTrue(error != null)
+    }
+}
