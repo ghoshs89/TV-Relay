@@ -22,6 +22,14 @@ class UpNextTest {
         assertTrue(ContinueItem.build(history + resumed, emptyList(), mapOf("continue:series:7" to 26L)).isEmpty())
     }
 
+    @Test fun aCheckpointFromBeforeRemovalDoesNotBringTheCardBack() {
+        val checkpoint = h("ep:a", 7, 140_000, 40).copy(playbackStartedAt = 10)
+        val dismissal = mapOf("continue:series:7" to 20L)
+        assertTrue(ContinueItem.build(listOf(checkpoint), emptyList(), dismissal).isEmpty())
+        val replay = checkpoint.copy(playbackStartedAt = 30)
+        assertEquals(listOf(ContinueItem(replay)), ContinueItem.build(listOf(replay), emptyList(), dismissal))
+    }
+
     /** Seven episodes finished, then autoplay opened the eighth and the viewer left after 4 s. */
     @Test fun anEpisodeJustStartedAfterAFinishedOneStaysInContinueWatching() {
         val eps = (1..8).map { ep("e$it", 1, it) }
