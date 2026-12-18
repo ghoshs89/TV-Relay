@@ -60,11 +60,15 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
 
     /** Serialises background syncs with set-up, joining, stopping and key rotation. */
     private val opLock = Mutex()
+    var pendingChanges by mutableStateOf(settings.pendingChanges)
+        private set
+
+    private var localRevision = 0L
     private var running = false
     private var rerun = false
     private var failures = 0
     private var lastFailAt = 0L
-    private var lastEnd = 0L
+    private var lastEnd: Long? = null
     private var foreground = 0
     private var debounce: Job? = null
     private var retry: Job? = null
@@ -73,7 +77,24 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     /** Called once from [RelayApp.onCreate]. Nothing happens unless sync was set up. */
     fun start() {
         app.registerActivityLifecycleCallbacks(this)
-        app.store.onSyncChange = { changed() }
+        val network = app.getSystemService(android.net.ConnectivityManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            runCatching {
+                network?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        app.appScope.launch {
+                            if (enabled && status.result == SyncResult.Offline) {
+                                failures = 0
+                                retry?.cancel()
+                                retry = null
+                                request(manual = false)
+                            }
+                        }
+                    }
+                })
+            }.onFailure { AppLog.w("Sync", "Could not watch for network recovery", it) }
+        }
+        app.store.onSyncChange = { app.appScope.launch { changed() } }
         app.appScope.launch {
             delay(SyncSchedule.START_DELAY_MS)
             request(manual = false)
@@ -87,6 +108,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     /** Something that syncs was changed here: sync a little later, once for a burst of changes. */
     fun changed() {
         if (!enabled) return
+        markPending()
         debounce?.cancel()
         debounce = app.appScope.launch {
             delay(SyncSchedule.DEBOUNCE_MS)
@@ -94,11 +116,32 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         }
     }
 
-    /** The player closed: its progress and kids viewing time go out now, not every ten seconds. */
+    /** Send a playback checkpoint once it has been saved locally. */
     fun afterPlayback() {
         if (!enabled) return
-        app.appScope.launch {
-            delay(2_000)
+        markPending()
+        request(manual = false)
+    }
+
+    private fun markPending() {
+        localRevision++
+        if (!pendingChanges) {
+            pendingChanges = true
+            settings.pendingChanges = true
+        }
+    }
+
+    fun refreshIfStale() {
+        if (pendingChanges || System.currentTimeMillis() - status.lastOk >= SyncSchedule.PERIODIC_MS) {
+            request(manual = false)
+        }
+    }
+
+    private fun retryAfter(waitMs: Long) {
+        if (retry?.isActive == true) return
+        retry = app.appScope.launch {
+            delay(waitMs.coerceAtLeast(1))
+            retry = null
             request(manual = false)
         }
     }
@@ -110,26 +153,29 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         val cfg = settings.config ?: return
         if (repositoryProblem(cfg.repo) != null) return
         val now = System.currentTimeMillis()
-        if (!manual && now - lastEnd < MIN_GAP_MS) {
-            if (running || opLock.isLocked) rerun = true
+        val sinceEnd = lastEnd?.let { SystemClock.elapsedRealtime() - it }
+        if (!manual && sinceEnd != null && sinceEnd < MIN_GAP_MS) {
+            retryAfter(MIN_GAP_MS - sinceEnd)
             return
         }
         when (SyncSchedule.decide(now, running || opLock.isLocked, app.catalog.loading, failures, lastFailAt, manual)) {
             SyncSchedule.Decision.Busy -> {
-                rerun = true
+                if (running) rerun = true else retryAfter(MIN_GAP_MS)
                 return
             }
             SyncSchedule.Decision.Parsing -> {
-                retry?.cancel()
-                retry = app.appScope.launch {
-                    delay(PARSING_RETRY_MS)
-                    request(manual = false)
-                }
+                retryAfter(PARSING_RETRY_MS)
                 return
             }
-            SyncSchedule.Decision.Backoff -> return
+            SyncSchedule.Decision.Backoff -> {
+                retryAfter(lastFailAt + SyncSchedule.backoffMs(failures) - now)
+                return
+            }
             SyncSchedule.Decision.Run -> Unit
         }
+        retry?.cancel()
+        retry = null
+        val revision = localRevision
         running = true
         updateStatus(Status(status.result, status.message, status.lastOk, running = true, screens = status.screens, note = status.note))
         app.appScope.launch {
@@ -137,7 +183,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
             val outcome = try {
                 opLock.withLock {
                     val active = settings.config ?: return@withLock null
-                    withContext(Dispatchers.IO) { execute(active) }
+                    app.catalog.withBackgroundMemory { withContext(Dispatchers.IO) { execute(active) } }
                 }
             } catch (ce: CancellationException) {
                 running = false
@@ -148,6 +194,10 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
                 running = false
                 updateStatus(Status())
             } else {
+                if (outcome.ok && revision == localRevision && pendingChanges) {
+                    pendingChanges = false
+                    settings.pendingChanges = false
+                }
                 finish(outcome, SystemClock.elapsedRealtime() - t0)
             }
         }
@@ -173,7 +223,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     private fun finish(outcome: SyncOutcome, ms: Long) {
         running = false
         val t = System.currentTimeMillis()
-        lastEnd = t
+        lastEnd = SystemClock.elapsedRealtime()
         if (outcome.ok) {
             failures = 0
         } else if (SyncSchedule.failure(outcome.result)) {
@@ -201,7 +251,9 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         outcome.applied?.let { afterApply(it) }
         if (rerun) {
             rerun = false
-            changed()
+            retryAfter(MIN_GAP_MS)
+        } else if (outcome.result == SyncResult.Offline || outcome.result == SyncResult.Problem) {
+            retryAfter(SyncSchedule.backoffMs(failures))
         }
     }
 
@@ -316,6 +368,8 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
             withContext(Dispatchers.Main) {
                 failures = 0
                 rerun = false
+                localRevision++
+                pendingChanges = false
                 running = false
                 updateStatus(Status())
                 app.playReceiver.refresh()
@@ -453,7 +507,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
             foregroundSync?.cancel()
             foregroundSync = app.appScope.launch {
                 delay(1_500)
-                request(manual = false)
+                refreshIfStale()
             }
         }
     }
@@ -476,6 +530,6 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     companion object {
         /** Runs closer together than this are merged into one. */
         private const val MIN_GAP_MS = 10_000L
-        private const val PARSING_RETRY_MS = 60_000L
+        private const val PARSING_RETRY_MS = 5_000L
     }
 }

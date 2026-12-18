@@ -29,12 +29,18 @@ class SyncSettings(private val ctx: Context) {
         set(c) {
             val e = prefs.edit()
             if (c == null) {
-                e.remove("repo").remove("token").remove("key")
+                e.remove("repo").remove("token").remove("key").remove("pending_changes")
             } else {
                 e.putString("repo", c.repo.toString()).putString("token", c.token).putString("key", SyncSeal.keyToText(c.key))
             }
             // commit(): the set-up must be on disk before the first run starts.
             e.commit()
+        }
+
+    var pendingChanges: Boolean
+        get() = prefs.getBoolean("pending_changes", false)
+        set(value) {
+            prefs.edit().putBoolean("pending_changes", value).apply()
         }
 
     /** Replaces only the token (it expired, or was remade); the repository and key stay. */

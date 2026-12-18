@@ -891,7 +891,11 @@ fun SettingsTab() {
                         item {
                             Info(
                                 "Sync",
-                                SyncStatusText.line(st.result, st.message, st.lastOk, System.currentTimeMillis()) + if (st.running) " · syncing…" else "",
+                                SyncStatusText.line(st.result, st.message, st.lastOk, System.currentTimeMillis()) + when {
+                                    st.running -> " · syncing…"
+                                    app.sync.pendingChanges -> " · changes pending"
+                                    else -> ""
+                                },
                             )
                         }
                         if (st.note.isNotEmpty()) item { Info("Last change", st.note) }

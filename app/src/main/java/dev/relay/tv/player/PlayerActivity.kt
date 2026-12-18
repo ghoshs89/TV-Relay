@@ -292,12 +292,21 @@ class PlayerActivity : ComponentActivity() {
     private var lastHttp: Int? = null
     private var lastErrorName = "STALL"
     private var diagnoseJob: kotlinx.coroutines.Job? = null
+    private var lastSyncCheckpoint = 0L
     private val watchdog = object : Runnable {
         override fun run() {
             checkStall()
             val playing = ::player.isInitialized && player.isPlaying
             if (::limits.isInitialized) limits.tick(SystemClock.elapsedRealtime(), playing)
-            if (playing) app.telemetry.onPlaybackSecond(req.live)
+            if (playing) {
+                app.telemetry.onPlaybackSecond(req.live)
+                val now = SystemClock.elapsedRealtime()
+                if (app.sync.enabled && !req.live && now - lastSyncCheckpoint >= 60_000L) {
+                    lastSyncCheckpoint = now
+                    saveProgress(finished = false)
+                    app.sync.afterPlayback()
+                }
+            }
             watchBreaks()
             updateUpNext()
             handler.postDelayed(this, 1_000)
@@ -1568,6 +1577,12 @@ class PlayerActivity : ComponentActivity() {
 
     private val listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!req.live && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
+                player.playbackState == Player.STATE_READY
+            ) {
+                saveProgress(finished = false)
+                app.sync.afterPlayback()
+            }
             // Paused by the viewer on live TV: playing behind live from now on is their choice, not a lag to fix.
             if (req.live && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) viewerShifted = true
         }
@@ -2895,6 +2910,7 @@ class PlayerActivity : ComponentActivity() {
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         lastDuration = dur
         record(item, if (finished) dur else player.currentPosition, dur, localDownloadBeingPlayed())
+        if (finished) app.sync.afterPlayback()
     }
 
     private fun record(

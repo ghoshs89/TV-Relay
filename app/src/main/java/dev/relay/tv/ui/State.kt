@@ -399,6 +399,7 @@ class FocusMemory {
         departureKey = null
     }
     private var focusedKey: String? = null
+    internal val currentFocusKey: String? get() = focusedKey
     internal var lastRow: Any? = null
         private set
 

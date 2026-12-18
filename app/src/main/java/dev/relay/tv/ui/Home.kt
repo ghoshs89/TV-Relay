@@ -80,7 +80,11 @@ fun HomeScreen() {
     LaunchedEffect(catalog.libraryVersion, app.store.settings.tmdbKey, app.store.settings.ratingsKey) {
         if (!catalog.isEmpty) app.enricher.enrichPriority()
     }
-    LaunchedEffect(ui.tab) { AppLog.d("Nav", "Tab: ${Dest.active(ui).label}") }
+    LaunchedEffect(ui.tab) {
+        val active = Dest.active(ui)
+        AppLog.d("Nav", "Tab: ${active.label}")
+        if (active == Dest.HOME) app.sync.refreshIfStale()
+    }
     // Once, after updating from a version without years of birth: walk a parent through each kids profile.
     KidsSetupPrompt()
 
@@ -667,6 +671,7 @@ fun HomeTab() {
     }
     fun dismiss(item: ContinueItem) {
         store.dismiss(pid, item.dismissal)
+        app.sync.afterPlayback()
         app.appScope.launch(Dispatchers.IO) { WatchNext.remove(ctx, pid, item.entry.key) }
     }
     fun details(ref: dev.relay.tv.data.TitleRef) {
@@ -777,6 +782,19 @@ fun HomeTab() {
             if (!placed) addAll(0, ageRows)
         }.distinct()
     }
+    // Capture a focused card before Compose unregisters it when a sync changes the shelf.
+    val previousContinueKeys = remember(pid) { arrayOf(emptyList<String>()) }
+    val continueKeys = continueWatching.map { it.key }
+    val disappeared = homeMemory.currentFocusKey?.removePrefix("cw:")?.takeIf {
+        it in previousContinueKeys[0] && it !in continueKeys
+    }
+    androidx.compose.runtime.SideEffect {
+        val old = previousContinueKeys[0]
+        previousContinueKeys[0] = continueKeys
+        if (tv && removalAnchor == null && disappeared != null) {
+            restoreAfterRemoval("cw", HomeLayout.CONTINUE, old.indexOf(disappeared), setOf(disappeared))
+        }
+    }
     if (tv) LaunchedEffect(removalAnchor, continueWatching, upNext) {
         val anchor = removalAnchor ?: return@LaunchedEffect
         val keys = if (anchor.prefix == "cw") continueWatching.map { it.key } else upNext.map { it.key }
@@ -785,6 +803,7 @@ fun HomeTab() {
             return@LaunchedEffect
         }
         if (anchor.removed.any { it in keys }) return@LaunchedEffect
+        hero = null
         val index = continueRemovalIndex(anchor.index, keys.size)
         if (index != null) {
             val rail = if (anchor.prefix == "cw") continueRail else nextRail
@@ -934,7 +953,6 @@ fun HomeTab() {
                     }
                     row == HomeLayout.CONTINUE -> Rail(
                         HomeLayout.label(row), continueWatching, key = { it.key }, state = continueRail,
-                        hint = if (tv) "Hold OK: options" else null,
                         headerAction = if (combined.size > 20) ({
                             if (tv) {
                                 Focusable({ seeAll = true }, Modifier.padding(horizontal = 6.dp, vertical = 4.dp), key = "cw:all") { focused ->
@@ -947,6 +965,7 @@ fun HomeTab() {
                                 removal = Removal("Clear Continue watching", "Hide ${combined.size} titles and keep playback history?") {
                                     restoreAfterRemoval("cw", HomeLayout.CONTINUE, 0, continueWatching.map { it.key }.toSet())
                                     store.dismissAll(pid, combined.map { it.dismissal })
+                                    app.sync.afterPlayback()
                                     app.appScope.launch(Dispatchers.IO) {
                                         combined.forEach { WatchNext.remove(ctx, pid, it.entry.key) }
                                     }

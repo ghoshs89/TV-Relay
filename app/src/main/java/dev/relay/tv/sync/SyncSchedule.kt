@@ -6,7 +6,7 @@ object SyncSchedule {
     const val DEBOUNCE_MS = 30_000L
 
     /** While the app is open. */
-    const val PERIODIC_MS = 10L * 60_000L
+    const val PERIODIC_MS = 60_000L
 
     /** After the app starts, so the first screen is not slowed. */
     const val START_DELAY_MS = 4_000L
