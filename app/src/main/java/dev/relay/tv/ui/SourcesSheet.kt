@@ -329,7 +329,7 @@ fun SourcesSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (scrolled) {
+            if (scrolled && !compactHeader) {
                 PillButton("↑ Top", toTop, key = "src:top", compact = true)
                 Spacer(Modifier.width(6.dp))
             }
@@ -355,6 +355,7 @@ fun SourcesSheet(
                 PillButton("Close", close, key = "src:close", compact = true)
             }
         }
+        if (scrolled && compactHeader) PillButton("↑ Top", toTop, key = "src:top", compact = true)
         SourceFilters(
             state.ranked, filter, compact = compactHeader,
             expanded = filtersExpanded, onToggleExpand = { filtersExpanded = !filtersExpanded },

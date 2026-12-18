@@ -505,6 +505,18 @@ class SourcesLookup(
         torboxKey: String,
         addonUrls: List<String>,
         disabledAddonIds: Set<String> = emptySet(),
+    ): Pair<Source, Resolved.Play>? = try {
+        resolveSavedSourceChecked(saved, query, torboxKey, addonUrls, disabledAddonIds)
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    private suspend fun resolveSavedSourceChecked(
+        saved: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
     ): Pair<Source, Resolved.Play>? {
         val svc = saved.service?.let { code -> DebridService.entries.firstOrNull { it.code == code } }
         val traits = MediaTraits(height = saved.height, sizeBytes = saved.sizeBytes)
@@ -552,7 +564,8 @@ class SourcesLookup(
                 } ?: return null
                 val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
                 val matched = matchSavedAddonStream(streams, saved) ?: return null
-                val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play
+                    ?: throw java.io.IOException("The matching copy could not be opened. Try again.")
                 matched to r
             }
             else -> null
@@ -572,7 +585,7 @@ class SourcesLookup(
         addonUrls: List<String>,
         disabledAddonIds: Set<String> = emptySet(),
     ): ResolveOutcome = try {
-        val found = resolveSavedSource(saved, query, torboxKey, addonUrls, disabledAddonIds)
+        val found = resolveSavedSourceChecked(saved, query, torboxKey, addonUrls, disabledAddonIds)
         if (found != null) ResolveOutcome.Found(found.first, found.second)
         else ResolveOutcome.NotFound("This source is no longer available.")
     } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -594,7 +607,7 @@ class SourcesLookup(
             return ResolveOutcome.NotFound("This source does not support episode matching.")
         }
         return try {
-            val found = resolveBingeNext(prev, query, torboxKey, addonUrls, disabledAddonIds)
+            val found = resolveBingeNextChecked(prev, query, torboxKey, addonUrls, disabledAddonIds)
             if (found != null) ResolveOutcome.Found(found.first, found.second)
             else ResolveOutcome.NotFound("No matching copy for this episode.")
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -613,6 +626,18 @@ class SourcesLookup(
         torboxKey: String,
         addonUrls: List<String>,
         disabledAddonIds: Set<String> = emptySet(),
+    ): Pair<Source, Resolved.Play>? = try {
+        resolveBingeNextChecked(prev, query, torboxKey, addonUrls, disabledAddonIds)
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    private suspend fun resolveBingeNextChecked(
+        prev: SavedSource,
+        query: Query,
+        torboxKey: String,
+        addonUrls: List<String>,
+        disabledAddonIds: Set<String> = emptySet(),
     ): Pair<Source, Resolved.Play>? {
         val binge = prev.bingeGroup?.takeIf { it.isNotBlank() } ?: return null
         val targetAddonId = prev.addonId?.takeIf { it.isNotBlank() && it !in disabledAddonIds } ?: return null
@@ -622,7 +647,8 @@ class SourcesLookup(
         } ?: return null
         val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
         val matched = streams.firstOrNull { it.bingeGroup == binge && it.addonId == targetAddonId } ?: return null
-        val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+        val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play
+                    ?: throw java.io.IOException("The matching copy could not be opened. Try again.")
         return matched to r
     }
 
@@ -673,7 +699,8 @@ class SourcesLookup(
                 cacheStreams(ck, res.sources)
                 res.sources
             }
-            else -> emptyList()
+            is AddonClient.StreamResult.Failed -> throw java.io.IOException("Could not reach the add-on. Try again.")
+            null -> throw java.io.IOException("The add-on timed out. Try again.")
         }
     }
 

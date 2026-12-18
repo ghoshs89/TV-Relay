@@ -1,5 +1,6 @@
 package dev.relay.tv
 
+import dev.relay.tv.data.toSavedSource
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -166,7 +167,7 @@ class DownloadService : Service() {
         }
         var d = DownloadCenter.update(id) {
             if (it.state != Download.QUEUED || transfer.stop != null) it
-            else it.copy(state = Download.RUNNING, dir = place, file = it.file.ifEmpty { DownloadNames.forDownload(it) }, error = null)
+            else it.copy(state = Download.RUNNING, dir = place, error = null)
         } ?: return
         fun still() = allowed() && DownloadCenter.running(id)
         if (!still()) return
@@ -178,7 +179,73 @@ class DownloadService : Service() {
             disconnected()
             return
         }
-        val partialRel = d.file.substringBeforeLast('/', "").let { if (it.isEmpty()) "relay-$id.part" else "$it/relay-$id.part" }
+        var urls: List<String> = emptyList()
+        var headers: Map<String, String> = emptyMap()
+        var identity: String? = null
+        if (d.finalizingBytes <= 0) {
+            if (app.api.account != app.store.account || !still()) return
+            // A copy chosen in Sources (or, for a season, the one matching the first episode's pick): its link is found
+            // again on every start, since debrid links expire. The file keeps one identity across renewed links.
+            val chosen = d.source ?: d.match
+            if (chosen != null) {
+                when (val outcome = resolveChosen(app, d)) {
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
+                        urls = listOf(outcome.play.url)
+                        headers = outcome.play.headers
+                        identity = dev.relay.tv.data.SourceQueries.identity(outcome.source.toSavedSource(chosen.imdbId))
+                    }
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
+                        AppLog.w("Downloads", "${d.key}: temporary source lookup failure: ${outcome.reason}")
+                        changeRunning(id) { it.copy(state = Download.FAILED, error = outcome.reason) }
+                        return
+                    }
+                    is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
+                        if (d.source != null) {
+                            AppLog.w("Downloads", "${d.key}: the chosen source is no longer available")
+                            changeRunning(id) {
+                                it.copy(state = Download.FAILED, error = "This source is no longer available. Choose another source or the provider copy.")
+                            }
+                            return
+                        } else {
+                            AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
+                            val previous = d
+                            if (!still()) return
+                            d = changeRunning(id, durable = true) {
+                                it.copy(
+                                    match = null,
+                                    ext = it.effectiveProviderExt(),
+                                    file = "",
+                                    partialUri = null,
+                                    uri = null,
+                                    representation = null,
+                                    validator = null,
+                                    finalizingBytes = 0,
+                                    bytes = 0L,
+                                    total = 0L,
+                                    sourceLabel = "Provider copy (no matching copy)",
+                                )
+                            } ?: return
+                            if (d.match != null || !still()) return
+                            DownloadCenter.discardFiles(previous)
+                        }
+                    }
+                }
+            }
+            if (urls.isEmpty()) {
+                urls = app.api.streamUrls(d.kind, d.streamId, d.ext)
+                headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
+            }
+            if (urls.isEmpty()) {
+                changeRunning(id) { it.copy(state = Download.FAILED, error = "No provider address available") }
+                return
+            }
+        }
+        if (!still()) return
+        d = changeRunning(id, durable = true) {
+            if (it.file.isEmpty()) it.copy(file = DownloadNames.forDownload(it)) else it
+        } ?: return
+        val workingName = "relay-$id-${java.util.UUID.randomUUID()}.part"
+        val partialRel = d.file.substringBeforeLast('/', "").let { if (it.isEmpty()) workingName else "$it/$workingName" }
         val partial = d.partialUri ?: sink.create(partialRel, partial = true).also { handle ->
             try {
                 val saved = changeRunning(id, durable = true) { it.copy(partialUri = handle) }
@@ -254,58 +321,6 @@ class DownloadService : Service() {
         }
         if (d.finalizingBytes > 0) {
             complete(d.finalizingBytes)
-            return
-        }
-        if (app.api.account != app.store.account || !still()) return
-        // A copy chosen in Sources (or, for a season, the one matching the first episode's pick): its link is found
-        // again on every start, since debrid links expire. The file keeps one identity across renewed links.
-        var urls: List<String> = emptyList()
-        var headers: Map<String, String> = emptyMap()
-        var identity: String? = null
-        val chosen = d.source ?: d.match
-        if (chosen != null) {
-            when (val outcome = resolveChosen(app, d)) {
-                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
-                    urls = listOf(outcome.play.url)
-                    headers = outcome.play.headers
-                    identity = dev.relay.tv.data.SourceQueries.identity(chosen)
-                }
-                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
-                    AppLog.w("Downloads", "${d.key}: temporary source lookup failure: ${outcome.reason}")
-                    changeRunning(id) { it.copy(state = Download.FAILED, error = outcome.reason) }
-                    return
-                }
-                is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
-                    if (d.source != null) {
-                        AppLog.w("Downloads", "${d.key}: the chosen source is no longer available")
-                        changeRunning(id) {
-                            it.copy(state = Download.FAILED, error = "This source is no longer available. Choose another source or the provider copy.")
-                        }
-                        return
-                    } else {
-                        AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
-                        DownloadCenter.clearPartial(d.localId)
-                        d = changeRunning(id, durable = true) {
-                            it.copy(
-                                match = null,
-                                ext = it.effectiveProviderExt(),
-                                file = "",
-                                partialUri = null,
-                                bytes = 0L,
-                                total = 0L,
-                                sourceLabel = "Provider copy (no matching copy)",
-                            )
-                        } ?: d
-                    }
-                }
-            }
-        }
-        if (urls.isEmpty()) {
-            urls = app.api.streamUrls(d.kind, d.streamId, d.ext)
-            headers = mapOf("User-Agent" to app.store.settings.userAgent.ifBlank { "RelayTV/1.0" })
-        }
-        if (urls.isEmpty()) {
-            changeRunning(id) { it.copy(state = Download.FAILED, error = "No provider address available") }
             return
         }
         val downloader = Downloader(app.http)

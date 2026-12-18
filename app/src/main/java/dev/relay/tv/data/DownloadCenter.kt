@@ -231,6 +231,10 @@ object DownloadCenter {
                                 providerExt = d.providerExt.ifBlank { cur.providerExt },
                                 file = "",
                                 partialUri = null,
+                                representation = null,
+                                validator = null,
+                                uri = null,
+                                finalizingBytes = 0,
                                 bytes = 0L,
                                 total = 0L,
                             )
@@ -304,6 +308,8 @@ object DownloadCenter {
         }
         bump()
     }
+
+    internal fun discardFiles(d: Download) = deleteOwned(d)
 
     private fun deleteOwned(d: Download) {
         if (d.accountId.isEmpty() || d.dir.isEmpty()) return

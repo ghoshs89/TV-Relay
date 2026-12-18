@@ -63,6 +63,22 @@ class SourcesLookupTest {
     private val iptv = Source("iptv:m:1", Source.Origin.IPTV, "IPTV", Source.Kind.Iptv("1"), MediaTraits(height = 1080), Source.Readiness.IPTV, "Film")
     private val q = SourcesLookup.Query(tv = false, title = "EN - Film (1994)", year = "1994", imdbId = "tt0111161", iptv = iptv)
 
+    @Test fun seasonMatchingDistinguishesFailedRequestFromEmptyResponse() = runBlocking {
+        val addon = addonBase()
+        val prev = dev.relay.tv.data.SavedSource(
+            kind = "addon", addonId = AddonClient.addonIdentity(addon), bingeGroup = "release",
+        )
+        val episode = q.copy(tv = true, season = 1, episode = 2)
+        val resolver = lookup()
+        assertTrue(resolver.resolveBingeNextOutcome(prev, episode, "", listOf(addon)) is SourcesLookup.ResolveOutcome.TemporaryFailure)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setBody("""{"streams":[]}""")
+        }
+        assertTrue(resolver.resolveBingeNextOutcome(prev, episode, "", listOf(addon)) is SourcesLookup.ResolveOutcome.NotFound)
+    }
+
     @Test fun findsIptvMineAndAddonCopiesWithCacheState() = runBlocking {
         val updates = mutableListOf<Int>()
         val found = lookup().find(q, "key", listOf(addonBase())) { updates += it.size }

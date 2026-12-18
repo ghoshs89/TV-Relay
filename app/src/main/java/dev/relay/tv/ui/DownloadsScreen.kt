@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.Download
+import dev.relay.tv.data.toSavedSource
 import dev.relay.tv.data.DownloadCenter
 import dev.relay.tv.data.Episode
 import dev.relay.tv.data.DownloadPlaces
@@ -176,8 +177,44 @@ private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit
 @Composable
 internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val nav = LocalNav.current
-    val isKids = RelayApp.instance.session.profile?.kids != false
+    val app = RelayApp.instance
+    val isKids = app.session.profile?.kids != false
+    val ownerProfile = remember(d.localId) { app.session.profileId }
+    val isEpisode = d.kind == "episode"
+    val movie = if (isEpisode) null else d.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
+    val series = if (isEpisode) d.seriesId?.let { app.catalog.seriesById[it] } else null
+    var replacing by remember(d.localId) { mutableStateOf(false) }
+    val picker = rememberSources(d.localId.takeIf { replacing }, null, initiallyOpen = true) {
+        dev.relay.tv.data.SourceQueries.forTitle(
+            app, isEpisode, series?.name ?: movie?.name ?: d.title, series?.year ?: movie?.year ?: d.year,
+            series?.tmdbId ?: movie?.tmdbId, d.season, d.episode,
+            knownImdbId = (d.source ?: d.match)?.imdbId,
+        ).copy(iptv = iptvSource(d.key, d.streamId, d.title))
+    }
+    fun replace(source: dev.relay.tv.data.SavedSource?, label: String?) {
+        if (app.session.profileId != ownerProfile || app.session.profile?.kids != false ||
+            DownloadCenter.accountId() != d.accountId || DownloadCenter.get(d.key)?.localId != d.localId ||
+            DownloadCenter.get(d.key)?.state != Download.FAILED
+        ) return
+        val providerExt = if (d.providerExt.isNotBlank()) d.providerExt
+        else movie?.ext ?: (series?.let { app.suggestions.episodesOf(it.id) }
+            ?.firstOrNull { it.id == d.streamId }?.ext ?: d.ext)
+        val replacement = d.copy(
+            source = source, match = null, sourceLabel = label, providerExt = providerExt,
+            ext = if (source == null) providerExt else dev.relay.tv.data.DownloadNames.extensionOf(source.fileName, "mkv"),
+        )
+        if (DownloadCenter.enqueue(ctx, listOf(replacement), retryExisting = true) == DownloadCenter.Start.QUEUED) onDismiss()
+    }
+    if (replacing) {
+        SourcesSheet(
+            picker, d.season, d.episode, onlyChosen = true,
+            titleOverride = if (isEpisode) "Replace source · S${d.season} E${d.episode}" else "Replace source",
+            playIptv = { replace(null, null) }, playResolved = { _, _, _ -> },
+            onSourcePicked = { source, _, _, label -> replace(source.toSavedSource(picker.imdbId), label) },
+            onClose = { replacing = false },
+        )
+        return
+    }
     val first = remember { FocusRequester() }
     InitialFocus(first)
     TvDialog(onDismiss, width = 520.dp) {
@@ -203,30 +240,12 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             }
             // A chosen source that can't be found any more: the provider's copy instead, or back to the title to pick again.
             if (d.state == Download.FAILED && (d.source != null || d.match != null)) {
-                PillButton("Use provider copy", {
-                    DownloadCenter.clearPartial(d.localId)
-                    DownloadCenter.update(d.localId) {
-                        it.copy(
-                            source = null, match = null, sourceLabel = null,
-                            ext = it.effectiveProviderExt(), file = "",
-                            partialUri = null, representation = null, validator = null, bytes = 0L, total = 0L,
-                        )
-                    }
-                    DownloadCenter.resume(ctx, d.key)
-                    onDismiss()
-                }, key = "dla:provider", fill = true)
+                PillButton("Use provider copy", { replace(null, null) }, key = "dla:provider", fill = true)
                 PillButton("Choose another source", {
-                    val catalog = RelayApp.instance.catalog
-                    val targetRoute = if (d.kind == "episode") {
-                        d.seriesId?.let { catalog.seriesById[it] }?.let { Route.SeriesDetail(it) }
-                    } else {
-                        d.streamId.toIntOrNull()?.let { catalog.movieById[it] }?.let { Route.MovieDetail(it) }
-                    }
-                    if (targetRoute == null) {
+                    if (movie == null && (series == null || d.season == null || d.episode == null)) {
                         android.widget.Toast.makeText(ctx, "This title is no longer in your library.", android.widget.Toast.LENGTH_SHORT).show()
                     } else {
-                        onDismiss()
-                        nav.push(targetRoute)
+                        replacing = true
                     }
                 }, key = "dla:another", fill = true)
             }

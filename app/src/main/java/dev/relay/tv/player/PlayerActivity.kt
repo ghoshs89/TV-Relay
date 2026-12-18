@@ -1907,6 +1907,8 @@ class PlayerActivity : ComponentActivity() {
     private var upNextSimilarJob: Job? = null
     private var upNextBingeFor: String? = null
     private var upNextBingeJob: Job? = null
+    private var bingeGeneration = 0L
+    private val automaticBingeItems = mutableMapOf<Int, PlayItem>()
 
     private fun currentTitleRef(item: PlayItem): dev.relay.tv.data.TitleRef? = when (item.kind) {
         "movie" -> item.streamId.toIntOrNull()?.let { app.suggestions.ref(false, it) }
@@ -1929,6 +1931,8 @@ class PlayerActivity : ComponentActivity() {
         if (upNextBingeFor == stamp) return
         upNextBingeFor = stamp
         upNextBingeJob?.cancel()
+        val generation = bingeGeneration
+        val currentIndex = nextIdx - 1
         upNextBingeJob = lifecycleScope.launch {
             try {
                 val series = next.seriesId?.let { app.catalog.seriesById[it] }
@@ -1955,7 +1959,11 @@ class PlayerActivity : ComponentActivity() {
                     episode = ep.number,
                     knownImdbId = next.imdbId ?: binge.imdbId,
                 )
-                when (val outcome = app.sourcesLookup.resolveBingeNextOutcome(binge, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)) {
+                val outcome = app.sourcesLookup.resolveBingeNextOutcome(binge, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
+                if (generation != bingeGeneration || player.currentMediaItemIndex != currentIndex ||
+                    currentItem()?.key != cur?.key || req.items.getOrNull(nextIdx) !== next
+                ) return@launch
+                when (outcome) {
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
                         val play = outcome.play
                         val chosen = outcome.source
@@ -1972,6 +1980,7 @@ class PlayerActivity : ComponentActivity() {
                         )
                         val currentNext = req.items.getOrNull(nextIdx)
                         if (currentNext?.key == updated.key && ::player.isInitialized && player.currentMediaItemIndex < nextIdx) {
+                            automaticBingeItems[nextIdx] = next
                             req = req.copy(items = req.items.toMutableList().apply { set(nextIdx, updated) })
                             player.replaceMediaItem(nextIdx, mediaItem(updated, 0))
                             AppLog.i("Sources", "Prefetched binge-matched source for ${updated.key}: $label")
@@ -1988,7 +1997,7 @@ class PlayerActivity : ComponentActivity() {
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                upNextBingeFor = null
+                if (generation == bingeGeneration) upNextBingeFor = null
                 AppLog.w("Sources", "Binge prefetch failed for ${next.key}", e)
             }
         }
@@ -2373,13 +2382,16 @@ class PlayerActivity : ComponentActivity() {
             bingeMatch = nextBinge,
             imdbId = nextImdbId,
         )
-        if (replacement.kind == "episode" && target.index + 1 < req.items.size) {
+        if (replacement.kind == "episode") {
+            bingeGeneration++
+            upNextBingeJob?.cancel()
+            upNextBingeFor = null
             val updated = req.items.toMutableList()
             for (i in (target.index + 1) until updated.size) {
-                updated[i] = updated[i].copy(
-                    bingeMatch = nextBinge,
-                    imdbId = updated[i].imdbId ?: nextImdbId,
-                )
+                val original = automaticBingeItems.remove(i)?.takeIf { it.key == updated[i].key }
+                val next = original ?: updated[i]
+                updated[i] = next.copy(bingeMatch = nextBinge, imdbId = next.imdbId ?: nextImdbId)
+                if (original != null) player.replaceMediaItem(i, mediaItem(updated[i], 0))
             }
             req = req.copy(items = updated)
         }
@@ -2387,6 +2399,7 @@ class PlayerActivity : ComponentActivity() {
         val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val textLang = if (textDisabled) null else currentSelectedLanguage(C.TRACK_TYPE_TEXT)
         loadSource(target.index, replacement, 0, position, playing, audioLang, textLang, textDisabled)
+        prefetchNextEpisodeBingeMatch()
         closeOptions()
     }
 

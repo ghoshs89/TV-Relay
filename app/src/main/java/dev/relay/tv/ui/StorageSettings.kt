@@ -63,7 +63,7 @@ internal fun StorageSettings(kidsLocked: Boolean) {
     var statusNote by remember { mutableStateOf<String?>(null) }
     val loader = context.imageLoader
     val resolvedTier = app.resolveCacheTier()
-    val cacheBudgetBytes = resolvedTier.artworkBytes + resolvedTier.metadataBytes
+    val cacheBudgetBytes = resolvedTier.artworkBytes + resolvedTier.metadataBytes + resolvedTier.discoveryBytes
 
     LaunchedEffect(revision, s.cacheProfile) {
         val downloads = if (kidsLocked) 0L else DownloadCenter.list().sumOf { it.bytes }
@@ -82,7 +82,7 @@ internal fun StorageSettings(kidsLocked: Boolean) {
 
             val cacheUsed = b.artworkBytes + b.metadataBytes
             val artworkLimit = loader.diskCache?.maxSize ?: resolvedTier.artworkBytes
-            val cacheBudget = (artworkLimit + resolvedTier.metadataBytes).coerceAtLeast(1L)
+            val cacheBudget = (artworkLimit + resolvedTier.metadataBytes + resolvedTier.discoveryBytes).coerceAtLeast(1L)
             val ratio = (cacheUsed.toFloat() / cacheBudget.toFloat()).coerceIn(0f, 1f)
             Text("Cache usage · ${fmt(cacheUsed)} / ${fmt(cacheBudget)}", color = Palette.text, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
