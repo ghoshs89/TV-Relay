@@ -249,11 +249,21 @@ object LanHttp {
     }
 
     /**
-     * An input stream that gives up once [ms] have passed since it was made, whatever the socket's
-     * per-read timeout says, so a client that sends one byte just inside each timeout can't hold a
-     * reader for ever. [clear] lifts the limit (for a body that may take longer).
+     * An input stream that gives up once [ms] have passed since it was made, whatever the socket's per-read timeout
+     * says, so a client that sends one byte just inside each timeout can't hold a reader for ever. With [socket],
+     * each read may also block only for the time left: the socket's read timeout is set before every read to the
+     * smaller of [readTimeoutMs] and what remains, never below 1 ms (0 would mean "no timeout"). Without it, a read
+     * that started just before the deadline could still wait a whole read timeout past it. [clear] lifts the limit;
+     * [extend] sets a new one from now.
      */
-    class Deadline(inner: InputStream, ms: Long, private val now: () -> Long = System::nanoTime) : FilterInputStream(inner) {
+    class Deadline(
+        inner: InputStream,
+        ms: Long,
+        private val socket: Socket? = null,
+        /** The longest a single read may wait (the socket's read timeout); 0 for none beyond the deadline. */
+        var readTimeoutMs: Int = 0,
+        private val now: () -> Long = System::nanoTime,
+    ) : FilterInputStream(inner) {
         private var until: Long = now() + ms * 1_000_000
 
         fun clear() {
@@ -266,7 +276,16 @@ object LanHttp {
         }
 
         private fun check() {
-            if (until != Long.MAX_VALUE && now() - until > 0) throw SocketTimeoutException("Request took too long")
+            if (until == Long.MAX_VALUE) {
+                // No deadline: the plain read timeout, and never 0 (which would mean wait for ever).
+                if (readTimeoutMs > 0) socket?.soTimeout = readTimeoutMs
+                return
+            }
+            val remainingMs = (until - now()) / 1_000_000
+            if (remainingMs <= 0) throw SocketTimeoutException("Request took too long")
+            val s = socket ?: return
+            val wait = if (readTimeoutMs > 0) minOf(readTimeoutMs.toLong(), remainingMs) else remainingMs
+            s.soTimeout = wait.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         }
 
         override fun read(): Int {

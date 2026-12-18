@@ -93,7 +93,7 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
             s.soTimeout = 5_000
             s.use { sock ->
                 // The whole request within REQUEST_DEADLINE_MS, whatever the per-read timeout: a phone sends it at once.
-                val input = BufferedInputStream(LanHttp.Deadline(sock.getInputStream(), REQUEST_DEADLINE_MS))
+                val input = BufferedInputStream(LanHttp.Deadline(sock.getInputStream(), REQUEST_DEADLINE_MS, socket = sock, readTimeoutMs = 5_000))
                 val req = LanHttp.read(sock, input, PlayCommand.MAX_BYTES) ?: return
                 if (req.method != "POST" || req.path != "/play") {
                     LanHttp.respond(sock, 404, "text/plain", "Not found".toByteArray())

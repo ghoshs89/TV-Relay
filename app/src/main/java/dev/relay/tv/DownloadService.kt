@@ -21,6 +21,7 @@ import dev.relay.tv.data.DownloadNames
 import dev.relay.tv.data.DownloadPlaces
 import dev.relay.tv.data.DownloadSink
 import dev.relay.tv.data.DownloadRetry
+import dev.relay.tv.data.ProviderExtLookup
 import dev.relay.tv.data.Downloader
 
 /**
@@ -221,13 +222,31 @@ class DownloadService : Service() {
                         } else {
                             AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
                             val previous = d
-                            val providerExt = d.providerExtOr(providerExtFromLibrary(app, d))
+                            // The provider's own container: from the library, else asked of the provider (an older
+                            // download kept none, and the library may not be loaded yet after Android closed Relay).
+                            // A lookup that may pass is tried again; the chosen file's extension is never saved.
+                            var lookup = providerExtLookup(app, d)
+                            var extTries = 1
+                            while (lookup is dev.relay.tv.data.ProviderExtLookup.Temporary && extTries < DownloadRetry.MAX_TRIES) {
+                                AppLog.w("Downloads", "${d.key}: couldn't check the provider's container (try $extTries): ${lookup.reason}")
+                                if (!pause(DownloadRetry.delayMs(extTries - 1)) { still() }) return
+                                lookup = providerExtLookup(app, d)
+                                extTries++
+                            }
+                            val fallback = d.providerFallback(lookup)
+                            if (fallback == null) {
+                                changeRunning(id) {
+                                    it.copy(state = Download.FAILED, error = "Couldn't reach the provider to check this title. Resume to try again.")
+                                }
+                                return
+                            }
+                            val (providerExt, savedProviderExt) = fallback
                             if (!still()) return
                             d = changeRunning(id, durable = true) {
                                 it.copy(
                                     match = null,
                                     ext = providerExt,
-                                    providerExt = providerExt,
+                                    providerExt = savedProviderExt,
                                     file = "",
                                     partialUri = null,
                                     uri = null,
@@ -416,22 +435,34 @@ class DownloadService : Service() {
     }
 
     /**
-     * The provider's own container for a download saved before [Download.providerExt] existed: the film's, or the
-     * episode's from the series' episode list (cached, else asked for). Null when the library doesn't say.
+     * The provider's own container for a download saved before [Download.providerExt] existed: the film's or the
+     * episode's from the library (or the cached episode list), else asked of the provider (film details or the
+     * series' episode list). A failed request is [dev.relay.tv.data.ProviderExtLookup.Temporary], never a guess.
      */
-    private fun providerExtFromLibrary(app: RelayApp, d: Download): String? {
-        if (d.providerExt.isNotBlank()) return null
-        if (d.kind != "episode") return d.streamId.toIntOrNull()?.let { app.catalog.movieById[it]?.ext }
-        val sid = d.seriesId ?: return null
-        val episodes = app.suggestions.episodesOf(sid) ?: try {
+    private fun providerExtLookup(app: RelayApp, d: Download): ProviderExtLookup {
+        if (d.providerExt.isNotBlank()) return ProviderExtLookup.Known(d.providerExt)
+        fun <T> ask(what: String, block: suspend () -> T): Result<T> = try {
             kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(10_000) { app.api.seriesInfo(sid).seasons.values.flatten() }
-            }
+                kotlinx.coroutines.withTimeoutOrNull(10_000) { Result.success(block()) }
+            } ?: Result.failure(java.io.IOException("$what timed out"))
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            null
+            Result.failure(e)
         }
-        return episodes?.firstOrNull { it.id == d.streamId }?.ext
+        if (d.kind != "episode") {
+            val vodId = d.streamId.toIntOrNull() ?: return ProviderExtLookup.Unknown
+            app.catalog.movieById[vodId]?.ext?.takeIf { it.isNotBlank() }?.let { return ProviderExtLookup.Known(it) }
+            return ask("Film details") { app.api.vodInfo(vodId) }.fold(
+                onSuccess = { info -> info.ext?.takeIf { it.isNotBlank() }?.let { ProviderExtLookup.Known(it) } ?: ProviderExtLookup.Unknown },
+                onFailure = { ProviderExtLookup.Temporary(it.message ?: "Couldn't reach the provider") },
+            )
+        }
+        val sid = d.seriesId ?: return ProviderExtLookup.Unknown
+        app.suggestions.episodesOf(sid)?.firstOrNull { it.id == d.streamId }?.ext?.takeIf { it.isNotBlank() }?.let { return ProviderExtLookup.Known(it) }
+        return ask("Episode list") { app.api.seriesInfo(sid).seasons.values.flatten() }.fold(
+            onSuccess = { eps -> eps.firstOrNull { it.id == d.streamId }?.ext?.takeIf { it.isNotBlank() }?.let { ProviderExtLookup.Known(it) } ?: ProviderExtLookup.Unknown },
+            onFailure = { ProviderExtLookup.Temporary(it.message ?: "Couldn't reach the provider") },
+        )
     }
 
     /** The chosen copy's current link and headers, or why it failed. Runs on the worker thread. */

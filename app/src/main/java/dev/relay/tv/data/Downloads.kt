@@ -60,6 +60,21 @@ data class Download(
      */
     fun providerExtOr(fromLibrary: String?): String =
         providerExt.ifBlank { fromLibrary?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() } ?: ext }
+
+    /**
+     * Falling back from a chosen copy to the provider's: the container to ask the provider for, and the one to save
+     * as [providerExt]. Null while the lookup failed in a way that may pass (try again later). Only a container the
+     * library or the provider confirmed is ever saved; when the provider simply doesn't say, the request uses [ext]
+     * but nothing is saved, so a later lookup can still correct it.
+     */
+    fun providerFallback(lookup: ProviderExtLookup): Pair<String, String>? {
+        if (providerExt.isNotBlank()) return providerExt to providerExt
+        return when (lookup) {
+            is ProviderExtLookup.Known -> lookup.ext.trim().trimStart('.').takeIf { it.isNotEmpty() }?.let { it to it } ?: (ext to "")
+            ProviderExtLookup.Unknown -> ext to ""
+            is ProviderExtLookup.Temporary -> null
+        }
+    }
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
     val fraction: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
@@ -344,6 +359,15 @@ class NotificationThrottle(private val minGapMs: Long = 1_000L) {
 }
 
 /** The order and timing of tries after a broken connection: 2, 4, 8, 16, 30 seconds. */
+/** What the library or the provider says about a title's own container (see [Download.providerFallback]). */
+sealed interface ProviderExtLookup {
+    data class Known(val ext: String) : ProviderExtLookup
+    /** The provider answered but names no container. */
+    data object Unknown : ProviderExtLookup
+    /** The provider couldn't be asked just now (no network, a timeout, a paused request). */
+    data class Temporary(val reason: String) : ProviderExtLookup
+}
+
 object DownloadRetry {
     const val MAX_TRIES = 5
     fun delayMs(attempt: Int): Long = minOf(30_000L, 2_000L shl attempt.coerceIn(0, 4))

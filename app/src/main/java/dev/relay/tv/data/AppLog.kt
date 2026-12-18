@@ -108,11 +108,14 @@ object AppLog {
         synchronized(ring) { ring.clear() }
     }
 
-    /** One text bundle for sharing: device header, last crash, saved logs (or the in-memory buffer). */
-    fun bundle(ctx: Context): File {
-        val out = File(ctx.cacheDir, "share").apply { mkdirs() }.resolve("relay-logs.txt")
+    /**
+     * The log bundle as text: device header, last crash, saved logs and this session. Built in memory, so callers
+     * that run at the same time (the phone page, Share logs, a diagnostic upload) never write over each other.
+     */
+    fun bundleText(): String {
         val saved = listOfNotNull(previous, current).filter { it.exists() }
-        out.printWriter().use { pw ->
+        val sw = java.io.StringWriter()
+        java.io.PrintWriter(sw).use { pw ->
             pw.println("Relay ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             pw.println("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             pw.println("Created: ${Date()}")
@@ -136,7 +139,39 @@ object AppLog {
             pw.println("\n===== This session, including detail lines =====")
             recent().forEach { pw.println(redact(it)) }
         }
+        return sw.toString()
+    }
+
+    /** [bundleText] as UTF-8, for sending without touching a file (the phone page). */
+    fun bundleBytes(): ByteArray = bundleText().toByteArray(Charsets.UTF_8)
+
+    /**
+     * [bundleText] in a file of its own for sharing with another app: a fresh name for every call, written to a
+     * temporary file and renamed, so two shares at once never see each other's half-written file. Bundles older
+     * than [BUNDLE_KEEP_MS] are deleted (the newest few are always kept, for a share still being read).
+     */
+    fun bundle(ctx: Context): File {
+        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+        pruneBundles(dir, System.currentTimeMillis())
+        val name = "relay-logs-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(8)}.txt"
+        val out = File(dir, name)
+        val tmp = File(dir, "$name.tmp")
+        try {
+            tmp.writeText(bundleText())
+            if (!tmp.renameTo(out)) throw java.io.IOException("Couldn't save the log bundle")
+        } finally {
+            tmp.delete()
+        }
         return out
+    }
+
+    private const val BUNDLE_KEEP_MS = 60 * 60_000L
+    private const val BUNDLE_KEEP_NEWEST = 3
+
+    /** Deletes old log bundles in [dir]: older than [BUNDLE_KEEP_MS], except the newest [BUNDLE_KEEP_NEWEST]. */
+    internal fun pruneBundles(dir: File, now: Long) {
+        val bundles = dir.listFiles { f -> f.name.startsWith("relay-logs") }.orEmpty().sortedByDescending { it.lastModified() }
+        bundles.drop(BUNDLE_KEEP_NEWEST).filter { now - it.lastModified() > BUNDLE_KEEP_MS }.forEach { it.delete() }
     }
 
     fun redact(s: String): String {

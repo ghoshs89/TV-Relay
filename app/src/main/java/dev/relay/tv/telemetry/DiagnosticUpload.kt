@@ -87,8 +87,8 @@ object DiagnosticUpload {
         val endpoint = TelemetryLogic.cleanEndpoint(BuildConfig.TELEMETRY_URL)
         if (endpoint.isEmpty()) throw IOException("Diagnostic upload isn't configured in this build.")
         val logText = withContext(Dispatchers.IO) {
-            val file = AppLog.bundle(app)
-            val raw = file.readText(Charsets.UTF_8)
+            // In memory: no shared file that Share logs or the phone page could be writing at the same time.
+            val raw = AppLog.bundleText()
             val hosts = (app.store.account?.hosts.orEmpty() + app.api.account?.hosts.orEmpty()).distinct()
             scrubForUpload(raw, hosts, app.store.settings.xmltvUrl)
         }

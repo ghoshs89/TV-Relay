@@ -77,6 +77,27 @@ class TransientResolveTest {
         assertTrue(r is SourcesLookup.ResolveOutcome.Found)
     }
 
+    @Test fun aServerErrorWithAJsonErrorCodeIsStillTemporary() = runBlocking {
+        torbox = { MockResponse().setResponseCode(503).setBody("""{"success":false,"error":"DATABASE_ERROR","detail":"try later"}""") }
+        val r = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())
+        assertTrue("503 with an error code in the body is temporary, got $r", r is SourcesLookup.ResolveOutcome.TemporaryFailure)
+    }
+
+    @Test fun aTimeoutAnswerIsTemporary() = runBlocking {
+        torbox = { MockResponse().setResponseCode(408).setBody("""{"success":false,"error":"REQUEST_TIMEOUT","detail":"slow"}""") }
+        val r = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())
+        assertTrue("408 is temporary, got $r", r is SourcesLookup.ResolveOutcome.TemporaryFailure)
+    }
+
+    @Test fun aUsedUpMonthlyQuotaIsNotTemporary() = runBlocking {
+        torbox = { MockResponse().setResponseCode(429).setBody("""{"success":false,"error":"MONTHLY_LIMIT","detail":"limit"}""") }
+        val r = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())
+        assertTrue("a used-up quota stays until the viewer acts, got $r", r is SourcesLookup.ResolveOutcome.NotFound)
+        torbox = { MockResponse().setResponseCode(429).setBody("""{"success":false,"error":"ACTIVE_LIMIT","detail":"busy"}""") }
+        val busy = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())
+        assertTrue("all downloads busy passes by itself, got $busy", busy is SourcesLookup.ResolveOutcome.TemporaryFailure)
+    }
+
     @Test fun torBoxFailureKinds() {
         assertTrue(SourcesLookup.isTransient(TorBoxClient.Failure.Unreachable))
         assertTrue(SourcesLookup.isTransient(TorBoxClient.Failure.RateLimited(30)))
@@ -86,6 +107,10 @@ class TransientResolveTest {
         assertFalse(SourcesLookup.isTransient(TorBoxClient.Failure.BadKey))
         assertFalse(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("MONTHLY_LIMIT", "")))
         assertFalse(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("HTTP 404", "")))
+        assertTrue(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("UNKNOWN_ERROR", "", 502)))
+        assertTrue(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("REQUEST_TIMEOUT", "", 408)))
+        assertFalse(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("DAILY_BANDWIDTH_LIMIT_EXCEEDED", "", 429)))
+        assertFalse(SourcesLookup.isTransient(TorBoxClient.Failure.Refused("DOWNLOAD_TOO_LARGE", "", 400)))
     }
 
     @Test fun anImdbLookupThatTimesOutIsTemporaryNotNotFound() = runBlocking {

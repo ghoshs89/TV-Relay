@@ -196,12 +196,14 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             DownloadCenter.accountId() != d.accountId || DownloadCenter.get(d.key)?.localId != d.localId ||
             DownloadCenter.get(d.key)?.state != Download.FAILED
         ) return
-        val providerExt = if (d.providerExt.isNotBlank()) d.providerExt
-        else movie?.ext ?: (series?.let { app.suggestions.episodesOf(it.id) }
-            ?.firstOrNull { it.id == d.streamId }?.ext ?: d.ext)
+        // Only a container the library confirms is saved as the provider's; otherwise the request uses what the
+        // download has and nothing is saved, so a later lookup can still correct it.
+        val known = d.providerExt.ifBlank {
+            movie?.ext ?: series?.let { app.suggestions.episodesOf(it.id) }?.firstOrNull { it.id == d.streamId }?.ext.orEmpty()
+        }
         val replacement = d.copy(
-            source = source, match = null, sourceLabel = label, providerExt = providerExt,
-            ext = if (source == null) providerExt else dev.relay.tv.data.DownloadNames.extensionOf(source.fileName, "mkv"),
+            source = source, match = null, sourceLabel = label, providerExt = known,
+            ext = if (source == null) known.ifBlank { d.ext } else dev.relay.tv.data.DownloadNames.extensionOf(source.fileName, "mkv"),
         )
         if (DownloadCenter.enqueue(ctx, listOf(replacement), retryExisting = true) == DownloadCenter.Start.QUEUED) onDismiss()
     }

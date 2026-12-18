@@ -1342,6 +1342,11 @@ class PlayerActivity : ComponentActivity() {
         playLive(target)
     }
 
+    /** Makes the account server that [url] is on the preferred one (see [dev.relay.tv.data.XtreamApi.preferHost]). */
+    private fun preferServerOf(url: String) {
+        dev.relay.tv.data.HostOrder.accountHostOf(url, app.api.account?.hosts.orEmpty())?.let(app.api::preferHost)
+    }
+
     private fun playLive(index: Int, playlistUrl: String? = null, keepRetries: Boolean = false) {
         handler.removeCallbacks(retryLiveRunnable)
         handler.removeCallbacks(clearLiveRetries)
@@ -1374,9 +1379,6 @@ class PlayerActivity : ComponentActivity() {
         val maxBytes = if (!s.timeshift || s.timeshiftMaxMb <= 0) 0L else s.timeshiftMaxMb.toLong() * 1024L * 1024L
         // An HLS source plays directly. Only MPEG-TS candidates go to the recorder.
         if (maxBytes > 0L && item.key !in tsDisabled && liveUrls.firstOrNull()?.let { !isHlsSource(it) } == true) {
-            val matchAccountHost: (String) -> String? = { url ->
-                app.api.account?.hosts?.firstOrNull { url.startsWith(it.trimEnd('/') + "/") }
-            }
             val ts = TimeshiftBuffer(
                 TimeshiftBuffer.sessionDir(cacheDir), app.http, liveUrls.filterNot(::isHlsSource),
                 s.userAgent.ifBlank { "RelayTV/1.0" }, s.timeshiftMinutes,
@@ -1384,7 +1386,7 @@ class PlayerActivity : ComponentActivity() {
                 // The server that delivered the stream becomes the preferred one (saved and logged like any other
                 // switch). A channel's own stream failing says nothing about the server's API, so it never marks the
                 // server as failing for the guide and library: one dead channel no longer demotes a working server.
-                onHostAnswered = { url, _ -> matchAccountHost(url)?.let(app.api::preferHost) },
+                onHostAnswered = { url, _ -> preferServerOf(url) },
             )
             timeshift = ts
             ts.start()
@@ -1686,6 +1688,10 @@ class PlayerActivity : ComponentActivity() {
                 previousSource = null
                 playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
+                // Live, played directly, on another server than the first: later channels start on the one that
+                // works instead of waiting out the dead one each time. The earlier server isn't marked as failing
+                // (one channel's stream says nothing about the server's guide and library).
+                if (req.live && timeshift == null && hostAttempt > 0) liveUrls.getOrNull(hostAttempt)?.let(::preferServerOf)
                 val activeUrl = timeshift?.activeUrl
                     ?: currentItem()?.let { (if (req.live && liveUrls.isNotEmpty()) liveUrls else urlsFor(it)).getOrNull(hostAttempt) }
                 AppLog.d("Player", "Ready: ${currentItem()?.title} via ${hostOf(activeUrl)}")

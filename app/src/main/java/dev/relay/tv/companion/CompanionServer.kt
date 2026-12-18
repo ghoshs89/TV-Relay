@@ -103,7 +103,7 @@ class CompanionServer(
         try {
             s.use { sock ->
                 sock.soTimeout = HEAD_TIMEOUT_MS
-                val raw = LanHttp.Deadline(sock.getInputStream(), HEAD_TIMEOUT_MS.toLong())
+                val raw = LanHttp.Deadline(sock.getInputStream(), HEAD_TIMEOUT_MS.toLong(), socket = sock, readTimeoutMs = HEAD_TIMEOUT_MS)
                 val input = BufferedInputStream(raw)
                 val head = LanHttp.readHead(input) ?: return
                 // Pairing paths need no code, so they get nothing unless this screen is waiting to join, and only
@@ -116,7 +116,7 @@ class CompanionServer(
                 // The body gets a longer limit than the headers, but still a limit: a client can't hold a slot by
                 // sending a byte just inside each read timeout.
                 raw.extend(if (head.path.startsWith("/pair/")) PAIR_DEADLINE_MS else BODY_DEADLINE_MS)
-                sock.soTimeout = BODY_TIMEOUT_MS
+                raw.readTimeoutMs = BODY_TIMEOUT_MS
                 val req = LanHttp.finish(sock, input, head, maxBody) ?: return
                 route(sock, req.method, req.path, req.body)
             }
@@ -240,10 +240,10 @@ class CompanionServer(
             }
 
             method == "GET" && action == "logs" -> {
-                // Built on this connection's thread: the bundle reads and writes up to a megabyte of files, which
-                // would hold up the TV's screen (and could time out) on the main thread.
+                // Built in memory on this connection's thread: no shared file that another download or Share logs
+                // could be writing at the same time, and nothing that holds up the TV's screen.
                 AppLog.i("Companion", "Logs downloaded to a phone")
-                val text = AppLog.bundle(RelayApp.instance).readBytes()
+                val text = AppLog.bundleBytes()
                 respond(
                     sock, 200, "text/plain; charset=utf-8", text,
                     extra = "Content-Disposition: attachment; filename=\"relay-logs.txt\"\r\n",

@@ -21,6 +21,10 @@ object HostOrder {
         else -> !vpnOn
     }
 
+    /** The account server [url] is on (its address starts with the server's), or null for another address. */
+    fun accountHostOf(url: String, hosts: List<String>): String? =
+        hosts.firstOrNull { h -> h.isNotBlank() && url.startsWith(h.trimEnd('/') + "/") }
+
     fun order(
         hosts: List<String>,
         netOf: (String) -> HostNet,

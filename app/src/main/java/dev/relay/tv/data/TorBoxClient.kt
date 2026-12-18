@@ -48,7 +48,12 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
          * `ACTIVE_LIMIT`, `MONTHLY_LIMIT`, `COOLDOWN_LIMIT`, `DAILY_BANDWIDTH_LIMIT_EXCEEDED` (all 429, but not "wait N
          * seconds"), `DOWNLOAD_TOO_LARGE` and other refusals, with TorBox's own words.
          */
-        data class Refused(val code: String?, val detail: String) : Failure
+        data class Refused(
+            val code: String?,
+            val detail: String,
+            /** The HTTP status TorBox answered with, when it answered; decides whether it may pass by itself. */
+            val httpStatus: Int? = null,
+        ) : Failure
         data object Unreachable : Failure
     }
 
@@ -237,13 +242,13 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
                 val detail = (json.at("detail") as? JsonPrimitive)?.content ?: resp.message
                 when {
                     // Account limits also come as 429 but aren't "wait a few seconds"; the code says which.
-                    resp.code == 429 && error in LIMITS -> Result.Err(Failure.Refused(error, detail.take(200)))
+                    resp.code == 429 && error in LIMITS -> Result.Err(Failure.Refused(error, detail.take(200), resp.code))
                     resp.code == 429 -> Result.Err(Failure.RateLimited(resp.header("Retry-After")?.toIntOrNull()?.coerceIn(1, 3600) ?: 60))
                     resp.code == 401 -> Result.Err(Failure.BadKey)
                     error == "DOWNLOAD_NOT_CACHED" -> Result.Err(Failure.NotCached)
                     resp.code == 403 -> Result.Err(Failure.NotAllowed(detail))
-                    !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200)))
-                    json !is JsonObject -> Result.Err(Failure.Refused("BAD_RESPONSE", "Unexpected non-JSON response"))
+                    !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200), resp.code))
+                    json !is JsonObject -> Result.Err(Failure.Refused("BAD_RESPONSE", "Unexpected non-JSON response", resp.code))
                     else -> Result.Ok(read(json.at("data") ?: JsonObject(emptyMap())))
                 }
             }

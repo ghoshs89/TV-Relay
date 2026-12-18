@@ -812,11 +812,17 @@ class SourcesLookup(
          */
         fun isTransient(f: TorBoxClient.Failure): Boolean = when (f) {
             TorBoxClient.Failure.Unreachable, is TorBoxClient.Failure.RateLimited -> true
-            is TorBoxClient.Failure.Refused ->
-                f.code in setOf("ACTIVE_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_METADATA_ERROR", "DOWNLOAD_SERVER_OFFLINE") ||
-                    f.code?.startsWith("HTTP 5") == true
+            is TorBoxClient.Failure.Refused -> when {
+                // A server error or a timeout passes by itself, whatever code TorBox put in the body.
+                f.httpStatus == 408 || f.httpStatus in 500..599 -> true
+                // 429 carries an account limit: busy (ACTIVE_LIMIT, COOLDOWN_LIMIT) passes, the daily or monthly
+                // quota doesn't.
+                else -> f.code in TRANSIENT_CODES || f.code == "HTTP 408" || f.code?.startsWith("HTTP 5") == true
+            }
             else -> false
         }
+
+        private val TRANSIENT_CODES = setOf("ACTIVE_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_METADATA_ERROR", "DOWNLOAD_SERVER_OFFLINE")
 
         fun messageFor(f: TorBoxClient.Failure): String = when (f) {
             TorBoxClient.Failure.BadKey -> "TorBox didn't accept the saved key. Sign in again in Settings."
