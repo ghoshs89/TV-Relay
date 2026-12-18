@@ -8,13 +8,13 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.relay.tv.MainActivity
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,12 +49,10 @@ class DeviceReportDialogTest {
             fun focusedOn(text: String) = compose.onAllNodes(isFocused() and hasAnyDescendant(hasText(text)), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
             val close = compose.onNodeWithText("Close")
-            // The dialog puts focus on Close once its window has focus; this only records whether that happened in
-            // time, the reachability check below starts from Close either way.
-            val initial = runCatching { compose.waitUntil(5_000) { focusedOn("Close") }; true }.getOrDefault(false)
-            android.util.Log.i("RelayTest", "Device report: initial focus on Close = $initial")
-            if (!initial) close.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
-            compose.waitUntil(3_000) { focusedOn("Close") }
+            // The dialog itself must put focus on Close when it opens (InitialFocus allows itself up to a second);
+            // nothing in the test moves focus there.
+            val initial = runCatching { compose.waitUntil(3_000) { focusedOn("Close") }; true }.getOrDefault(false)
+            assertTrue("a freshly opened device report must put focus on Close", initial)
             repeat(rows.size) {
                 close.performKeyInput { pressKey(Key.DirectionDown) }
                 compose.waitForIdle()
