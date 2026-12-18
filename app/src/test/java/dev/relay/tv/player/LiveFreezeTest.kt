@@ -64,10 +64,67 @@ class LiveFreezeTest {
     }
 
     @Test
-    fun liveCatchesUpOnlyWhenTheViewerDidNotChooseToBeBehind() {
-        assertTrue(LiveCatchUp.shouldJump(behindSec = 16, playing = true, viewerShifted = false))
-        assertFalse(LiveCatchUp.shouldJump(15, true, false))
-        assertFalse("paused or gone back on purpose", LiveCatchUp.shouldJump(120, true, true))
-        assertFalse("paused", LiveCatchUp.shouldJump(120, false, false))
+    fun liveCatchesUpOnlyAfterAStallTheViewerDidNotChoose() {
+        assertTrue(LiveCatchUp.shouldJump(behindSec = 16, playing = true, viewerShifted = false, rebuffered = true))
+        assertFalse(LiveCatchUp.shouldJump(15, true, false, true))
+        assertFalse("paused or gone back on purpose", LiveCatchUp.shouldJump(120, true, true, true))
+        assertFalse("paused", LiveCatchUp.shouldJump(120, false, false, true))
+        // After going back to live a long way into the buffer, the estimate drifts with the average bitrate: with no
+        // stall since, a large "behind" figure is not a lag and must not restart the stream.
+        assertFalse("no stall since playback was placed", LiveCatchUp.shouldJump(40, true, false, false))
+    }
+
+    @Test
+    fun aStillOrSlideChannelNeverArmsTheFrozenPictureWatch() {
+        val watch = FrozenPictureWatch(clock = clock)
+        // A radio channel's logo: a new frame every 3 s for two minutes. Never "frozen", never reconnected.
+        var frames = 0
+        for (t in 0..120) {
+            now = 1_000L + t * 1_000L
+            if (t % 3 == 0) frames++
+            assertFalse("sparse video at t=$t s must not count as frozen", watch.tick(true, frames))
+        }
+        assertEquals(0, watch.fires)
+    }
+
+    @Test
+    fun aFrozenPictureReconnectsAtMostTwicePerChannelEvenThoughReadyComesBetween() {
+        val watch = FrozenPictureWatch(clock = clock)
+        var frames = 0
+        fun play(seconds: Int) {
+            repeat(seconds) { now += 1_000; frames += 25; watch.tick(true, frames) }
+        }
+        fun freeze(): Boolean {
+            var fired = false
+            repeat(8) { now += 1_000; if (watch.tick(true, frames)) fired = true }
+            return fired
+        }
+        now = 1_000
+        play(3); assertTrue("first freeze is caught", freeze())
+        watch.reset() // the reconnect reaches READY
+        play(3); assertTrue("second freeze is caught", freeze())
+        watch.reset()
+        play(3); assertFalse("third: the watch has given up on this channel", freeze())
+        assertTrue(watch.off)
+        watch.newChannel()
+        play(3); assertTrue("another channel is watched again", freeze())
+    }
+
+    @Test
+    fun timedRetriesBackOffAndStop() {
+        now = 1_000
+        val backoff = RetryBackoff(clock, firstMs = 15_000, maxMs = 60_000, maxTries = 3)
+        assertTrue(backoff.mayTry("ep:2"))
+        backoff.failed("ep:2")
+        now = 2_000; assertFalse("not again a second later", backoff.mayTry("ep:2"))
+        now = 16_000; assertTrue(backoff.mayTry("ep:2"))
+        backoff.failed("ep:2")
+        now = 31_000; assertFalse("the wait doubled to 30 s", backoff.mayTry("ep:2"))
+        now = 46_000; assertTrue(backoff.mayTry("ep:2"))
+        backoff.failed("ep:2")
+        now = 1_000_000; assertFalse("three tries and no more", backoff.mayTry("ep:2"))
+        assertTrue("another episode starts afresh", backoff.mayTry("ep:3"))
+        backoff.forget()
+        assertTrue(backoff.mayTry("ep:2"))
     }
 }

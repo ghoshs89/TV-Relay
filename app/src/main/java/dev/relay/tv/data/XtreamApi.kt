@@ -51,6 +51,16 @@ class XtreamApi(
     /** Forgets paused requests, so the next of each is tried at once (a refresh asked for by hand). */
     fun clearPausedRequests() = breaker.clear()
 
+    /**
+     * Makes [h] (one of the account's servers) the preferred one, as a successful request would: saved and logged
+     * through [onHostChanged]. Used when a live stream was delivered by [h].
+     */
+    fun preferHost(h: String) {
+        if (account?.hosts?.contains(h) != true || host == h) return
+        host = h
+        onHostChanged?.invoke(h)
+    }
+
     /** Which provider a pause belongs to: its servers and user name, never the password. */
     private fun scopeOf(acc: Account) = acc.hosts.joinToString(",") + "|" + acc.username
 
@@ -88,6 +98,10 @@ class XtreamApi(
                 }
             }
             var last: Exception? = null
+            // Whether any server answered (a status or a body) and still failed. Only that says something about
+            // this request; when none could be reached the network is down, and pausing the request would keep
+            // guides and details empty for minutes after it came back.
+            var answeredAndFailed = false
             var stage: Int = HostHealth.CONNECTING
             var httpCode: Int = 0
             for ((i, h) in hosts.withIndex()) {
@@ -126,11 +140,12 @@ class XtreamApi(
                     else AppLog.w("Api", "${action ?: "login"} failed on $h", e)
                     // Only what says something about the whole server puts it at the back of the queue.
                     if (HostHealth.isServerFailure(params["action"], stage, httpCode)) health.failed(h, e)
+                    if (stage != HostHealth.CONNECTING) answeredAndFailed = true
                     last = e
                 }
             }
             // Logs one line itself when this pauses the action.
-            if (itemAction) breaker.everyServerFailed(scope, action!!)
+            if (itemAction && answeredAndFailed) breaker.everyServerFailed(scope, action!!)
             throw last ?: IOException("No server answered")
         }
 

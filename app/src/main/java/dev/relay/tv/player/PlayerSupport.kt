@@ -94,6 +94,14 @@ class RelayRenderersFactory(
     ) {
         val videoMode = if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) EXTENSION_RENDERER_MODE_OFF else EXTENSION_RENDERER_MODE_ON
         super.buildVideoRenderers(context, videoMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+        // FFmpeg says "handled" for any picture size, which beats the device decoder's "beyond its stated limits"
+        // (common for 4K cinema crops, high HEVC levels and H.264 High 10 that TVs play fine): Media3 would pick
+        // software decoding for 4K. Above 1080p it now says "beyond limits" too, so the device decoder (listed
+        // first) wins; a format the device can't decode at all still falls back to FFmpeg.
+        for (i in out.indices) {
+            val r = out[i]
+            if (r is io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer) out[i] = SoftwareVideoCapped(r)
+        }
     }
 
     override fun buildAudioSink(
@@ -281,4 +289,48 @@ object PlaybackSources {
 
     /** True for an address on this device's own storage. */
     fun isLocal(url: String?): Boolean = url != null && (url.startsWith("file:", ignoreCase = true) || url.startsWith("content:", ignoreCase = true))
+}
+
+
+/** Picture sizes Relay's software (FFmpeg) video decoder is offered for; see [RelayRenderersFactory.buildVideoRenderers]. */
+object SoftwareVideoCap {
+    const val MAX_WIDTH = 1920
+    const val MAX_HEIGHT = 1088
+
+    /** Larger than 1080p in either direction (portrait video too); an unknown size isn't. */
+    fun exceeds(width: Int, height: Int): Boolean {
+        if (width <= 0 || height <= 0) return false
+        val long = maxOf(width, height)
+        val short = minOf(width, height)
+        return long > MAX_WIDTH || short > MAX_HEIGHT
+    }
+
+    /** [support] with its format part lowered to "exceeds capabilities" when it said "handled" for a picture over 1080p. */
+    @OptIn(UnstableApi::class)
+    fun cap(support: Int, width: Int, height: Int): Int {
+        if (!exceeds(width, height)) return support
+        if (androidx.media3.exoplayer.RendererCapabilities.getFormatSupport(support) != androidx.media3.common.C.FORMAT_HANDLED) return support
+        return androidx.media3.exoplayer.RendererCapabilities.create(
+            androidx.media3.common.C.FORMAT_EXCEEDS_CAPABILITIES,
+            androidx.media3.exoplayer.RendererCapabilities.getAdaptiveSupport(support),
+            androidx.media3.exoplayer.RendererCapabilities.getTunnelingSupport(support),
+        )
+    }
+}
+
+/** The FFmpeg video renderer, reporting pictures over 1080p as beyond its limits (see [SoftwareVideoCap]). */
+@OptIn(UnstableApi::class)
+private class SoftwareVideoCapped(inner: androidx.media3.exoplayer.Renderer) : androidx.media3.exoplayer.ForwardingRenderer(inner) {
+    private val innerCaps = inner.capabilities
+    private val caps = object : androidx.media3.exoplayer.RendererCapabilities {
+        override fun getName(): String = innerCaps.name
+        override fun getTrackType(): Int = innerCaps.trackType
+        override fun supportsFormat(format: androidx.media3.common.Format): Int =
+            SoftwareVideoCap.cap(innerCaps.supportsFormat(format), format.width, format.height)
+        override fun supportsMixedMimeTypeAdaptation(): Int = innerCaps.supportsMixedMimeTypeAdaptation()
+        override fun setListener(listener: androidx.media3.exoplayer.RendererCapabilities.Listener) = innerCaps.setListener(listener)
+        override fun clearListener() = innerCaps.clearListener()
+    }
+
+    override fun getCapabilities(): androidx.media3.exoplayer.RendererCapabilities = caps
 }

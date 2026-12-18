@@ -1197,7 +1197,12 @@ class PlayerActivity : ComponentActivity() {
             val shouldMove = player.playbackState == Player.STATE_READY && player.playWhenReady && firstFrameSeen &&
                 player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
             val frames = player.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount }
-            if (frozenWatch.tick(shouldMove, frames)) onStall("frozen picture")
+            if (frozenWatch.tick(shouldMove, frames)) {
+                if (frozenWatch.off) {
+                    AppLog.w("Player", "Picture froze ${frozenWatch.fires} times on this channel; not reconnecting for a still picture again")
+                }
+                onStall("frozen picture")
+            }
         }
     }
 
@@ -1349,8 +1354,11 @@ class PlayerActivity : ComponentActivity() {
         liveStalls = 0
         liveReady = false
         liveWatch.reset()
-        frozenWatch.reset()
+        // Another channel or version is watched afresh; a retry of the same one keeps its frozen-picture count.
+        if (keepRetries) frozenWatch.reset() else frozenWatch.newChannel()
         if (!keepRetries) liveFreezes.clear()
+        tsReadySinceAnchor = false
+        tsRebuffered = false
         freezeStartedAt = 0L
         viewerShifted = false
         bufferCapLogged = false
@@ -1373,17 +1381,10 @@ class PlayerActivity : ComponentActivity() {
                 TimeshiftBuffer.sessionDir(cacheDir), app.http, liveUrls.filterNot(::isHlsSource),
                 s.userAgent.ifBlank { "RelayTV/1.0" }, s.timeshiftMinutes,
                 maxBytes = maxBytes,
-                onHostAnswered = { url, ms ->
-                    matchAccountHost(url)?.let { h ->
-                        app.api.health.answered(h, ms)
-                        app.api.host = h
-                    }
-                },
-                onHostFailed = { url, err ->
-                    matchAccountHost(url)?.let { h ->
-                        app.api.health.failed(h, err)
-                    }
-                },
+                // The server that delivered the stream becomes the preferred one (saved and logged like any other
+                // switch). A channel's own stream failing says nothing about the server's API, so it never marks the
+                // server as failing for the guide and library: one dead channel no longer demotes a working server.
+                onHostAnswered = { url, _ -> matchAccountHost(url)?.let(app.api::preferHost) },
             )
             timeshift = ts
             ts.start()
@@ -1476,17 +1477,23 @@ class PlayerActivity : ComponentActivity() {
     private fun tsPlayAt(target: Long) {
         val item = currentItem() ?: return
         tsOffset = target
+        tsReadySinceAnchor = false
+        tsRebuffered = false
         player.setMediaSource(tsSource.createMediaSource(tsItem(item, target)))
         player.prepare()
         player.play()
         updateTsBar()
     }
 
+    /** Playback in the pause buffer reached READY since it was last placed, and has stalled since (see [LiveCatchUp]). */
+    private var tsReadySinceAnchor = false
+    private var tsRebuffered = false
+
     /** After rebuffering has left live playback far behind (and not by the viewer's choice), jump back near live. */
     private fun catchUpWithLive() {
         if (timeshift == null || !::player.isInitialized) return
         val behind = tsBehindSec()
-        if (LiveCatchUp.shouldJump(behind, player.isPlaying, viewerShifted)) {
+        if (LiveCatchUp.shouldJump(behind, player.isPlaying, viewerShifted, tsRebuffered)) {
             AppLog.i("Player", "Live fell $behind s behind after rebuffering; catching up")
             tsGoLive()
         }
@@ -1673,7 +1680,9 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_BUFFERING && tsReadySinceAnchor && player.playWhenReady) tsRebuffered = true
             if (state == Player.STATE_READY) {
+                tsReadySinceAnchor = true
                 previousSource = null
                 playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
@@ -1933,6 +1942,7 @@ class PlayerActivity : ComponentActivity() {
     private var upNextBingeFor: String? = null
     private var upNextBingeJob: Job? = null
     private var bingeGeneration = 0L
+    private val bingeBackoff = RetryBackoff({ SystemClock.elapsedRealtime() })
     private val automaticBingeItems = mutableMapOf<Int, PlayItem>()
 
     private fun currentTitleRef(item: PlayItem): dev.relay.tv.data.TitleRef? = when (item.kind) {
@@ -1954,6 +1964,8 @@ class PlayerActivity : ComponentActivity() {
         if (binge.bingeGroup.isNullOrBlank() || binge.addonId.isNullOrBlank()) return
         val stamp = "${next.key}|${binge.bingeGroup}|${binge.addonId}"
         if (upNextBingeFor == stamp) return
+        // A lookup that failed waits 15 s, then 30, then 60, and stops after four tries (not every second).
+        if (!bingeBackoff.mayTry(stamp)) return
         upNextBingeFor = stamp
         upNextBingeJob?.cancel()
         val generation = bingeGeneration
@@ -2013,6 +2025,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
                         upNextBingeFor = null
+                        bingeBackoff.failed(stamp)
                         AppLog.d("Sources", "Binge prefetch temporary failure for ${next.key}: ${outcome.reason}")
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
@@ -2022,7 +2035,10 @@ class PlayerActivity : ComponentActivity() {
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                if (generation == bingeGeneration) upNextBingeFor = null
+                if (generation == bingeGeneration) {
+                    upNextBingeFor = null
+                    bingeBackoff.failed(stamp)
+                }
                 AppLog.w("Sources", "Binge prefetch failed for ${next.key}", e)
             }
         }
@@ -2411,6 +2427,7 @@ class PlayerActivity : ComponentActivity() {
             bingeGeneration++
             upNextBingeJob?.cancel()
             upNextBingeFor = null
+            bingeBackoff.forget()
             val updated = req.items.toMutableList()
             for (i in (target.index + 1) until updated.size) {
                 val original = automaticBingeItems.remove(i)?.takeIf { it.key == updated[i].key }

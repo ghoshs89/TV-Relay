@@ -39,7 +39,6 @@ class TimeshiftBuffer(
     firstDataTimeoutMs: Long = RecorderPolicy.FIRST_DATA_TIMEOUT_MS,
     private val maxBytes: Long = HARD_CAP,
     private val onHostAnswered: (url: String, connectMs: Long) -> Unit = { _, _ -> },
-    private val onHostFailed: (url: String, error: Throwable) -> Unit = { _, _ -> },
 ) {
     // A connection that sends nothing for this long is treated as failed.
     private val http = client.newBuilder().readTimeout(firstDataTimeoutMs, TimeUnit.MILLISECONDS).build()
@@ -109,7 +108,6 @@ class TimeshiftBuffer(
     private fun record() {
         val policy = RecorderPolicy(urls.size, clock)
         val buf = ByteArray(64 * 1024)
-        val pendingZeroByteFailures = LinkedHashMap<String, Throwable>()
         while (!closed) {
             val url = urls[policy.host % urls.size]
             val began = clock()
@@ -133,12 +131,6 @@ class TimeshiftBuffer(
                         if (n > 0 && bytes == 0L) {
                             activeUrl = url
                             onHostAnswered(url, (clock() - began).coerceAtLeast(0L))
-                            if (pendingZeroByteFailures.isNotEmpty()) {
-                                for ((failedUrl, err) in pendingZeroByteFailures) {
-                                    if (failedUrl != url) onHostFailed(failedUrl, err)
-                                }
-                                pendingZeroByteFailures.clear()
-                            }
                         }
                         append(buf, n)
                         bytes += n
@@ -147,9 +139,6 @@ class TimeshiftBuffer(
             } catch (e: Exception) {
                 if (closed) break
                 error = true
-                if (bytes == 0L && url !in pendingZeroByteFailures) {
-                    pendingZeroByteFailures[url] = e
-                }
                 AppLog.w("Timeshift", "Connection to ${hostOf(url)} failed after ${bytes / 1024} KB", e)
             }
             if (closed) break

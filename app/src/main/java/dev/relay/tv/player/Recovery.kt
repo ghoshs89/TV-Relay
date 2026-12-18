@@ -144,36 +144,88 @@ object TimeshiftSupport {
  * A live picture that stopped while the player still says it is playing (the decoder gets nothing, the stream sent
  * only sound, or the server keeps the connection open without video). [tick] gets whether the picture should be
  * moving and the count of frames drawn so far; it returns true once that count hasn't moved for [limitMs].
+ *
+ * It only watches a picture it has seen move at a real rate: [armFrames] frames within [armWindowMs]. A channel
+ * whose video is a still logo or a slide every few seconds (radio, info channels) never arms, so it is never taken
+ * for frozen and reconnected over and over, cutting its sound. After [maxFires] frozen pictures on one channel it
+ * stops watching that channel; [newChannel] starts afresh, while [reset] (a reconnect, READY) keeps the count.
  */
-class FrozenPictureWatch(private val limitMs: Long = LIMIT_MS, private val clock: () -> Long) {
+class FrozenPictureWatch(
+    private val limitMs: Long = LIMIT_MS,
+    private val armFrames: Int = ARM_FRAMES,
+    private val armWindowMs: Long = ARM_WINDOW_MS,
+    private val maxFires: Int = MAX_FIRES,
+    private val clock: () -> Long,
+) {
+    constructor(clock: () -> Long) : this(LIMIT_MS, ARM_FRAMES, ARM_WINDOW_MS, MAX_FIRES, clock)
+
+    private var armed = false
+    private var baseFrames = -1
+    private var baseAt = 0L
     private var last = -1
     private var since = 0L
 
+    /** Frozen pictures caught on this channel. */
+    var fires = 0
+        private set
+
+    /** Gave up on this channel: its picture froze [maxFires] times, so another reconnect wouldn't help. */
+    val off: Boolean get() = fires >= maxFires
+
     fun tick(shouldMove: Boolean, framesDrawn: Int?): Boolean {
+        if (off) return false
         if (!shouldMove || framesDrawn == null) {
             reset()
             return false
         }
         val now = clock()
+        if (!armed) {
+            if (baseFrames < 0 || framesDrawn < baseFrames || now - baseAt >= armWindowMs) {
+                baseFrames = framesDrawn
+                baseAt = now
+                return false
+            }
+            if (framesDrawn - baseFrames >= armFrames) {
+                armed = true
+                last = framesDrawn
+                since = now
+            }
+            return false
+        }
         if (framesDrawn != last) {
             last = framesDrawn
             since = now
             return false
         }
         if (now - since >= limitMs) {
-            since = now
+            fires++
+            reset()
             return true
         }
         return false
     }
 
+    /** Watch again from scratch on this channel (after a reconnect or a pause); the frozen count stays. */
     fun reset() {
+        armed = false
+        baseFrames = -1
+        baseAt = 0L
         last = -1
         since = 0L
     }
 
+    /** Another channel, or another version of it. */
+    fun newChannel() {
+        reset()
+        fires = 0
+    }
+
     companion object {
         const val LIMIT_MS = 5_000L
+        /** About 2 frames a second over [ARM_WINDOW_MS]: real video, not a still that changes now and then. */
+        const val ARM_FRAMES = 10
+        const val ARM_WINDOW_MS = 5_000L
+        const val MAX_FIRES = 2
     }
 }
 
@@ -204,6 +256,48 @@ object LiveCatchUp {
     /** Behind by more than this, without the viewer having paused or gone back, playback jumps forward. */
     const val BEHIND_SEC = 15
 
-    fun shouldJump(behindSec: Int, playing: Boolean, viewerShifted: Boolean): Boolean =
-        playing && !viewerShifted && behindSec > BEHIND_SEC
+    /**
+     * [rebuffered]: playback stalled since it was last placed in the buffer. Only a stall makes playback fall behind;
+     * without one, a growing "behind" figure is the estimate drifting (it divides by the recording's average rate,
+     * which moves over a long session), and jumping on it would restart a stream that is in fact at live.
+     */
+    fun shouldJump(behindSec: Int, playing: Boolean, viewerShifted: Boolean, rebuffered: Boolean): Boolean =
+        playing && !viewerShifted && rebuffered && behindSec > BEHIND_SEC
+}
+
+/**
+ * Spacing for a lookup that is tried again from a timer (the next episode's matching copy): at most [maxTries] tries
+ * per key, [firstMs] apart and doubling up to [maxMs], so a failing add-on or TMDB isn't asked every second.
+ */
+class RetryBackoff(
+    private val clock: () -> Long,
+    private val firstMs: Long = 15_000L,
+    private val maxMs: Long = 60_000L,
+    private val maxTries: Int = 4,
+) {
+    private var key: String? = null
+    private var tries = 0
+    private var nextAt = 0L
+
+    /** Whether [k] may be tried now: always for a new key, else once its wait is over and tries are left. */
+    fun mayTry(k: String): Boolean {
+        if (k != key) return true
+        return tries < maxTries && clock() >= nextAt
+    }
+
+    /** [k] failed: wait longer before the next try. */
+    fun failed(k: String) {
+        if (k != key) {
+            key = k
+            tries = 0
+        }
+        tries++
+        nextAt = clock() + minOf(maxMs, firstMs shl (tries - 1).coerceIn(0, 10))
+    }
+
+    fun forget() {
+        key = null
+        tries = 0
+        nextAt = 0L
+    }
 }
