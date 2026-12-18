@@ -52,6 +52,14 @@ data class Download(
     val providerExt: String = "",
 ) {
     fun effectiveProviderExt(): String = providerExt.ifBlank { ext }
+
+    /**
+     * The provider's container to ask for when falling back from a chosen copy: [providerExt], else what the
+     * library says ([fromLibrary]), and only as a last resort [ext] (a copy saved before [providerExt] existed
+     * carries the chosen file's extension there, which a strict server answers with 404).
+     */
+    fun providerExtOr(fromLibrary: String?): String =
+        providerExt.ifBlank { fromLibrary?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() } ?: ext }
     val done: Boolean get() = state == DONE
     val active: Boolean get() = state == QUEUED || state == RUNNING
     val fraction: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f

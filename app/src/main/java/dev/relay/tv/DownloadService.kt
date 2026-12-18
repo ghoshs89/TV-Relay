@@ -188,15 +188,27 @@ class DownloadService : Service() {
             // again on every start, since debrid links expire. The file keeps one identity across renewed links.
             val chosen = d.source ?: d.match
             if (chosen != null) {
-                when (val outcome = resolveChosen(app, d)) {
+                // A lookup that may pass (an add-on or TorBox down, a timeout) is tried again with the same backoff as a
+                // broken transfer, so a short outage never gives up the chosen copy or swaps a season's match.
+                var outcome = resolveChosen(app, d)
+                var tries = 1
+                while (outcome is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure && tries < DownloadRetry.MAX_TRIES) {
+                    AppLog.w("Downloads", "${d.key}: source lookup failed (try $tries of ${DownloadRetry.MAX_TRIES}): ${outcome.reason}")
+                    updateNotification(d, "Waiting for the source")
+                    if (!pause(DownloadRetry.delayMs(tries - 1)) { still() }) return
+                    outcome = resolveChosen(app, d)
+                    tries++
+                }
+                when (outcome) {
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.Found -> {
                         urls = listOf(outcome.play.url)
                         headers = outcome.play.headers
                         identity = dev.relay.tv.data.SourceQueries.identity(outcome.source.toSavedSource(chosen.imdbId))
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
-                        AppLog.w("Downloads", "${d.key}: temporary source lookup failure: ${outcome.reason}")
-                        changeRunning(id) { it.copy(state = Download.FAILED, error = outcome.reason) }
+                        AppLog.w("Downloads", "${d.key}: source lookup still failing after ${DownloadRetry.MAX_TRIES} tries: ${outcome.reason}")
+                        // The pick is kept: resuming tries the same copy again.
+                        changeRunning(id) { it.copy(state = Download.FAILED, error = "${outcome.reason} Resume to try again.") }
                         return
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
@@ -209,11 +221,13 @@ class DownloadService : Service() {
                         } else {
                             AppLog.i("Downloads", "${d.key}: no copy matching the season's pick; using the provider's copy")
                             val previous = d
+                            val providerExt = d.providerExtOr(providerExtFromLibrary(app, d))
                             if (!still()) return
                             d = changeRunning(id, durable = true) {
                                 it.copy(
                                     match = null,
-                                    ext = it.effectiveProviderExt(),
+                                    ext = providerExt,
+                                    providerExt = providerExt,
                                     file = "",
                                     partialUri = null,
                                     uri = null,
@@ -388,6 +402,36 @@ class DownloadService : Service() {
         }
         val who = if (identity != null) "The source" else "The provider"
         changeRunning(id) { it.copy(state = Download.FAILED, error = "$who could not finish the download") }
+    }
+
+    /** Sleeps [ms] in short steps; false as soon as [going] says the download stopped. */
+    private fun pause(ms: Long, going: () -> Boolean): Boolean {
+        var left = ms
+        while (left > 0) {
+            if (!going()) return false
+            Thread.sleep(minOf(left, 500L))
+            left -= 500L
+        }
+        return going()
+    }
+
+    /**
+     * The provider's own container for a download saved before [Download.providerExt] existed: the film's, or the
+     * episode's from the series' episode list (cached, else asked for). Null when the library doesn't say.
+     */
+    private fun providerExtFromLibrary(app: RelayApp, d: Download): String? {
+        if (d.providerExt.isNotBlank()) return null
+        if (d.kind != "episode") return d.streamId.toIntOrNull()?.let { app.catalog.movieById[it]?.ext }
+        val sid = d.seriesId ?: return null
+        val episodes = app.suggestions.episodesOf(sid) ?: try {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(10_000) { app.api.seriesInfo(sid).seasons.values.flatten() }
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        }
+        return episodes?.firstOrNull { it.id == d.streamId }?.ext
     }
 
     /** The chosen copy's current link and headers, or why it failed. Runs on the worker thread. */

@@ -340,7 +340,31 @@ class SourcesLookup(
     sealed interface Resolved {
         /** An address to play, with headers for it; never logged (see [SourceSecrets]). */
         data class Play(val url: String, val headers: Map<String, String>) : Resolved
-        data class Failed(val message: String) : Resolved
+        /** [transient]: TorBox couldn't be reached or asked to wait, so the same copy may open on a later try. */
+        data class Failed(val message: String, val transient: Boolean = false) : Resolved
+    }
+
+    /**
+     * A resolved copy for a saved or matched pick: the address, or null when the copy is really gone (not cached
+     * any more, the wrong key or plan, the file missing). A failure that may pass (TorBox unreachable, busy or rate
+     * limited) throws [java.io.IOException], so a download waits and tries again instead of giving the copy up.
+     */
+    private fun playOrNull(r: Resolved): Resolved.Play? = when (r) {
+        is Resolved.Play -> r
+        is Resolved.Failed -> if (r.transient) throw java.io.IOException(r.message) else null
+    }
+
+    /**
+     * The IMDb number to ask an add-on with. Null when Cinemeta answered that it doesn't know the title; a lookup
+     * that timed out throws [java.io.IOException], since the title may well be found on the next try.
+     */
+    private suspend fun imdbFor(query: Query, saved: String?): String? {
+        query.imdbId?.let { return it }
+        saved?.let { return it }
+        val c = cinemeta ?: return null
+        val found = withTimeoutOrNull(6_000) { c.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) ?: "" }
+            ?: throw java.io.IOException("Looking up the title's IMDb number timed out. Try again.")
+        return found.ifEmpty { null }
     }
 
     /** The address for a chosen source, asked for just before playing (TorBox links must be started within 3 hours). */
@@ -352,9 +376,13 @@ class SourcesLookup(
             is Source.Kind.TorBoxHash -> {
                 if (key.isBlank()) return Resolved.Failed("Sign in to TorBox to play this copy")
                 when (val added = torbox.add(key, k.infoHash, allowUncached = false)) {
-                    is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(added.failure))
+                    is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(added.failure), isTransient(added.failure))
                     is TorBoxClient.Result.Ok -> {
-                        val files = (torbox.files(key, added.value) as? TorBoxClient.Result.Ok)?.value.orEmpty()
+                        val files = when (val listed = torbox.files(key, added.value)) {
+                            is TorBoxClient.Result.Ok -> listed.value
+                            is TorBoxClient.Result.Err ->
+                                if (isTransient(listed.failure)) return Resolved.Failed(messageFor(listed.failure), true) else emptyList()
+                        }
                         val file = TorBoxClient.pickFile(files, k.fileName, season, episode, k.videoSize)
                             ?: return Resolved.Failed("TorBox has this torrent but not the right file in it")
                         linkOf(key, added.value, file.id)
@@ -380,7 +408,7 @@ class SourcesLookup(
         if (key.isBlank()) return Resolved.Failed("Sign in to TorBox to play this copy")
         return when (val r = torbox.link(key, id, fileId, type)) {
             is TorBoxClient.Result.Ok -> if (r.value.startsWith("https://") || r.value.startsWith("http://")) Resolved.Play(r.value, emptyMap()) else Resolved.Failed("TorBox didn't give a link")
-            is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(r.failure))
+            is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(r.failure), isTransient(r.failure))
         }
     }
 
@@ -536,7 +564,7 @@ class SourcesLookup(
                     service = svc,
                     addonId = saved.addonId,
                 )
-                val r = resolve(src, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                val r = playOrNull(resolve(src, torboxKey, query.season, query.episode)) ?: return null
                 src to r
             }
             "torbox_hash" -> {
@@ -553,19 +581,16 @@ class SourcesLookup(
                     service = svc,
                     addonId = saved.addonId,
                 )
-                val r = resolve(src, torboxKey, query.season, query.episode) as? Resolved.Play ?: return null
+                val r = playOrNull(resolve(src, torboxKey, query.season, query.episode)) ?: return null
                 src to r
             }
             "addon" -> {
                 val targetAddonId = saved.addonId?.takeIf { it.isNotBlank() && it !in disabledAddonIds } ?: return null
                 val base = addonUrls.firstOrNull { AddonClient.addonIdentity(it) == targetAddonId } ?: return null
-                val imdb = query.imdbId ?: saved.imdbId ?: cinemeta?.let {
-                    withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
-                } ?: return null
+                val imdb = imdbFor(query, saved.imdbId) ?: return null
                 val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
                 val matched = matchSavedAddonStream(streams, saved) ?: return null
-                val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play
-                    ?: throw java.io.IOException("The matching copy could not be opened. Try again.")
+                val r = playOrNull(resolve(matched, torboxKey, query.season, query.episode)) ?: return null
                 matched to r
             }
             else -> null
@@ -642,13 +667,10 @@ class SourcesLookup(
         val binge = prev.bingeGroup?.takeIf { it.isNotBlank() } ?: return null
         val targetAddonId = prev.addonId?.takeIf { it.isNotBlank() && it !in disabledAddonIds } ?: return null
         val base = addonUrls.firstOrNull { AddonClient.addonIdentity(it) == targetAddonId } ?: return null
-        val imdb = query.imdbId ?: prev.imdbId ?: cinemeta?.let {
-            withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
-        } ?: return null
+        val imdb = imdbFor(query, prev.imdbId) ?: return null
         val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
         val matched = streams.firstOrNull { it.bingeGroup == binge && it.addonId == targetAddonId } ?: return null
-        val r = resolve(matched, torboxKey, query.season, query.episode) as? Resolved.Play
-                    ?: throw java.io.IOException("The matching copy could not be opened. Try again.")
+        val r = playOrNull(resolve(matched, torboxKey, query.season, query.episode)) ?: return null
         return matched to r
     }
 
@@ -782,6 +804,18 @@ class SourcesLookup(
             TorBoxClient.Failure.NotCached -> "DOWNLOAD_NOT_CACHED"
             is TorBoxClient.Failure.Refused -> f.code ?: "refused"
             TorBoxClient.Failure.Unreachable -> "unreachable"
+        }
+
+        /**
+         * Whether a TorBox refusal may pass by itself: TorBox unreachable, busy, rate limited or briefly unable to
+         * fetch. A bad key, a plan limit, a copy no longer cached or a size limit stays until the viewer acts.
+         */
+        fun isTransient(f: TorBoxClient.Failure): Boolean = when (f) {
+            TorBoxClient.Failure.Unreachable, is TorBoxClient.Failure.RateLimited -> true
+            is TorBoxClient.Failure.Refused ->
+                f.code in setOf("ACTIVE_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_METADATA_ERROR", "DOWNLOAD_SERVER_OFFLINE") ||
+                    f.code?.startsWith("HTTP 5") == true
+            else -> false
         }
 
         fun messageFor(f: TorBoxClient.Failure): String = when (f) {
