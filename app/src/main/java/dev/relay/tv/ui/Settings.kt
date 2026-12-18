@@ -1785,8 +1785,9 @@ internal fun DeviceReportDialog(onDismiss: () -> Unit) {
 @Composable
 internal fun DeviceReportContent(rows: List<Pair<String, String>>, onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
-    InitialFocus(close)
     TvDialog(onDismiss, width = 620.dp) {
+        // Inside the dialog's own content, so it runs once the dialog's window has composed Close.
+        InitialFocus(close)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "What this device can play", Modifier.weight(1f).padding(end = 12.dp),

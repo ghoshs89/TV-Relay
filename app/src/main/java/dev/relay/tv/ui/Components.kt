@@ -813,10 +813,14 @@ fun InitialFocus(requester: FocusRequester, key: Any? = Unit, onlyIfNoMemory: Bo
     val input = NavigationInput.version
     LaunchedEffect(key, allowed) {
         if (!allowed || onlyIfNoMemory && memory.lastKey != null) return@LaunchedEffect
+        // Tried on every frame until the control takes focus (or the viewer moves first), for up to a second. A
+        // control inside a dialog is composed in the dialog's own window, often a frame or two after this call,
+        // and registers in the dialog's focus memory rather than [memory]: waiting for [memory] to change, as this
+        // used to, missed it and left a freshly opened dialog with nothing focused.
         kotlinx.coroutines.withTimeoutOrNull(1000) {
-            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+            while (true) {
                 withFrameNanos { }
-                NavigationInput.version != input || runCatching { requester.requestFocus() }.isSuccess
+                if (NavigationInput.version != input || runCatching { requester.requestFocus() }.isSuccess) break
             }
         }
     }

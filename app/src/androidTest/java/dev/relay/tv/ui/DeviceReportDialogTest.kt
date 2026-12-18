@@ -14,6 +14,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.relay.tv.MainActivity
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,19 +45,25 @@ class DeviceReportDialogTest {
                 compose.onNodeWithText("Row 1").performScrollTo().assertIsDisplayed()
                 return@use
             }
+            // Rows are Focusables whose text is merged into them, so focus is looked up in the unmerged tree.
+            fun focusedOn(text: String) = compose.onAllNodes(isFocused() and hasAnyDescendant(hasText(text)), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
             val close = compose.onNodeWithText("Close")
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Close")), useUnmergedTree = true).assertExists()
+            // The dialog itself must put focus on Close when it opens (InitialFocus allows itself up to a second);
+            // nothing in the test moves focus there.
+            val initial = runCatching { compose.waitUntil(3_000) { focusedOn("Close") }; true }.getOrDefault(false)
+            assertTrue("a freshly opened device report must put focus on Close", initial)
             repeat(rows.size) {
                 close.performKeyInput { pressKey(Key.DirectionDown) }
                 compose.waitForIdle()
             }
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Row 16"))).assertExists()
+            compose.waitUntil(3_000) { focusedOn("Row 16") }
             compose.onNodeWithText("Row 16").assertIsDisplayed()
             repeat(rows.size - 1) {
                 close.performKeyInput { pressKey(Key.DirectionUp) }
                 compose.waitForIdle()
             }
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Row 1"))).assertExists()
+            compose.waitUntil(3_000) { focusedOn("Row 1") }
             compose.onNodeWithText("Row 1").assertIsDisplayed()
         }
     }
