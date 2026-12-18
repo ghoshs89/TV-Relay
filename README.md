@@ -27,6 +27,8 @@ The screenshots and instructions below follow **Relay 2.0** (the current stable 
 
 The preview Home uses a wider backdrop and a slim translucent navigation rail. Press Left to expand the rail and Right to return to the focused card. Continue watching shows three landscape cards on a standard TV, with remaining time or the next episode. Portrait posters keep their language tags. IMDb and Rotten Tomatoes appear in the hero when available, with more ratings in Details.
 
+Try the [signed 2.0.357 TV Home prerelease](https://github.com/ghoshs89/TV-Relay/releases/tag/v2.0.357). The [TV gallery](https://github.com/ghoshs89/TV-Relay/actions/runs/50213331833/artifacts/17189373756) shows Home with the rail collapsed and expanded, plus focus after removing a title. The [phone gallery](https://github.com/ghoshs89/TV-Relay/actions/runs/50213331833/artifacts/17189252997) shows the episode source picker before and after scrolling. GitHub access may be required for the galleries.
+
 ## Episode sources
 
 Open a series, choose a season, then hold OK (or press Menu) on the episode you want and choose **Choose source**; the page's own **Sources** button is for the episode you would play next. On a phone each episode also has a **Sources** button. Without a TorBox key or stream add-on on that screen, Sources says so and offers to open Settings → Library & guide, where each TV and phone keeps its own.
