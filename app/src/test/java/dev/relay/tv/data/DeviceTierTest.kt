@@ -68,8 +68,11 @@ class DeviceTierTest {
     }
 
     @Test
-    fun twoCoreDevicesReadTwoListsAtOnceAsBefore() {
-        assertEquals(2, DeviceTier.of(cores = 2, memoryLimitMb = 256, lowRam = true, tv = true, refreshHz = 60f).parallelLists)
+    fun lowRamTvsReadOneListAtATime() {
+        val tv = DeviceTier.of(cores = 2, memoryLimitMb = 256, lowRam = true, tv = true, refreshHz = 60f)
+        assertTrue(tv.constrained)
+        assertEquals(1, tv.parallelLists)
+        assertEquals(2, DeviceTier.standard(cores = 2).parallelLists)
     }
 
     @Test
