@@ -205,7 +205,7 @@ class DocumentationScreenshotsTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Continue watching")
                 waitFor("left", substring = true)
-                focusOn("left", substring = true)
+                compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key?.startsWith("cw:movie:") == true }
                 val originalCard = NativeFocus.key
                 check(originalCard?.startsWith("cw:movie:") == true) { "Expected focus on a Continue watching card" }
                 val hero = "hero:" + requireNotNull(originalCard).removePrefix("cw:movie:")
@@ -335,11 +335,12 @@ class DocumentationScreenshotsTest {
         val focusableNode = androidx.compose.ui.test.SemanticsMatcher("focusable") {
             it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
         }
+        val railWidthPx = dev.relay.tv.ui.Sidebar.COLLAPSED.value * app.resources.displayMetrics.density
         val pageItem = androidx.compose.ui.test.SemanticsMatcher("a focusable item on the page") {
-            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left > 160f && it.boundsInRoot.top >= minTop
+            it.config.contains(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) && it.boundsInRoot.left >= railWidthPx && it.boundsInRoot.top >= minTop
         }
         fun focusedOnPage(): Boolean = runCatching {
-            compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().any { it.boundsInRoot.left > 160f }
+            compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().any { it.boundsInRoot.left >= railWidthPx }
         }.getOrDefault(false)
         repeat(5) { attempt ->
             instr.setInTouchMode(false)
