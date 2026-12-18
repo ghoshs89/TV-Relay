@@ -183,6 +183,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
             val outcome = try {
                 opLock.withLock {
                     val active = settings.config ?: return@withLock null
+                    if (active.repo != cfg.repo || !active.key.contentEquals(cfg.key)) return@withLock null
                     app.catalog.withBackgroundMemory { withContext(Dispatchers.IO) { execute(active) } }
                 }
             } catch (ce: CancellationException) {

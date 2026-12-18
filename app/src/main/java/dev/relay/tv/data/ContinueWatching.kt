@@ -15,7 +15,11 @@ data class ContinueItem(val entry: WatchEntry, val next: UpNext.Item? = null) {
             val last = latest.associateBy { it.key }
             return (latest.filter { it.entry.inProgress || it.entry.key in next } + upcoming.filter {
                 last[it.key]?.let { prior -> prior.entry.finished && prior.activity == it.activity } == true
-            }).filter { (dismissed[it.dismissal] ?: Long.MIN_VALUE) < it.activity }
+            }).filter {
+                val began = it.entry.playbackStartedAt
+                val dismissalOrder = if (it.next == null && began > 0) began else it.activity
+                (dismissed[it.dismissal] ?: Long.MIN_VALUE) < dismissalOrder
+            }
                 .sortedByDescending { it.activity }.distinctBy { it.key }
         }
 

@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * One synced value: when it last changed, on which screen, and the value. A value of null means the
@@ -141,7 +142,7 @@ object SyncMerge {
         recs.putAll(a.recs)
         for ((k, r) in b.recs) {
             val mine = recs[k]
-            if (mine == null || r.beats(mine)) recs[k] = r
+            if (mine == null || wins(k, r, mine)) recs[k] = r
         }
         val extra = HashMap<String, JsonElement>(a.extra)
         for ((k, e) in b.extra) {
@@ -149,6 +150,21 @@ object SyncMerge {
             if (mine == null || e.toString() > mine.toString()) extra[k] = e
         }
         return SyncDoc(maxOf(a.format, b.format), account, recs, extra)
+    }
+
+    private fun wins(key: String, candidate: SyncRec, current: SyncRec): Boolean {
+        if (key.startsWith("hist:")) {
+            val candidateStart = playbackOrder(candidate)
+            val currentStart = playbackOrder(current)
+            if (candidateStart != currentStart) return candidateStart > currentStart
+        }
+        return candidate.beats(current)
+    }
+
+    private fun playbackOrder(record: SyncRec): Long {
+        val value = record.v as? JsonObject
+        return (value?.get("playbackStartedAt") as? JsonPrimitive)?.longOrNull
+            ?.takeIf { it in 1..record.at } ?: record.at
     }
 
     /**

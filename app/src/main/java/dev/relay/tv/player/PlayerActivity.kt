@@ -292,7 +292,8 @@ class PlayerActivity : ComponentActivity() {
     private var lastHttp: Int? = null
     private var lastErrorName = "STALL"
     private var diagnoseJob: kotlinx.coroutines.Job? = null
-    private var lastSyncCheckpoint = 0L
+    private var lastSyncCheckpoint = SystemClock.elapsedRealtime()
+    private val playbackStartedAt = mutableMapOf<String, Long>()
     private val watchdog = object : Runnable {
         override fun run() {
             checkStall()
@@ -1581,6 +1582,7 @@ class PlayerActivity : ComponentActivity() {
                 player.playbackState == Player.STATE_READY
             ) {
                 saveProgress(finished = false)
+                lastSyncCheckpoint = SystemClock.elapsedRealtime()
                 app.sync.afterPlayback()
             }
             // Paused by the viewer on live TV: playing behind live from now on is their choice, not a lag to fix.
@@ -1637,9 +1639,17 @@ class PlayerActivity : ComponentActivity() {
                 backdropOn = false
             }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                lastItem?.let { prev -> if (lastDuration > 0) record(prev, lastDuration, lastDuration, previousDownloadId, prevHostAttempt) }
+                lastItem?.let { prev ->
+                    if (lastDuration > 0) {
+                        record(prev, lastDuration, lastDuration, previousDownloadId, prevHostAttempt)
+                        app.sync.afterPlayback()
+                    }
+                }
             }
             lastItem = currentItem()
+            lastItem?.let { item ->
+                playbackStartedAt.getOrPut(item.key) { System.currentTimeMillis() }
+            }
             lastDuration = 0
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                 infoPending = true
@@ -2931,6 +2941,7 @@ class PlayerActivity : ComponentActivity() {
             image = item.image, streamId = item.streamId, ext = item.ext, seriesId = item.seriesId,
             position = position, duration = duration, updated = System.currentTimeMillis(),
             source = savedSource,
+            playbackStartedAt = playbackStartedAt.getOrPut(item.key) { System.currentTimeMillis() },
         )
         app.store.record(req.profileId, entry)
         // The first time this title reaches its end in this session: it counts as watched everywhere.

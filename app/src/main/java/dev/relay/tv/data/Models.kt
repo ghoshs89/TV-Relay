@@ -153,6 +153,7 @@ data class WatchEntry(
     val duration: Long = 0,
     val updated: Long = 0,
     val source: SavedSource? = null,
+    val playbackStartedAt: Long = 0,
 ) {
     val inProgress: Boolean
         get() = duration > 0 && position > 30_000 && position < duration * 0.95

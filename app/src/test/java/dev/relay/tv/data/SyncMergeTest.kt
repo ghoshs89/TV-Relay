@@ -35,6 +35,15 @@ class SyncMergeTest {
     }
 
     @Test
+    fun lateCheckpointCannotOverwriteANewerPlaybackSession() {
+        val key = "hist:p:movie:1"
+        val late = rec(90, "b", JsonObject(mapOf("playbackStartedAt" to JsonPrimitive(10))))
+        val newer = rec(60, "a", JsonObject(mapOf("playbackStartedAt" to JsonPrimitive(50))))
+        assertEquals(newer, merge(doc("", key to late), doc("", key to newer)).recs[key])
+        assertEquals(newer, merge(doc("", key to newer), doc("", key to late)).recs[key])
+    }
+
+    @Test
     fun itemsOnlyOneScreenHasAreKept() {
         val a = doc("", "x" to rec(1, "a", p("1")))
         val b = doc("", "y" to rec(2, "b", p("2")))
