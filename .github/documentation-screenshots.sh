@@ -57,10 +57,11 @@ mkdir -p "gallery-$layout"
   fi
 done
 
-# On the TV layout, also check that the remote can move through Live TV, Movies and Series.
+# On the TV layout, also check that the remote can move through Live TV, Movies and Series, and through every row of
+# Settings → "What this device can play" (its remote branch only runs on a TV).
 nav_ok=1
 if [ "$layout" = tv ]; then
-  timeout 9m adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest \
+  timeout 10m adb shell am instrument -w -r -e class dev.relay.tv.TvNavigationTest,dev.relay.tv.ui.DeviceReportDialogTest \
     dev.relay.tv.test/androidx.test.runner.AndroidJUnitRunner | tee "$fixture/navigation.log" || true
   grep -qE '^OK \([0-9]+ tests?\)' "$fixture/navigation.log" || nav_ok=0
 fi
