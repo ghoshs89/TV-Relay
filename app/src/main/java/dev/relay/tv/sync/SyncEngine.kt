@@ -91,6 +91,7 @@ class SyncOutcome(
     val bytes: Int = 0,
     /** The screens the file knows, newest first (this one included). */
     val screens: List<ScreenInfo> = emptyList(),
+    val retryAt: Long = 0,
 ) {
     val ok: Boolean get() = result == SyncResult.UpToDate || result == SyncResult.Pulled || result == SyncResult.Pushed || result == SyncResult.Both
 }
@@ -124,7 +125,7 @@ class SyncEngine(
             Problem.NotFound -> SyncResult.NotFound
             else -> SyncResult.Problem
         },
-        e.message.orEmpty(),
+        e.message.orEmpty(), retryAt = e.retryAt,
     )
 
     /** One attempt; null means another screen wrote meanwhile and the caller should try again. */
@@ -149,7 +150,7 @@ class SyncEngine(
                     e.wrongKey -> SyncResult.WrongKey
                     else -> SyncResult.Problem
                 },
-                e.message.orEmpty(),
+                e.message.orEmpty(), retryAt = e.retryAt,
             )
         } catch (e: SyncDocException) {
             return SyncOutcome(SyncResult.Problem, e.message.orEmpty())

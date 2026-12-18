@@ -49,8 +49,9 @@ internal fun ContinueCard(
     val e = item.entry
     val r = hero.ref
     val app = RelayApp.instance
-    var backdrop by remember(r) { mutableStateOf(r?.let { app.tmdb.cached(it.tv, it.tmdbId, it.name, it.year)?.backdrop }) }
-    LaunchedEffect(r) {
+    val profileId = app.session.profileId
+    var backdrop by remember(r, profileId) { mutableStateOf(r?.let { app.tmdb.cached(it.tv, it.tmdbId, it.name, it.year)?.backdrop }) }
+    LaunchedEffect(r, profileId) {
         if (r != null && backdrop == null) backdrop = app.tmdb.cachedOrDisk(r.tv, r.tmdbId, r.name, r.year)?.backdrop
     }
     val cover = e.seriesId?.let { app.catalog.seriesById[it]?.cover }

@@ -158,7 +158,11 @@ class MainActivity : ComponentActivity() {
                 dev.relay.tv.ui.FocusRescue.onNavigationKey()
             ) {
                 dev.relay.tv.data.AppLog.d("Focus", "A key press found nothing focused; focus placed again")
-                return true
+                // Never activate an item that the viewer had not selected. Directions can
+                // still reach the restored page, so the first arrow press is useful.
+                if (event.keyCode !in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)

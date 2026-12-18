@@ -382,6 +382,7 @@ class FocusMemory {
         fallbackPrefix = fallback
         restoreTick++
     }
+    internal var activeRestoreTick by mutableIntStateOf(0)
     private var handledTick = 0
     private var departureKey: String? = null
 

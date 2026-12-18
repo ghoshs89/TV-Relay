@@ -21,7 +21,7 @@ enum class Problem {
     Other,
 }
 
-class TransportException(val problem: Problem, message: String) : Exception(message)
+class TransportException(val problem: Problem, message: String, val retryAt: Long = 0) : Exception(message)
 
 sealed interface WriteResult {
     /** Written; [version] is the new tag. */

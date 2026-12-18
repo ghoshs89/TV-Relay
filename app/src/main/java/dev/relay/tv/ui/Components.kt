@@ -642,25 +642,30 @@ fun FocusRestorer() {
         val target = if (nearestRows.isEmpty()) memory.restoreKey ?: memory.lastKey else null
         if (target == null && memory.fallbackPrefix == null && nearestRows.isEmpty() && memory.onRestoreMissing == null) return@LaunchedEffect
         val moved = { NavigationInput.version != inputVersion || tick != memory.restoreTick }
-        val done = kotlinx.coroutines.withTimeoutOrNull(2500) {
-            androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
-            var prepared = false
-            // Each registration change is one attempt, after the frame that attached it.
-            androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
-                withFrameNanos { }
-                if (moved()) return@first true
-                if (target != null && !memory.hasTarget(target) && !prepared) {
-                    prepared = true
-                    memory.prepareRestore?.invoke(target)
+        memory.activeRestoreTick = tick
+        try {
+            val done = kotlinx.coroutines.withTimeoutOrNull(2500) {
+                androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
+                var prepared = false
+                // Each registration change is one attempt, after the frame that attached it.
+                androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
+                    withFrameNanos { }
+                    if (moved()) return@first true
+                    if (target != null && !memory.hasTarget(target) && !prepared) {
+                        prepared = true
+                        memory.prepareRestore?.invoke(target)
+                    }
+                    memory.restore(target) || memory.restoreNearestRow() ||
+                        (target != null && !memory.hasTarget(target) && prepared && memory.restoreFallbackPrefix())
                 }
-                memory.restore(target) || memory.restoreNearestRow() ||
-                    (target != null && !memory.hasTarget(target) && prepared && memory.restoreFallbackPrefix())
             }
+            if (moved() || !window.isWindowFocused) return@LaunchedEffect
+            if (done == null && !memory.restore(target) && !memory.restoreFallbackPrefix() &&
+                !memory.restoreNearestRow() && !memory.hasFocus
+            ) memory.onRestoreMissing?.invoke()
+        } finally {
+            if (memory.activeRestoreTick == tick) memory.activeRestoreTick = 0
         }
-        if (moved() || !window.isWindowFocused) return@LaunchedEffect
-        if (done == null && !memory.restore(target) && !memory.restoreFallbackPrefix() &&
-            !memory.restoreNearestRow() && !memory.hasFocus
-        ) memory.onRestoreMissing?.invoke()
     }
 }
 
@@ -727,8 +732,8 @@ fun Modifier.focusGuard(
             latestRecover() || (latestOnKey?.invoke() == true)
         }
     }
-    LaunchedEffect(tv, active, has, window.isWindowFocused) {
-        if (!tv || !active || has || !window.isWindowFocused) {
+    LaunchedEffect(tv, active, has, window.isWindowFocused, memory, memory.activeRestoreTick) {
+        if (!tv || !active || has || !window.isWindowFocused || memory.activeRestoreTick != 0) {
             if (FocusRescue.pending === rescue) FocusRescue.pending = null
             return@LaunchedEffect
         }
@@ -766,10 +771,10 @@ fun Modifier.focusGuard(
         if (!tv || !active) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.collectLatest {
             delay(400)
-            if (!has || !window.isWindowFocused || !memory.focusedOffScreen()) return@collectLatest
+            if (!has || !window.isWindowFocused || memory.activeRestoreTick != 0 || !memory.focusedOffScreen()) return@collectLatest
             val input = NavigationInput.version
             delay(250)
-            if (NavigationInput.version != input || !has || !memory.focusedOffScreen()) return@collectLatest
+            if (NavigationInput.version != input || !has || memory.activeRestoreTick != 0 || !memory.focusedOffScreen()) return@collectLatest
             val from = memory.describe()
             if (latestRecover()) AppLog.d("Focus", "${latestLabel()}: $from was pushed off screen; focus moved to ${memory.describe()}")
         }

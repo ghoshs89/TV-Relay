@@ -1,6 +1,7 @@
 package dev.relay.tv.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -124,10 +125,17 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("Guide download failed (HTTP ${r.code})")
                 val body = r.body ?: throw IOException("Empty guide")
-                parseStream(
-                    bounded(maybeGunzip(body.byteStream()), MAX_STREAM_BYTES), channels, key,
-                    maxProgrammes = if (DeviceTier.current.constrained) 225_000 else 450_000,
-                )
+                val input = bounded(maybeGunzip(body.byteStream()), MAX_STREAM_BYTES)
+                if (DeviceTier.current.constrained) {
+                    val staging = File.createTempFile("xmltv-", ".db", ctx.cacheDir)
+                    try {
+                        SQLiteDatabase.openOrCreateDatabase(staging, null).use { db ->
+                            parseWithStaging(input, channels, key, db)
+                        }
+                    } finally {
+                        SQLiteDatabase.deleteDatabase(staging)
+                    }
+                } else parseStream(input, channels, key)
             }
         }
         withContext(Dispatchers.IO) { writeCache(file, cache) }
@@ -170,10 +178,7 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
                 java.util.zip.GZIPOutputStream(BufferedOutputStream(tmp.outputStream(), 64 * 1024), 64 * 1024).use { out ->
                     Jsons.json.encodeToStream(Cache.serializer(), cache, out)
                 }
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
-                }
+                if (!tmp.renameTo(target)) throw IOException("Could not replace the saved guide")
             } catch (e: Exception) {
                 tmp.delete()
                 throw e
@@ -209,12 +214,61 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
             override fun close() = input.close()
         }
 
+        private fun parseWithStaging(input: InputStream, channels: List<Channel>, key: String, db: SQLiteDatabase): Cache {
+            val counts = HashMap<Int, Int>()
+            db.execSQL("CREATE TABLE guide (channel INTEGER, start INTEGER, end INTEGER, title TEXT, description TEXT)")
+            db.execSQL("CREATE INDEX guide_channel_time ON guide(channel, start)")
+            db.beginTransaction()
+            try {
+                val parsed = db.compileStatement("INSERT INTO guide VALUES (?, ?, ?, ?, ?)").use { insert ->
+                    db.compileStatement(
+                        "DELETE FROM guide WHERE rowid = (SELECT rowid FROM guide WHERE channel = ? " +
+                            "ORDER BY start DESC, rowid DESC LIMIT 1)",
+                    ).use { trim ->
+                        parseStream(input, channels, key, stage = { channel, programme ->
+                            insert.bindLong(1, channel.toLong())
+                            insert.bindLong(2, programme.s)
+                            insert.bindLong(3, programme.e)
+                            insert.bindString(4, programme.t)
+                            insert.bindString(5, programme.d)
+                            insert.executeInsert()
+                            val count = counts[channel] ?: 0
+                            if (count >= MAX_PER_CHANNEL) {
+                                trim.bindLong(1, channel.toLong())
+                                trim.executeUpdateDelete()
+                            } else counts[channel] = count + 1
+                        })
+                    }
+                }
+                val rows = LinkedHashMap<Int, MutableList<Prog>>()
+                // Keep the nearest schedules when even the compact guide exceeds the TV's heap budget.
+                val now = System.currentTimeMillis() / 1000
+                db.rawQuery(
+                    "SELECT channel, start, end, title, description FROM guide " +
+                        "ORDER BY CASE WHEN end > ? THEN 0 ELSE 1 END, start LIMIT 100000",
+                    arrayOf(now.toString()),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        rows.getOrPut(cursor.getInt(0)) { ArrayList() }.add(
+                            Prog(cursor.getLong(1), cursor.getLong(2), cursor.getString(3), cursor.getString(4)),
+                        )
+                    }
+                }
+                rows.values.forEach { it.sortBy { programme -> programme.s } }
+                db.setTransactionSuccessful()
+                return Cache(parsed.url, parsed.fetched, rows)
+            } finally {
+                db.endTransaction()
+            }
+        }
+
         internal fun parseStream(
             input: InputStream,
             channels: List<Channel>,
             url: String,
             nowSec: Long = System.currentTimeMillis() / 1000,
             maxProgrammes: Int = 450_000,
+            stage: ((Int, Prog) -> Unit)? = null,
         ): Cache {
             val byEpgId = channels.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!!.lowercase() }
             val byName = channels.groupBy { norm(it.name) }
@@ -330,6 +384,10 @@ class XmltvGuide(private val ctx: Context, private val http: OkHttpClient) {
                                 if (!ids.isNullOrEmpty()) {
                                     val programme = Prog(start, stop, title.trim(), desc.trim().take(300))
                                     ids.forEach { cid ->
+                                        if (stage != null) {
+                                            stage(cid, programme)
+                                            return@forEach
+                                        }
                                         val queue = out.getOrPut(cid) { java.util.PriorityQueue(16, latestFirst) }
                                         if (queue.size < MAX_PER_CHANNEL) {
                                             if (retained >= maxProgrammes) throw IOException("Guide exceeds the programme memory limit")

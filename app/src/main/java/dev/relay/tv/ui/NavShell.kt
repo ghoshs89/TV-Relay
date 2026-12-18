@@ -174,7 +174,7 @@ fun TvSidebar(
                 // so the expanded sidebar never makes Compose's geometric search skip the first column.
                 e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && ui.activeFocus().restoreOrFirst()
             }
-            .padding(horizontal = 6.dp, vertical = 18.dp),
+            .padding(horizontal = if (open) 6.dp else 0.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         app.session.profile?.let { p ->

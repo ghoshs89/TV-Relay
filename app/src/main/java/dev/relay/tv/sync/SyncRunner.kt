@@ -66,6 +66,8 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
     private var localRevision = 0L
     private var running = false
     private var rerun = false
+    private var rateLimitedUntil = 0L
+    private var cachedRemote: GitHubTransport.ReadCache? = null
     private var failures = 0
     private var lastFailAt = 0L
     private var lastEnd: Long? = null
@@ -153,6 +155,10 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         val cfg = settings.config ?: return
         if (repositoryProblem(cfg.repo) != null) return
         val now = System.currentTimeMillis()
+        if (now < rateLimitedUntil) {
+            retryAfter(rateLimitedUntil - now)
+            return
+        }
         val sinceEnd = lastEnd?.let { SystemClock.elapsedRealtime() - it }
         if (!manual && sinceEnd != null && sinceEnd < MIN_GAP_MS) {
             retryAfter(MIN_GAP_MS - sinceEnd)
@@ -211,7 +217,10 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         try {
             val local = StoreSyncLocal(app, screenName())
-            val engine = SyncEngine(local, GitHubTransport(app.http, cfg.repo, cfg.token), cfg.key, settings.stateStore)
+            val cache = cachedRemote?.takeIf { it.repository == cfg.repo && it.token == cfg.token }
+                ?: GitHubTransport.ReadCache(cfg.repo, cfg.token).also { cachedRemote = it }
+            val transport = GitHubTransport(app.http, cfg.repo, cfg.token).apply { readCache = cache }
+            val engine = SyncEngine(local, transport, cfg.key, settings.stateStore)
             return engine.run()
         } catch (e: Exception) {
             AppLog.w("Sync", "Sync stopped by an error", e)
@@ -225,6 +234,7 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
         running = false
         val t = System.currentTimeMillis()
         lastEnd = SystemClock.elapsedRealtime()
+        rateLimitedUntil = outcome.retryAt
         if (outcome.ok) {
             failures = 0
         } else if (SyncSchedule.failure(outcome.result)) {
@@ -307,12 +317,14 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
                     "and Add a screen on a screen that already syncs."
             }
             val cfg = SyncSettings.Config(repo, token, SyncSeal.newKey())
+            cachedRemote = null
             settings.clear()
             settings.config = cfg
             val t0 = SystemClock.elapsedRealtime()
             val outcome = execute(cfg)
             if (!outcome.ok) {
-                settings.clear()
+                cachedRemote = null
+            settings.clear()
                 return@withContext outcome.message.ifBlank { "The first sync did not work." }
             }
             withContext(Dispatchers.Main) {
@@ -365,9 +377,11 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
                     }
                 }
             }
+            cachedRemote = null
             settings.clear()
             withContext(Dispatchers.Main) {
                 failures = 0
+                rateLimitedUntil = 0
                 rerun = false
                 localRevision++
                 pendingChanges = false
@@ -413,7 +427,8 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
                     settings.config = previous
                     settings.stateStore.save(previousState)
                 } else {
-                    settings.clear()
+                    cachedRemote = null
+            settings.clear()
                 }
                 withContext(Dispatchers.Main) { app.playReceiver.refresh() }
                 return@withContext outcome.message.ifBlank { "Joining did not work." }
