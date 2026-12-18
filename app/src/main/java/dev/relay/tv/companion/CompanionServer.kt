@@ -66,10 +66,18 @@ class CompanionServer(
         socket = server
         url = "http://$ip:${server.localPort}/$token/"
         // Up to MAX_ACTIVE requests at once; any more are closed at once instead of queueing behind them.
-        acceptor = LanAcceptor(server, MAX_ACTIVE, "relay-companion", onTurnedAway = { n ->
-            // 1, 2, 4, 8…: enough to see it happened without one line per connection.
-            if (n and (n - 1) == 0) AppLog.w("Companion", "Busy: turned away $n connection(s) so far")
-        }) { serve(it) }.also { it.start() }
+        val subnets = LanHttp.homeSubnets()
+        var refused = 0
+        acceptor = LanAcceptor(
+            server, MAX_ACTIVE, "relay-companion",
+            onTurnedAway = { n ->
+                // 1, 2, 4, 8…: enough to see it happened without one line per connection.
+                if (n and (n - 1) == 0) AppLog.w("Companion", "Busy: turned away $n connection(s) so far")
+            },
+            // Only devices on the home network: not over a VPN tunnel or mobile data.
+            allowPeer = { LanHttp.peerAllowed(it, subnets) },
+            onRefusedPeer = { if (++refused and (refused - 1) == 0) AppLog.w("Companion", "Refused $refused connection(s) from outside the home network") },
+        ) { serve(it) }.also { it.start() }
         AppLog.i("Companion", "Phone page open on port ${server.localPort}")
         return url
     }
@@ -98,13 +106,18 @@ class CompanionServer(
                 val raw = LanHttp.Deadline(sock.getInputStream(), HEAD_TIMEOUT_MS.toLong())
                 val input = BufferedInputStream(raw)
                 val head = LanHttp.readHead(input) ?: return
-                if (!pathAllowed(head.path, token)) {
+                // Pairing paths need no code, so they get nothing unless this screen is waiting to join, and only
+                // a small body; everything else needs the secret path.
+                val maxBody = bodyLimit(head.path, token, pairingOpen = pair != null && scope.pairs)
+                if (maxBody == null) {
                     respond(sock, 404, "text/plain", "Not found".toByteArray())
                     return
                 }
-                raw.clear()
+                // The body gets a longer limit than the headers, but still a limit: a client can't hold a slot by
+                // sending a byte just inside each read timeout.
+                raw.extend(if (head.path.startsWith("/pair/")) PAIR_DEADLINE_MS else BODY_DEADLINE_MS)
                 sock.soTimeout = BODY_TIMEOUT_MS
-                val req = LanHttp.finish(sock, input, head, MAX_BODY) ?: return
+                val req = LanHttp.finish(sock, input, head, maxBody) ?: return
                 route(sock, req.method, req.path, req.body)
             }
         } catch (_: SocketTimeoutException) {
@@ -227,10 +240,10 @@ class CompanionServer(
             }
 
             method == "GET" && action == "logs" -> {
-                val text = onMain {
-                    AppLog.i("Companion", "Logs downloaded to a phone")
-                    AppLog.bundle(RelayApp.instance).readBytes()
-                }
+                // Built on this connection's thread: the bundle reads and writes up to a megabyte of files, which
+                // would hold up the TV's screen (and could time out) on the main thread.
+                AppLog.i("Companion", "Logs downloaded to a phone")
+                val text = AppLog.bundle(RelayApp.instance).readBytes()
                 respond(
                     sock, 200, "text/plain; charset=utf-8", text,
                     extra = "Content-Disposition: attachment; filename=\"relay-logs.txt\"\r\n",
@@ -332,10 +345,26 @@ class CompanionServer(
 
     companion object {
         private const val PREFERRED_PORT = 8787
-        private const val MAX_BODY = 4 * 1024 * 1024
+        internal const val MAX_BODY = 4 * 1024 * 1024
         internal const val HEAD_TIMEOUT_MS = 3_000
         internal const val BODY_TIMEOUT_MS = 15_000
         internal const val MAX_ACTIVE = 8
+
+        /** A pairing message is a public key or a sealed bundle of keys: a few kilobytes. */
+        internal const val PAIR_MAX_BODY = 16 * 1024
+        internal const val PAIR_DEADLINE_MS = 10_000L
+        /** A 4 MB backup over home Wi-Fi takes seconds; a minute is room enough, and not for ever. */
+        internal const val BODY_DEADLINE_MS = 60_000L
+
+        /**
+         * The largest body [path] may send, or null when the path is refused (404): the secret path takes a backup;
+         * pairing takes [PAIR_MAX_BODY], and only while this screen is waiting to join ([pairingOpen]).
+         */
+        internal fun bodyLimit(path: String, token: String, pairingOpen: Boolean): Int? = when {
+            !pathAllowed(path, token) -> null
+            path.startsWith("/pair/") -> if (pairingOpen) PAIR_MAX_BODY else null
+            else -> MAX_BODY
+        }
 
         /** Shown beside the backup button. */
         internal const val TRANSFER_NOTE =

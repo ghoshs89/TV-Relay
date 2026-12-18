@@ -25,7 +25,6 @@ import java.lang.ref.WeakReference
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -43,7 +42,7 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
     private var socket: ServerSocket? = null
     private var advertisedTag: String? = null
     private var stopAnnouncing: (() -> Unit)? = null
-    private var pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "relay-play").apply { isDaemon = true } }
+    private var acceptor: dev.relay.tv.companion.LanAcceptor? = null
 
     /** Starts or stops the receiver to match whether it should run now. Main thread. */
     fun refresh() {
@@ -63,22 +62,12 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
         }
         socket = server
         advertisedTag = tag
-        if (pool.isShutdown) pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "relay-play").apply { isDaemon = true } }
-        val workers = pool
-        Thread({
-            while (!server.isClosed) {
-                val client = try {
-                    server.accept()
-                } catch (_: Exception) {
-                    break
-                }
-                try {
-                    workers.execute { serve(client) }
-                } catch (_: Exception) {
-                    try { client.close() } catch (_: Exception) {}
-                }
-            }
-        }, "relay-play-accept").apply { isDaemon = true }.start()
+        // At most MAX_ACTIVE requests at once (more are closed at once, never queued), only from the home network.
+        val subnets = LanHttp.homeSubnets()
+        acceptor = dev.relay.tv.companion.LanAcceptor(
+            server, MAX_ACTIVE, "relay-play",
+            allowPeer = { LanHttp.peerAllowed(it, subnets) },
+        ) { serve(it) }.also { it.start() }
         stopAnnouncing = PairDiscovery.advertiseAs(
             app, TYPE, app.sync.screenName(), server.localPort,
             mapOf(ATTR_TAG to tag, ATTR_VERSION to PlayCommand.VERSION.toString()),
@@ -95,14 +84,17 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
         } catch (_: Exception) {
         }
         socket = null
-        pool.shutdownNow()
+        acceptor?.stop()
+        acceptor = null
     }
 
     private fun serve(s: Socket) {
         try {
-            s.soTimeout = 10_000
+            s.soTimeout = 5_000
             s.use { sock ->
-                val req = LanHttp.read(sock, BufferedInputStream(sock.getInputStream()), PlayCommand.MAX_BYTES) ?: return
+                // The whole request within REQUEST_DEADLINE_MS, whatever the per-read timeout: a phone sends it at once.
+                val input = BufferedInputStream(LanHttp.Deadline(sock.getInputStream(), REQUEST_DEADLINE_MS))
+                val req = LanHttp.read(sock, input, PlayCommand.MAX_BYTES) ?: return
                 if (req.method != "POST" || req.path != "/play") {
                     LanHttp.respond(sock, 404, "text/plain", "Not found".toByteArray())
                     return
@@ -215,6 +207,10 @@ class PlayReceiver(private val app: RelayApp) : Application.ActivityLifecycleCal
         const val TYPE = "_relay-play._tcp."
         const val ATTR_TAG = "h"
         const val ATTR_VERSION = "v"
+
+        /** Requests served at once; a sealed play command is small and quick. */
+        internal const val MAX_ACTIVE = 4
+        internal const val REQUEST_DEADLINE_MS = 10_000L
     }
 }
 

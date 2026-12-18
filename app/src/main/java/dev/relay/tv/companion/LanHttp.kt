@@ -18,8 +18,17 @@ object LanHttp {
     /** A parsed request: method, path without its query, the Host header (null when missing), and the body. */
     class Request(val method: String, val path: String, val body: ByteArray, val host: String? = null, val origin: String? = null)
 
-    /** The request line and the headers Relay reads. A length that is missing or not a number counts as 0. */
-    class Head(val method: String, val path: String, val host: String?, val length: Int, val origin: String? = null)
+    /**
+     * The request line and the headers Relay reads. [length] is 0 when the header is missing and [BAD_LENGTH] when
+     * it is not a plain number, so an overflowing or malformed length is refused rather than read as an empty body.
+     */
+    class Head(val method: String, val path: String, val host: String?, val length: Long, val origin: String? = null)
+
+    const val BAD_LENGTH = -1L
+
+    /** A Content-Length value: digits only (no sign, no spaces inside), else [BAD_LENGTH]. Values past Long are bad too. */
+    internal fun parseLength(value: String): Long =
+        if (value.isEmpty() || !value.all { it in '0'..'9' }) BAD_LENGTH else value.toLongOrNull() ?: BAD_LENGTH
 
     /** Reads the request line and headers from [input]; null when they are malformed or exceed [MAX_HEADERS]. */
     fun readHead(input: InputStream): Head? {
@@ -27,7 +36,7 @@ object LanHttp {
         val parts = requestLine.split(" ")
         val method = parts.getOrNull(0)?.takeIf { it.isNotEmpty() } ?: return null
         val path = parts.getOrNull(1)?.substringBefore('?') ?: return null
-        var length = 0
+        var length = 0L
         var host: String? = null
         var origin: String? = null
         var count = 0
@@ -38,7 +47,7 @@ object LanHttp {
             val name = h.substringBefore(':').trim()
             val value = h.substringAfter(':', "").trim()
             when {
-                name.equals("content-length", ignoreCase = true) -> length = value.toIntOrNull() ?: 0
+                name.equals("content-length", ignoreCase = true) -> length = parseLength(value)
                 name.equals("host", ignoreCase = true) -> host = value
                 name.equals("origin", ignoreCase = true) -> origin = value
             }
@@ -59,7 +68,11 @@ object LanHttp {
 
     /** The checks and body read of [read], for a caller that has already read and looked at [head]. */
     fun finish(sock: Socket, input: InputStream, head: Head, maxBody: Int): Request? {
-        if (head.length < 0 || head.length > maxBody) {
+        if (head.length == BAD_LENGTH) {
+            respond(sock, 400, "text/plain", "Bad length".toByteArray())
+            return null
+        }
+        if (head.length > maxBody) {
             respond(sock, 413, "text/plain", "Too large".toByteArray())
             return null
         }
@@ -71,7 +84,7 @@ object LanHttp {
             respond(sock, 403, "text/plain", "Wrong origin".toByteArray())
             return null
         }
-        return Request(head.method, head.path, readBytes(input, head.length), head.host, head.origin)
+        return Request(head.method, head.path, readBytes(input, head.length.toInt()), head.host, head.origin)
     }
 
     /** Non-browser clients send no Origin; browsers send `http://<host>:<port>` (or `"null"`), which must match this server. */
@@ -131,11 +144,53 @@ object LanHttp {
     }
 
     /** An IPv4 address carried as IPv6 (::ffff:a.b.c.d) as its four bytes; anything else unchanged. */
-    private fun plain(b: ByteArray): ByteArray {
+    internal fun plain(b: ByteArray): ByteArray {
         if (b.size != 16) return b
         for (i in 0 until 10) if (b[i] != 0.toByte()) return b
         if (b[10] != 0xff.toByte() || b[11] != 0xff.toByte()) return b
         return b.copyOfRange(12, 16)
+    }
+
+    /**
+     * Whether a connection from [remote] is from the home network: loopback, link-local, a private IPv4 range
+     * (10/8, 172.16/12, 192.168/16), an IPv6 unique-local address, or an address in [subnets] (the subnets of this
+     * device's Wi-Fi and Ethernet, for a home network numbered otherwise). A VPN or mobile-data peer is none of these.
+     */
+    fun peerAllowed(remote: InetAddress, subnets: List<Pair<ByteArray, Int>>): Boolean {
+        val bytes = plain(remote.address)
+        val a = InetAddress.getByAddress(bytes)
+        if (a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress) return true
+        if (bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc) return true
+        return subnets.any { (net, prefix) -> inSubnet(bytes, net, prefix) }
+    }
+
+    /** True when [addr] lies in [net]/[prefix] (both IPv4 or both IPv6). */
+    internal fun inSubnet(addr: ByteArray, net: ByteArray, prefix: Int): Boolean {
+        val n = plain(net)
+        if (addr.size != n.size || prefix < 0 || prefix > addr.size * 8) return false
+        var bits = prefix
+        for (i in addr.indices) {
+            if (bits <= 0) return true
+            val mask = if (bits >= 8) 0xff else (0xff shl (8 - bits)) and 0xff
+            if ((addr[i].toInt() and mask) != (n[i].toInt() and mask)) return false
+            bits -= 8
+        }
+        return true
+    }
+
+    /** Interface names that are not the home network: VPN tunnels and mobile data. */
+    private val NOT_HOME = listOf("tun", "ppp", "wg", "ipsec", "rmnet", "ccmni", "pdp", "clat", "dummy")
+
+    /** The subnets of this device's home-network interfaces (Wi-Fi, Ethernet), for [peerAllowed]. */
+    fun homeSubnets(): List<Pair<ByteArray, Int>> = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual && NOT_HOME.none { p -> it.name.startsWith(p) } }
+            .flatMap { it.interfaceAddresses }
+            .filter { it.networkPrefixLength in 8..128 }
+            .map { plain(it.address.address) to it.networkPrefixLength.toInt() }
+            .filter { (b, prefix) -> !(b.size == 4 && prefix > 32) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     fun respond(sock: Socket, code: Int, type: String, bytes: ByteArray, extra: String = "") {
@@ -176,15 +231,21 @@ object LanHttp {
         return buf.toString(Charsets.UTF_8.name())
     }
 
+    /**
+     * Up to [n] bytes from [input]. Memory grows with what actually arrives: a client that announces a large body
+     * and then sends nothing doesn't make the TV set aside the whole length up front.
+     */
     fun readBytes(input: InputStream, n: Int): ByteArray {
-        val out = ByteArray(n)
-        var off = 0
-        while (off < n) {
-            val r = input.read(out, off, n - off)
+        val out = ByteArrayOutputStream(minOf(n, 64 * 1024).coerceAtLeast(0))
+        val buf = ByteArray(minOf(n, 16 * 1024).coerceAtLeast(1))
+        var left = n
+        while (left > 0) {
+            val r = input.read(buf, 0, minOf(buf.size, left))
             if (r < 0) break
-            off += r
+            out.write(buf, 0, r)
+            left -= r
         }
-        return if (off == n) out else out.copyOf(off)
+        return out.toByteArray()
     }
 
     /**
@@ -197,6 +258,11 @@ object LanHttp {
 
         fun clear() {
             until = Long.MAX_VALUE
+        }
+
+        /** A new limit of [ms] from now (for a body, which may take longer than the headers but not for ever). */
+        fun extend(ms: Long) {
+            until = now() + ms * 1_000_000
         }
 
         private fun check() {
@@ -225,6 +291,9 @@ class LanAcceptor(
     private val maxActive: Int,
     private val name: String,
     private val onTurnedAway: (count: Int) -> Unit = {},
+    /** Whether to serve a connection from this address at all (see [LanHttp.peerAllowed]); others are closed at once. */
+    private val allowPeer: (InetAddress) -> Boolean = { true },
+    private val onRefusedPeer: () -> Unit = {},
     private val serve: (Socket) -> Unit,
 ) {
     private val slots = Semaphore(maxActive)
@@ -238,6 +307,11 @@ class LanAcceptor(
                     server.accept()
                 } catch (_: Exception) {
                     break
+                }
+                if (!runCatching { allowPeer(client.inetAddress) }.getOrDefault(false)) {
+                    closeQuietly(client)
+                    onRefusedPeer()
+                    continue
                 }
                 if (!slots.tryAcquire()) {
                     turnedAway++

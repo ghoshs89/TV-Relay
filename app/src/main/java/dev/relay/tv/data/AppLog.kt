@@ -123,16 +123,18 @@ object AppLog {
             } catch (e: Throwable) {
                 pw.println("(unavailable: ${e.javaClass.simpleName})")
             }
+            // Every part is scrubbed again on the way out: a crash written in a hurry, or lines saved before a key or
+            // add-on was added (so before it was known to be secret), must not leave the TV with it.
             crashFile?.takeIf { it.exists() }?.let {
                 pw.println("\n===== Last crash (${Date(it.lastModified())}) =====")
-                pw.println(it.readText())
+                pw.println(redact(it.readText()))
             }
             if (saved.isNotEmpty()) {
                 pw.println("\n===== Saved log (oldest first, includes earlier sessions) =====")
-                saved.forEach { f -> f.forEachLine { pw.println(it) } }
+                saved.forEach { f -> f.forEachLine { pw.println(redact(it)) } }
             }
             pw.println("\n===== This session, including detail lines =====")
-            recent().forEach { pw.println(it) }
+            recent().forEach { pw.println(redact(it)) }
         }
         return out
     }

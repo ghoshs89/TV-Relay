@@ -29,9 +29,11 @@ class LanHttpTest {
     }
 
     @Test
-    fun aNegativeLengthIsKeptSoItCanBeRefused() {
-        assertEquals(-5, head("POST / HTTP/1.1\r\nContent-Length: -5\r\n\r\n")!!.length)
-        assertEquals(0, head("POST / HTTP/1.1\r\nContent-Length: lots\r\n\r\n")!!.length)
+    fun aNegativeOrNonNumericLengthIsMarkedBadSoItIsRefused() {
+        // Before, "lots" read as 0 and the request went on with an empty body; now both are refused (400).
+        assertEquals(LanHttp.BAD_LENGTH, head("POST / HTTP/1.1\r\nContent-Length: -5\r\n\r\n")!!.length)
+        assertEquals(LanHttp.BAD_LENGTH, head("POST / HTTP/1.1\r\nContent-Length: lots\r\n\r\n")!!.length)
+        assertEquals(0L, head("POST / HTTP/1.1\r\n\r\n")!!.length)
     }
 
     @Test
