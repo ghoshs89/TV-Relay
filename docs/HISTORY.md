@@ -2,7 +2,9 @@
 
 ## Cinematic Android TV Home
 
-Home uses a fixed-height backdrop behind a 52 dp navigation rail. It fits three Continue watching cards on a standard TV and gives portrait posters more space. The hero shows IMDb and Rotten Tomatoes when available, and browsing keeps language tags and wide previews.
+Released in 2.0.357. Home uses a fixed-height backdrop behind a 52 dp navigation rail. It fits three Continue watching cards on a standard TV and gives portrait posters more space. The hero shows IMDb and Rotten Tomatoes when available, and browsing keeps language tags and wide previews.
+
+The same application code was benchmarked in build 356. Home browse p95 rose from 73.6 ms on 2.0.352 to 120.0 ms in one emulator run per revision. Total PSS grew by 11.2 MB and 8.6 MB respectively from the post-playback checkpoint to the end of each run. Repeat the measurements and check D-pad response and memory on an onn 4K Pro before stable promotion.
 
 ## Source continuity and download recovery
 
