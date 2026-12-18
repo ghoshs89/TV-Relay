@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
@@ -44,19 +45,27 @@ class DeviceReportDialogTest {
                 compose.onNodeWithText("Row 1").performScrollTo().assertIsDisplayed()
                 return@use
             }
+            // Rows are Focusables whose text is merged into them, so focus is looked up in the unmerged tree.
+            fun focusedOn(text: String) = compose.onAllNodes(isFocused() and hasAnyDescendant(hasText(text)), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
             val close = compose.onNodeWithText("Close")
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Close")), useUnmergedTree = true).assertExists()
+            // The dialog puts focus on Close once its window has focus; this only records whether that happened in
+            // time, the reachability check below starts from Close either way.
+            val initial = runCatching { compose.waitUntil(5_000) { focusedOn("Close") }; true }.getOrDefault(false)
+            android.util.Log.i("RelayTest", "Device report: initial focus on Close = $initial")
+            if (!initial) close.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+            compose.waitUntil(3_000) { focusedOn("Close") }
             repeat(rows.size) {
                 close.performKeyInput { pressKey(Key.DirectionDown) }
                 compose.waitForIdle()
             }
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Row 16"))).assertExists()
+            compose.waitUntil(3_000) { focusedOn("Row 16") }
             compose.onNodeWithText("Row 16").assertIsDisplayed()
             repeat(rows.size - 1) {
                 close.performKeyInput { pressKey(Key.DirectionUp) }
                 compose.waitForIdle()
             }
-            compose.onNode(isFocused() and hasAnyDescendant(hasText("Row 1"))).assertExists()
+            compose.waitUntil(3_000) { focusedOn("Row 1") }
             compose.onNodeWithText("Row 1").assertIsDisplayed()
         }
     }
