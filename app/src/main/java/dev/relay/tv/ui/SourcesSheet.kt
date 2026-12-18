@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
@@ -324,9 +325,10 @@ fun SourcesSheet(
                 sheetTitle,
                 Modifier.weight(1f).padding(end = 8.dp),
                 fontSize = if (compactHeader) Type.title else Type.heading,
+                lineHeight = if (compactHeader) 24.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                 fontWeight = FontWeight.Bold,
                 color = Palette.text,
-                maxLines = 1,
+                maxLines = if (compactHeader) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (scrolled && !compactHeader) {

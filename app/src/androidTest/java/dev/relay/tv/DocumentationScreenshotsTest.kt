@@ -157,10 +157,10 @@ class DocumentationScreenshotsTest {
                 compose.onNodeWithTag("episode-row").performScrollToIndex(1)
                 compose.onNodeWithTag("episode-sources:2").performScrollTo().performClick()
                 waitFor("Sources · S1 E2")
-                compose.onNodeWithText("Sources · S1 E2").assertIsDisplayed()
+                assertUnclippedSourceHeading()
                 capture(folder, "episode-sources-$layout", settleMs = 300)
                 compose.onNodeWithTag("sources_list").performScrollToIndex(4)
-                compose.onNodeWithText("Sources · S1 E2").assertIsDisplayed()
+                assertUnclippedSourceHeading()
                 capture(folder, "episode-sources-scrolled-$layout", settleMs = 300)
                 compose.onNodeWithText("Close").performClick()
                 compose.onNodeWithTag("series-details").performScrollToKey("sd:info")
@@ -579,6 +579,15 @@ class DocumentationScreenshotsTest {
         } finally {
             instrumentation.runOnMainSync { PlayerActivity.current?.get()?.finish() }
         }
+    }
+
+    private fun assertUnclippedSourceHeading() {
+        val heading = compose.onNodeWithText("Sources · S1 E2").assertIsDisplayed()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        heading.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { getLayout ->
+            check(getLayout(layouts) && layouts.isNotEmpty())
+        }
+        assertTrue("The source heading must fit without ellipsis", layouts.none { it.hasVisualOverflow })
     }
 
     private fun checkRatingsVisible() {
