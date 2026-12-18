@@ -80,12 +80,13 @@ sealed interface HeroFocus {
 fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true, cinematic: Boolean = false) {
     val app = RelayApp.instance
     val key = app.store.settings.tmdbKey
-    var info by remember(focus) {
+    val profileId = app.session.profileId
+    var info by remember(focus, profileId) {
         mutableStateOf(
             (focus as? HeroFocus.Title)?.ref?.let { r -> app.tmdb.cached(r.tv, r.tmdbId, r.name, r.year) },
         )
     }
-    LaunchedEffect(focus, key, active) {
+    LaunchedEffect(focus, profileId, key, active) {
         if (!active) return@LaunchedEffect
         val t = focus as? HeroFocus.Title ?: return@LaunchedEffect
         val r = t.ref ?: return@LaunchedEffect
@@ -106,7 +107,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
         }
     }
     val ratingsKey = app.store.settings.ratingsKey
-    LaunchedEffect(focus, ratingsKey, active) {
+    LaunchedEffect(focus, profileId, ratingsKey, active) {
         val r = (focus as? HeroFocus.Title)?.ref ?: return@LaunchedEffect
         if (!active || ratingsKey.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
@@ -122,7 +123,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             null -> null
         }
         val wide = focus is HeroFocus.Title && (info?.backdrop != null || focus.wide != null)
-        androidx.compose.runtime.key(focus) {
+        androidx.compose.runtime.key(focus, profileId) {
             Crossfade(picture, animationSpec = tween(180), label = "hero", modifier = Modifier.fillMaxSize()) { url ->
                 if (url != null) {
                     val ctx = LocalContext.current

@@ -124,7 +124,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
 
 /** Sizes of the TV sidebar. Content leaves [COLLAPSED] free on its left. */
 object Sidebar {
-    val COLLAPSED = 52.dp
+    val COLLAPSED = 48.dp
     val EXPANDED = 220.dp
 }
 
