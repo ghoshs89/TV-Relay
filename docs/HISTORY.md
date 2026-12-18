@@ -1,5 +1,17 @@
 # Relay: what the plans did, and what they found out
 
+## Pre-release audit fixes (after 2.0.364)
+
+A read-only defect audit of everything since 2.0.267, and two follow-up checks before merging, found the problems below; all are fixed with unit tests, and the TV emulator now also checks dialog focus.
+
+| Area | Problem | Now |
+|---|---|---|
+| Playback | The bundled FFmpeg video decoder reports any picture size as supported, so Media3 chose it over the TV's own decoder for 4K titles the TV reports as beyond its limits (cinema crops, high HEVC levels, H.264 High 10) | Above 1080p FFmpeg reports "beyond limits" too, so the TV's decoder (listed first) keeps them; FFmpeg still plays what the TV can't decode at all |
+| Live TV | Radio and info channels with a still picture were taken for frozen and reconnected every few seconds; catching up with live in the pause buffer restarted streams that were at live; a network drop paused guide requests for 5 minutes; one channel's dead stream demoted its server for the whole library; a working server found by failover was forgotten without the pause buffer | The frozen-picture check only watches a picture it has seen move and gives up after two per channel; catch-up needs a real stall; only servers that answered and failed pause a request; stream failures no longer count against a server; the server that works becomes the preferred one |
+| Downloads | A short add-on or TorBox outage counted as "copy gone": a chosen copy failed and a season episode switched to the provider's copy, deleting its progress; TorBox server errors and timeouts were final when their body named a code; a provider copy could be requested with the chosen file's extension | Outages are retried with the transfer's backoff and keep the pick; every TorBox 408 and 5xx is temporary while used-up quotas stay final; the provider's own container is looked up (library, then the provider) before a provider copy starts, never guessed or saved unconfirmed, and a resumable older download keeps its partial file |
+| Phone page and Play on TV | Pairing paths took a 4 MB body from anyone with no deadline; reads could outlast a deadline by a whole read timeout; a malformed length read as an empty body; Play on TV queued connections without end; both listened to VPN and mobile-data peers; log downloads shared one file and were built on the main thread | Pairing answers only while joining and takes 16 KB; every read is capped by the time left (never "no timeout"); lengths are checked; both use the same connection limit; only home-network peers are served; logs are built in memory and scrubbed again on the way out |
+| TV screens | "What this device can play" was taller than a 540 dp screen with rows the remote couldn't reach; a freshly opened dialog could be left with nothing focused when its window composed a frame late | Close sits at the top and every row takes focus; InitialFocus tries on every frame for up to a second, so dialogs open with focus on their first control |
+
 ## Cinematic Android TV Home
 
 Released in 2.0.357. Home uses a fixed-height backdrop behind a 52 dp navigation rail. It fits three Continue watching cards on a standard TV and gives portrait posters more space. The hero shows IMDb and Rotten Tomatoes when available, and browsing keeps language tags and wide previews.

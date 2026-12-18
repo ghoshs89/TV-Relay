@@ -245,7 +245,9 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
                     resp.code == 429 && error in LIMITS -> Result.Err(Failure.Refused(error, detail.take(200), resp.code))
                     resp.code == 429 -> Result.Err(Failure.RateLimited(resp.header("Retry-After")?.toIntOrNull()?.coerceIn(1, 3600) ?: 60))
                     resp.code == 401 -> Result.Err(Failure.BadKey)
-                    error == "DOWNLOAD_NOT_CACHED" -> Result.Err(Failure.NotCached)
+                    // "Not cached" is final only when TorBox answered normally; a timeout or server error that
+                    // happens to carry the code stays temporary (it is refused below with its status).
+                    error == "DOWNLOAD_NOT_CACHED" && resp.code != 408 && resp.code !in 500..599 -> Result.Err(Failure.NotCached)
                     resp.code == 403 -> Result.Err(Failure.NotAllowed(detail))
                     !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200), resp.code))
                     json !is JsonObject -> Result.Err(Failure.Refused("BAD_RESPONSE", "Unexpected non-JSON response", resp.code))

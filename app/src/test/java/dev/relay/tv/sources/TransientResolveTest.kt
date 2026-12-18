@@ -83,6 +83,13 @@ class TransientResolveTest {
         assertTrue("503 with an error code in the body is temporary, got $r", r is SourcesLookup.ResolveOutcome.TemporaryFailure)
     }
 
+    @Test fun aServerErrorSayingNotCachedIsStillTemporary() = runBlocking {
+        // "Not cached" only counts when TorBox answered normally; on a 503 it may be a symptom of the outage.
+        torbox = { MockResponse().setResponseCode(503).setBody("""{"success":false,"error":"DOWNLOAD_NOT_CACHED","detail":"unavailable"}""") }
+        val r = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())
+        assertTrue("503 carrying DOWNLOAD_NOT_CACHED is temporary, got $r", r is SourcesLookup.ResolveOutcome.TemporaryFailure)
+    }
+
     @Test fun aTimeoutAnswerIsTemporary() = runBlocking {
         torbox = { MockResponse().setResponseCode(408).setBody("""{"success":false,"error":"REQUEST_TIMEOUT","detail":"slow"}""") }
         val r = lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList())

@@ -67,6 +67,11 @@ data class Download(
      * library or the provider confirmed is ever saved; when the provider simply doesn't say, the request uses [ext]
      * but nothing is saved, so a later lookup can still correct it.
      */
+    fun providerCopyPlan(lookup: ProviderExtLookup): ProviderCopyPlan {
+        val (askExt, save) = providerFallback(lookup) ?: return ProviderCopyPlan.TryLater
+        return ProviderCopyPlan.Use(askExt, save, keepPartial = askExt.equals(ext, ignoreCase = true))
+    }
+
     fun providerFallback(lookup: ProviderExtLookup): Pair<String, String>? {
         if (providerExt.isNotBlank()) return providerExt to providerExt
         return when (lookup) {
@@ -366,6 +371,63 @@ sealed interface ProviderExtLookup {
     data object Unknown : ProviderExtLookup
     /** The provider couldn't be asked just now (no network, a timeout, a paused request). */
     data class Temporary(val reason: String) : ProviderExtLookup
+}
+
+/**
+ * What to do about the provider's container before a provider-copy download starts (see [Download.providerCopyPlan]).
+ */
+sealed interface ProviderCopyPlan {
+    /**
+     * Ask the provider for [ext] and save [saveProviderExt] (blank when nothing was confirmed). [keepPartial]: the
+     * container is the one the download already has, so its file and partial bytes stay and it resumes; otherwise it
+     * starts again under the new name.
+     */
+    data class Use(val ext: String, val saveProviderExt: String, val keepPartial: Boolean) : ProviderCopyPlan
+
+    /** The provider couldn't be asked just now: try again later rather than guess. */
+    data object TryLater : ProviderCopyPlan
+}
+
+/** Looks up a title's own container on the provider, for a download that kept none ([Download.providerExt] blank). */
+object ProviderExtLookups {
+    /**
+     * The library first ([libraryMovieExt] for a film, [cachedEpisodes] for an episode), then the provider itself
+     * ([vodInfo] or [seriesEpisodes]). A request that fails or takes longer than [timeoutMs] is
+     * [ProviderExtLookup.Temporary]; an answer that names no container is [ProviderExtLookup.Unknown].
+     */
+    suspend fun forDownload(
+        d: Download,
+        libraryMovieExt: (Int) -> String?,
+        cachedEpisodes: (Int) -> List<Episode>?,
+        vodInfo: suspend (Int) -> MovieInfo,
+        seriesEpisodes: suspend (Int) -> List<Episode>,
+        timeoutMs: Long = 10_000,
+    ): ProviderExtLookup {
+        if (d.providerExt.isNotBlank()) return ProviderExtLookup.Known(d.providerExt)
+        suspend fun <T> ask(what: String, block: suspend () -> T): Result<T> = try {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { Result.success(block()) }
+                ?: Result.failure(java.io.IOException("$what timed out"))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        fun known(ext: String?) = ext?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() }
+        if (d.kind != "episode") {
+            val vodId = d.streamId.toIntOrNull() ?: return ProviderExtLookup.Unknown
+            known(libraryMovieExt(vodId))?.let { return ProviderExtLookup.Known(it) }
+            return ask("Film details") { vodInfo(vodId) }.fold(
+                onSuccess = { info -> known(info.ext)?.let { ProviderExtLookup.Known(it) } ?: ProviderExtLookup.Unknown },
+                onFailure = { ProviderExtLookup.Temporary(it.message ?: "Couldn't reach the provider") },
+            )
+        }
+        val sid = d.seriesId ?: return ProviderExtLookup.Unknown
+        known(cachedEpisodes(sid)?.firstOrNull { it.id == d.streamId }?.ext)?.let { return ProviderExtLookup.Known(it) }
+        return ask("Episode list") { seriesEpisodes(sid) }.fold(
+            onSuccess = { eps -> known(eps.firstOrNull { it.id == d.streamId }?.ext)?.let { ProviderExtLookup.Known(it) } ?: ProviderExtLookup.Unknown },
+            onFailure = { ProviderExtLookup.Temporary(it.message ?: "Couldn't reach the provider") },
+        )
+    }
 }
 
 object DownloadRetry {
