@@ -124,7 +124,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
 
 /** Sizes of the TV sidebar. Content leaves [COLLAPSED] free on its left. */
 object Sidebar {
-    val COLLAPSED = 64.dp
+    val COLLAPSED = 52.dp
     val EXPANDED = 220.dp
 }
 
@@ -153,7 +153,7 @@ fun TvSidebar(
             .width(width)
             .background(
                 if (open) Brush.horizontalGradient(0f to Palette.bg, 0.8f to Palette.bg.copy(alpha = 0.97f), 1f to Palette.bg.copy(alpha = 0.9f))
-                else Brush.horizontalGradient(0f to Palette.bg, 1f to Palette.bg.copy(alpha = 0.92f)),
+                else Brush.horizontalGradient(0f to Palette.bg.copy(alpha = 0.55f), 1f to Palette.bg.copy(alpha = 0.12f)),
             )
             // Only Left (or a direct request: Back, a test) brings focus in. Up, Down and Right from the page,
             // and a page whose focused card was replaced, no longer land here by geometry and then turn
@@ -174,7 +174,7 @@ fun TvSidebar(
                 // so the expanded sidebar never makes Compose's geometric search skip the first column.
                 e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && ui.activeFocus().restoreOrFirst()
             }
-            .padding(horizontal = 10.dp, vertical = 18.dp),
+            .padding(horizontal = 6.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         app.session.profile?.let { p ->
@@ -232,7 +232,8 @@ private fun SidebarItem(
                         else -> Color.Transparent
                     },
                 )
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = if (open) 10.dp else 0.dp, vertical = 9.dp),
+            horizontalArrangement = if (open) Arrangement.Start else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tint = when {
@@ -433,10 +434,10 @@ fun Modifier.besideSidebar(tv: Boolean): Modifier = if (tv) this.padding(start =
 
 /** Fills the screen with [content] under the TV sidebar or above the phone bar. */
 @Composable
-fun NavFrame(tv: Boolean, sidebar: @Composable () -> Unit, onProfile: () -> Unit, content: @Composable () -> Unit) {
+fun NavFrame(tv: Boolean, sidebar: @Composable () -> Unit, onProfile: () -> Unit, fullBleed: Boolean = false, content: @Composable () -> Unit) {
     if (tv) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().besideSidebar(true)) { content() }
+            Box(Modifier.fillMaxSize().besideSidebar(!fullBleed)) { content() }
             sidebar()
         }
     } else {

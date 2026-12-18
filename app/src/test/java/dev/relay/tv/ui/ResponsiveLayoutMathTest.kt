@@ -24,6 +24,14 @@ class ResponsiveLayoutMathTest {
     }
 
     @Test
+    fun threeTvContinueCardsFitInsideTheirInsets() {
+        for (width in listOf(640f, 960f, 1280f)) {
+            val cards = 3 * ContinueCardLayout.widthDp(width, tv = true)
+            assertTrue(cards + 72f + 20f + 2 * 12f <= width + 0.01f)
+        }
+    }
+
+    @Test
     fun guideLayoutHeightsGrowMonotonicallyAcrossFontScaleMatrix() {
         for (w in widths) {
             var prevRow = 0f

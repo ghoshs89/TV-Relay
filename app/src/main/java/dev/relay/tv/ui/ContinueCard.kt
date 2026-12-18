@@ -29,7 +29,7 @@ import dev.relay.tv.data.TmdbImages
 
 object ContinueCardLayout {
     fun widthDp(availableWidthDp: Float, tv: Boolean): Float =
-        if (tv) 260f.coerceAtMost((availableWidthDp - 96f).coerceAtLeast(180f))
+        if (tv) ((availableWidthDp - (Sidebar.COLLAPSED.value + 20f) - 20f - 24f) / 3f).coerceIn(96f, 280f)
         else (availableWidthDp * 0.64f).coerceIn(180f, 260f)
 
     fun artHeightDp(cardWidthDp: Float): Float = cardWidthDp * 9f / 16f
@@ -57,7 +57,7 @@ internal fun ContinueCard(
     val still = e.image?.takeIf { e.kind == "episode" && it != cover }
     val image = still ?: backdrop ?: e.image ?: cover
     val isPortraitFallback = still == null && backdrop == null && image != null
-    val badge = if (item.next != null) "Next episode" else ContinueItem.remaining(e.duration, e.position)
+    val badge = if (item.next != null && tv) "Next up" else if (item.next != null) "Next episode" else ContinueItem.remaining(e.duration, e.position)
     val episode = e.subtitle.takeIf { e.kind == "episode" }
     val title = TitleParts.parse(e.title).title
     val progressFraction = if (e.inProgress && e.duration > 0L) e.position.toFloat() / e.duration else 0f

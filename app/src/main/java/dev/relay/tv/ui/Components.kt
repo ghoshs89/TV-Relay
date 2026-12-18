@@ -180,6 +180,7 @@ internal class RowPivotAnchor {
 }
 
 internal val LocalRowPivotAnchor = compositionLocalOf<RowPivotAnchor?> { null }
+internal val LocalCinematicHome = compositionLocalOf { false }
 internal val LocalRowPivotKey = compositionLocalOf<Any?> { null }
 internal val LocalRowCoords = compositionLocalOf<RowCoordsHost?> { null }
 
@@ -453,6 +454,7 @@ fun Focusable(
     val ownRequester = remember { FocusRequester() }
     val requester = focusRequester ?: ownRequester
     val latestOnFocused by rememberUpdatedState(onFocused)
+    val cinematicHome = LocalCinematicHome.current
     val activate = {
         if (key != null) memory.rememberDeparture(key)
         onClick()
@@ -474,7 +476,7 @@ fun Focusable(
     LaunchedEffect(focused) {
         if (focused) {
             hadFocus = true
-            latestOnFocused()
+            if (!cinematicHome) latestOnFocused()
         }
         if (focused || hadFocus) scale.animateTo(if (focused) scaleOnFocus else 1f)
     }
@@ -508,6 +510,7 @@ fun Focusable(
                 confirm.self = it.isFocused
                 if (!it.isFocused) { timer.job?.cancel(); press?.cancel(); confirm.fresh = false }
                 if (enabled && key != null) memory.onFocusChanged(key, it.isFocused)
+                if (enabled && cinematicHome && it.isFocused) latestOnFocused()
             }
             .then(
                 if (rowAnchor == null) Modifier
@@ -989,9 +992,12 @@ fun PosterCard(
     // Capped: a provider can send an enormous name, and measuring it while focus moves froze a TV for seconds.
     val shown = (parts?.title ?: title).clip(140)
     val tag = parts?.tag
+    val cinematicHome = LocalCinematicHome.current
     var hasFocus by remember { mutableStateOf(false) }
     var wideArt by remember(wide) { mutableStateOf<dev.relay.tv.data.Tmdb.Info?>(null) }
     var expanded by remember(wide) { mutableStateOf(false) }
+    var expansionInput by remember(wide) { mutableIntStateOf(0) }
+    val inputVersion = if (cinematicHome && (hasFocus || expanded)) NavigationInput.version else 0
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val cardHeight = width / aspect
@@ -999,7 +1005,7 @@ fun PosterCard(
     val wideHPx = with(density) { cardHeight.roundToPx() }.coerceIn(120, 540)
     val wideWPx = wideHPx * 16 / 9
     if (wide != null) {
-        LaunchedEffect(hasFocus, wide) {
+        LaunchedEffect(hasFocus, wide, inputVersion) {
             if (!hasFocus) {
                 expanded = false
                 return@LaunchedEffect
@@ -1023,8 +1029,9 @@ fun PosterCard(
                         )
                     }
                     val result = ctx.imageLoader.execute(backdropReq)
-                    if (result is SuccessResult && hasFocus) {
+                    if (result is SuccessResult && hasFocus && (!cinematicHome || inputVersion == NavigationInput.version)) {
                         wideArt = info
+                        expansionInput = inputVersion
                         expanded = true
                     }
                     return@LaunchedEffect
@@ -1039,11 +1046,11 @@ fun PosterCard(
         label = "posterWidth",
     )
     val bringer = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, inputVersion) {
         // Once wide, keep the whole card on screen (it grows to the right).
-        if (expanded) {
+        if (expanded && (!cinematicHome || expansionInput == inputVersion)) {
             delay(280)
-            runCatching { bringer.bringIntoView() }
+            if (hasFocus && (!cinematicHome || expansionInput == NavigationInput.version)) runCatching { bringer.bringIntoView() }
         }
     }
     Column(
@@ -1062,6 +1069,7 @@ fun PosterCard(
                 .semantics { contentDescription = described },
             key = key,
             focusRequester = focusRequester, onFocused = onFocused, onLongClick = onLongClick,
+            scaleOnFocus = if (cinematicHome) 1.035f else 1.05f,
         ) { _ ->
             Box(Modifier.fillMaxSize().background(Palette.surface2)) {
                 // No picture (or it failed): the name on the card, since nothing is written under it any more.
@@ -1120,7 +1128,7 @@ fun PosterCard(
                         color = Color.White, fontSize = Type.label, fontWeight = FontWeight.Bold,
                     )
                 }
-                if (badge != null) {
+                if (badge != null && !cinematicHome) {
                     Row(
                         Modifier
                             .align(Alignment.TopEnd)
@@ -1217,7 +1225,12 @@ fun <T> Rail(
     content: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
-    val side = sidePadding ?: if (LocalConfiguration.current.screenWidthDp < 520) 16.dp else 48.dp
+    val cinematicHome = LocalCinematicHome.current
+    val side = sidePadding ?: when {
+        cinematicHome -> Sidebar.COLLAPSED + 20.dp
+        LocalConfiguration.current.screenWidthDp < 520 -> 16.dp
+        else -> 48.dp
+    }
     val anchor = LocalRowPivotAnchor.current
     val horizontalSpec = LocalHorizontalBringIntoViewSpec.current
     val rowTopPadPx = with(LocalDensity.current) { 6.dp.toPx() }
@@ -1239,15 +1252,15 @@ fun <T> Rail(
                 Spacer(Modifier.width(12.dp))
                 headerAction()
             }
-            if (hint != null) {
+            if (hint != null && !cinematicHome) {
                 Text(hint, Modifier.padding(start = 14.dp, bottom = 2.dp), fontSize = Type.caption, color = Palette.dim)
             }
         }
         val rowContent: @Composable () -> Unit = {
             LazyRow(
                 state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
-                contentPadding = PaddingValues(horizontal = side, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(start = side, end = if (cinematicHome) 20.dp else side, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (cinematicHome) 12.dp else 18.dp),
             ) {
                 items(items, key = key, contentType = { "card" }) { content(it) }
                 if (footer != null) item(key = "__footer", contentType = "footer") { footer() }

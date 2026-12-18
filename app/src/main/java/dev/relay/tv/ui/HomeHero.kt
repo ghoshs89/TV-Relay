@@ -77,7 +77,7 @@ sealed interface HeroFocus {
  * key across a row costs nothing; one picture at a time, sized for the screen.
  */
 @Composable
-fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true) {
+fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean = false, active: Boolean = true, cinematic: Boolean = false) {
     val app = RelayApp.instance
     val key = app.store.settings.tmdbKey
     var info by remember(focus) {
@@ -173,7 +173,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                                 alignment = cropAlignment,
                                 modifier = Modifier
                                     .fillMaxHeight()
-                                    .fillMaxWidth(if (portrait) 1f else 0.72f)
+                                    .fillMaxWidth(if (portrait || cinematic) 1f else 0.72f)
                                     .graphicsLayer { alpha = if (featured) 1f else if (wide) (if (portrait) 0.55f else 0.9f) else 0.35f },
                             )
                         }
@@ -197,16 +197,16 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
             Modifier
                 .align(if (featured && portrait) Alignment.BottomCenter else if (portrait) Alignment.BottomStart else Alignment.CenterStart)
                 .padding(
-                    start = if (portrait) 16.dp else 48.dp,
+                    start = if (cinematic) Sidebar.COLLAPSED + 20.dp else if (portrait) 16.dp else 48.dp,
                     end = if (portrait) 16.dp else 24.dp,
                     top = 4.dp,
                     bottom = if (featured) (if (height < 260.dp) 68.dp else 78.dp) else 4.dp,
                 )
-                .widthIn(max = if (compact) 440.dp else 640.dp),
+                .widthIn(max = if (cinematic) 410.dp else if (compact) 440.dp else 640.dp),
             horizontalAlignment = if (featured && portrait) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             when (val f = focus) {
-                is HeroFocus.Title -> TitleText(f, info, compact, featured, height)
+                is HeroFocus.Title -> TitleText(f, info, compact, featured, height, cinematic)
                 is HeroFocus.Live -> LiveText(f.channel)
                 null -> Text("Relay", color = Palette.accent, fontSize = Type.hero, fontWeight = FontWeight.ExtraBold)
             }
@@ -215,8 +215,10 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
 }
 
 @Composable
-private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, featured: Boolean, height: Dp) {
+private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, featured: Boolean, height: Dp, cinematic: Boolean) {
     val parts = remember(f.name) { TitleParts.parse(f.name) }
+    val logoHeight = if (cinematic) minOf(height * 0.44f, 92.dp)
+    else (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)
     val logo = info?.logo
     var logoLoaded by remember(logo) { mutableStateOf(false) }
     var logoFailed by remember(logo) { mutableStateOf(false) }
@@ -235,7 +237,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
                 contentDescription = parts.title,
                 contentScale = ContentScale.Fit,
                 alignment = if (featured) Alignment.Center else Alignment.CenterStart,
-                modifier = Modifier.heightIn(max = (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)).widthIn(max = 320.dp),
+                modifier = Modifier.heightIn(max = logoHeight).widthIn(max = 320.dp),
                 onSuccess = { logoLoaded = true },
                 onError = { logoFailed = true },
             )
@@ -265,12 +267,19 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         tag = parts.tag,
         subtitle = f.subtitle?.takeIf { !featured && !compact },
     )
-    val meta = lines.first
-    val secondary = lines.second
+    val meta = if (cinematic) {
+        listOfNotNull(
+            f.subtitle?.takeIf { r?.tv == true },
+            info?.genres?.firstOrNull(),
+            info?.year ?: r?.year,
+            info?.minutes?.takeIf { r?.tv != true }?.let { "${it}m" },
+        ).joinToString(" · ")
+    } else lines.first
+    val secondary = if (cinematic && r?.tv == true) "" else lines.second
     val saved = if (r != null && app.store.settings.ratingsKey.isNotBlank())
         app.ratings.saved((if (r.tv) "s:" else "m:") + r.id) else null
     val hasRatings = ratingsToShow(saved, info?.rating).isNotEmpty()
-    if (!compact && !featured) {
+    if (!compact && !featured && !cinematic) {
         // The TV hero is 30% of the screen: two lines under the title, the ratings on the first beside the facts
         // (as many as fit, whole), so the first row of cards and the start of the next show below it.
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,7 +295,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
         if (secondary.isNotEmpty()) Text(secondary, color = Palette.dim, fontSize = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (hasRatings) {
             Spacer(Modifier.height(4.dp))
-            RatingsRow(saved, info?.rating, compact = true)
+            RatingsRow(saved, info?.rating, compact = true, homeScores = cinematic)
         }
     }
     val plot = info?.overview?.let { PlotText.clean(it) }?.takeIf { it.isNotBlank() }

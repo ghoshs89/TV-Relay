@@ -23,6 +23,10 @@ The screenshots and instructions below follow **Relay 2.0** (the current stable 
 - To set up streaming and metadata sources from a phone, open **Settings → Library & guide → Set up sources with a phone** on the TV. Scan its QR code or open the same setting on your phone and select the TV. Compare the six digits before sending, then approve the changes on the TV.
 - Standard backups exclude API keys and configured add-on links. Opt in to a password-protected backup to include selected credentials. API keys and configured add-on links are stored per device in this prerelease.
 
+## Android TV Home preview
+
+The preview Home uses a wider backdrop and a slim translucent navigation rail. Press Left to expand the rail and Right to return to the focused card. Continue watching shows three landscape cards on a standard TV, with remaining time or the next episode. Portrait posters keep their language tags. IMDb and Rotten Tomatoes appear in the hero when available, with more ratings in Details.
+
 ## Episode sources
 
 Open a series, choose a season, then hold OK (or press Menu) on the episode you want and choose **Choose source**; the page's own **Sources** button is for the episode you would play next. On a phone each episode also has a **Sources** button. Without a TorBox key or stream add-on on that screen, Sources says so and offers to open Settings → Library & guide, where each TV and phone keeps its own.

@@ -79,8 +79,14 @@ fun RatingsRow(
     badges: Boolean = false,
     /** At most this many lines; ratings that don't fit are left out whole (the TV hero keeps them on one line with a +N badge). */
     maxLines: Int? = null,
+    homeScores: Boolean = false,
 ) {
-    val shown = ratingsToShow(score, tmdbRating)
+    val available = ratingsToShow(score, tmdbRating)
+    val shown = if (homeScores) {
+        available.filter { (source, _) ->
+            source == RatingSource.Imdb || source == RatingSource.Tomatoes || source == RatingSource.Popcorn
+        }.ifEmpty { available.filter { it.first == RatingSource.Tmdb } }
+    } else available
     if (shown.isEmpty()) return
     val gap = if (badges || compact) 10.dp else 18.dp
     if (maxLines == 1) {

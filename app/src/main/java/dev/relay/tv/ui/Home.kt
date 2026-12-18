@@ -345,6 +345,7 @@ fun HomeScreen() {
             })
         },
         onProfile = switchProfile,
+        fullBleed = ui.tab == Tabs.HOME,
     ) {
         Column(Modifier.fillMaxSize()) {
           Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -812,13 +813,16 @@ fun HomeTab() {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val availWidthDp = maxWidth.value
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-    // 30% on a TV: the hero, then a full row of cards and the start of the next (U-13).
     val minHero = (190.dp * fontScale).coerceAtMost(maxHeight * 0.62f)
-    val heroHeight = if (tv) maxHeight * 0.30f else {
+    val portraitBudget = maxHeight * 0.61f - (40.dp * fontScale + 20.dp)
+    val posterWidth = if (tv) minOf(160.dp, portraitBudget * (2f / 3f)).coerceAtLeast(100.dp) else 150.dp
+    val heroHeight = if (tv) {
+        val roomForHero = maxHeight - posterWidth * 1.5f - (40.dp * fontScale + 20.dp)
+        minOf(maxHeight * 0.39f, roomForHero.coerceAtLeast(maxHeight * 0.22f))
+    } else {
         // Reserve room for the top bar, featured slide, and the first Continue Watching card + title above the bottom nav.
         minOf(maxHeight * 0.50f, maxHeight - 195.dp).coerceIn(minHero, maxOf(minHero, 460.dp))
     }
-    val posterWidth = if (tv) 140.dp else 150.dp
     Column(Modifier.fillMaxSize()) {
     val visibleHero = hero?.takeIf {
         when (it) {
@@ -826,7 +830,7 @@ fun HomeTab() {
             is HeroFocus.Live -> restrictions.allowsChannel(it.channel.id)
         }
     }
-    if (tv) HomeHero(visibleHero ?: firstHero, heroHeight, compact = false)
+    if (tv) HomeHero(visibleHero ?: firstHero, heroHeight, compact = false, cinematic = true)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, app.ui.homeList).fadeEdges(
@@ -888,7 +892,7 @@ fun HomeTab() {
                 else -> "poster-rail"
             }
             item(key = row, contentType = rowType) {
-                CompositionLocalProvider(LocalRowPivotKey provides row) {
+                CompositionLocalProvider(LocalRowPivotKey provides row, LocalCinematicHome provides tv) {
                 when {
                     row.startsWith(HomeLayout.KIDS_AGE_PREFIX) -> {
                         val band = row.removePrefix(HomeLayout.KIDS_AGE_PREFIX)
@@ -931,7 +935,13 @@ fun HomeTab() {
                     row == HomeLayout.CONTINUE -> Rail(
                         HomeLayout.label(row), continueWatching, key = { it.key }, state = continueRail,
                         hint = if (tv) "Hold OK: options" else null,
-                        headerAction = if (combined.size > 20) ({ PillButton("See all", { seeAll = true }, compact = true, key = "cw:all") }) else null,
+                        headerAction = if (combined.size > 20) ({
+                            if (tv) {
+                                Focusable({ seeAll = true }, Modifier.padding(horizontal = 6.dp, vertical = 4.dp), key = "cw:all") { focused ->
+                                    Text("See all ›", color = if (focused) Palette.accent else Palette.dim, fontSize = Type.caption)
+                                }
+                            } else PillButton("See all", { seeAll = true }, compact = true, key = "cw:all")
+                        }) else null,
                         footer = {
                             PillButton("Clear all", {
                                 removal = Removal("Clear Continue watching", "Hide ${combined.size} titles and keep playback history?") {

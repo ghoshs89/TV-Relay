@@ -1,5 +1,9 @@
 # Relay: what the plans did, and what they found out
 
+## Cinematic Android TV Home
+
+Home uses a fixed-height backdrop behind a 52 dp navigation rail. It fits three Continue watching cards on a standard TV and gives portrait posters more space. The hero shows IMDb and Rotten Tomatoes when available, and browsing keeps language tags and wide previews.
+
 ## Source continuity and download recovery
 
 Switching an episode source discards older automatic matches for upcoming episodes. Failed downloads open the exact title or episode in the replacement picker. Season downloads open their destination after resolving the source, and temporary add-on failures leave the transfer available for retry. The phone source heading stays visible while scrolling. Storage includes the discovery allowance in the cache budget.

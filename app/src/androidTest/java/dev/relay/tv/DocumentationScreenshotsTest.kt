@@ -157,7 +157,11 @@ class DocumentationScreenshotsTest {
                 compose.onNodeWithTag("episode-row").performScrollToIndex(1)
                 compose.onNodeWithTag("episode-sources:2").performScrollTo().performClick()
                 waitFor("Sources · S1 E2")
+                compose.onNodeWithText("Sources · S1 E2").assertIsDisplayed()
                 capture(folder, "episode-sources-$layout", settleMs = 300)
+                compose.onNodeWithTag("sources_list").performScrollToIndex(4)
+                compose.onNodeWithText("Sources · S1 E2").assertIsDisplayed()
+                capture(folder, "episode-sources-scrolled-$layout", settleMs = 300)
                 compose.onNodeWithText("Close").performClick()
                 compose.onNodeWithTag("series-details").performScrollToKey("sd:info")
             }
@@ -203,7 +207,20 @@ class DocumentationScreenshotsTest {
                 waitFor("left", substring = true)
                 focusOn("left", substring = true)
                 val originalCard = NativeFocus.key
+                check(originalCard?.startsWith("cw:movie:") == true) { "Expected focus on a Continue watching card" }
+                val hero = "hero:" + requireNotNull(originalCard).removePrefix("cw:movie:")
+                compose.onNodeWithTag(hero).assertIsDisplayed()
+                val heroBeforeRail = compose.onNodeWithTag(hero).fetchSemanticsNode().boundsInRoot
                 capture(folder, "home", settleMs = 300)
+                device.pressDPadLeft()
+                compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key != originalCard }
+                waitFor("Settings")
+                assertEquals("The sidebar overlay must leave the hero viewport in place", heroBeforeRail,
+                    compose.onNodeWithTag(hero).fetchSemanticsNode().boundsInRoot)
+                capture(folder, "home-rail-expanded", settleMs = 300)
+                device.pressDPadRight()
+                compose.waitUntil(timeoutMillis = 5_000) { NativeFocus.key == originalCard }
+                compose.onNodeWithTag(hero).assertIsDisplayed()
                 // A remote that never repeats should open the menu before release.
                 val down = android.os.SystemClock.uptimeMillis()
                 fun send(action: Int) = scenario.onActivity {

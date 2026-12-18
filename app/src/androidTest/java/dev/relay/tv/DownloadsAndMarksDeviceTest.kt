@@ -115,6 +115,37 @@ class DownloadsAndMarksDeviceTest {
         DownloadCenter.flushForTest()
     }
 
+    @Test fun seasonFallbackUsesTheProviderExtensionAndAValidDestination() {
+        configure()
+        val key = "ep:990123"
+        val episode = Download(
+            key = key, kind = "episode", title = "Fallback season", streamId = "990123",
+            season = 1, episode = 2, ext = "mkv", providerExt = "mp4",
+            match = dev.relay.tv.data.SavedSource(kind = "addon", originName = "No episode matching"),
+        )
+        try {
+            instrumentation.runOnMainSync {
+                DownloadCenter.remove(key)
+                DownloadCenter.enqueue(app, listOf(episode))
+            }
+            val deadline = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < deadline) {
+                val record = DownloadCenter.get(key)
+                if (record?.done == true || record?.state == Download.FAILED) break
+                Thread.sleep(200)
+            }
+            val completed = DownloadCenter.get(key)
+            assertTrue("Provider fallback failed: ${completed?.error}", completed?.done == true)
+            assertEquals("mp4", completed?.ext)
+            val file = completed?.uri?.let { java.io.File(android.net.Uri.parse(it).path.orEmpty()) }
+            assertTrue("Expected a complete provider file with its own extension",
+                file != null && file.extension == "mp4" && file.length() > 0)
+        } finally {
+            instrumentation.runOnMainSync { DownloadCenter.remove(key) }
+            DownloadCenter.flushForTest()
+        }
+    }
+
     @Test fun aFilmDownloadsAndItsFileIsThere() {
         configure()
         val key = "movie:100001"
