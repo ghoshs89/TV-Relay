@@ -25,20 +25,25 @@ class LatestFileWriter(
                     file.delete()
                 } else {
                     file.parentFile?.mkdirs()
-                    val tmp = File(file.parentFile, "${file.name}.$gen.tmp")
-                    try {
-                        tmp.writeText(text)
-                        if (!tmp.renameTo(file)) {
-                            file.delete()
-                            if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't replace ${file.name}")
-                        }
-                    } finally {
-                        tmp.delete()
-                    }
+                    replaceText(file, text, "${file.name}.$gen.tmp")
                 }
             } catch (e: Exception) {
                 onError(e)
             }
         }
+    }
+}
+
+/** Same-directory rename replaces atomically on Android. Never unlink the previous good file. */
+internal fun replaceText(file: File, text: String, tempName: String = "${file.name}.tmp") {
+    val tmp = File(file.parentFile, tempName)
+    try {
+        tmp.outputStream().use {
+            it.write(text.toByteArray())
+            it.fd.sync()
+        }
+        if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't replace ${file.name}")
+    } finally {
+        tmp.delete()
     }
 }

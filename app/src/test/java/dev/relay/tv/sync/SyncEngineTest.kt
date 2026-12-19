@@ -1,5 +1,9 @@
 package dev.relay.tv.sync
 
+import dev.relay.tv.data.SyncData
+import dev.relay.tv.data.Profile
+import dev.relay.tv.data.WatchEntry
+import dev.relay.tv.data.FavItem
 import dev.relay.tv.data.BaseRec
 import dev.relay.tv.data.SealException
 import dev.relay.tv.data.SyncDoc
@@ -585,5 +589,55 @@ class SyncEngineTest {
             transport.data = null; transport.ver = 0; transport.writes = 0
             randomRun(seed, 2, 80)
         }
+    }
+
+    @Test fun joinStagesTheFoldUntilValidationAndWriteSucceed() {
+        val child = Profile("local", "Me", kids = true, homeRows = listOf("movies"), dailyLimitMin = 20, birthYear = 2018)
+        val before = SyncData(
+            profiles = listOf(child), favs = mapOf("local" to listOf(FavItem("movie", 7, "A"))),
+            history = mapOf("local" to listOf(WatchEntry("m7", "movie", "A", streamId = "7", ext = "mkv", updated = clockMs))),
+            allow = mapOf("local" to clockMs + 100000),
+        )
+        var current = before
+        var snapshots = 0
+        var diskFull = false
+        val screen = Screen("tv", account = "")
+        val local = JoiningLocal(screen.local, "tv", { snapshots++; current }) { old, new, plan, state ->
+            assertEquals(before, old)
+            assertEquals("remote", plan["local"]?.id)
+            assertTrue(state.synced)
+            if (diskFull) throw java.io.IOException()
+            current = new
+        }
+        fun run(doc: SyncDoc): SyncResult {
+            transport.data = SyncSeal.seal(doc.encode().toByteArray(), key)
+            return SyncEngine(local, transport, key, screen.state, now = { tick() }).run().result
+        }
+        val profile = JsonObject(mapOf("id" to JsonPrimitive("remote"), "name" to JsonPrimitive("Me"), "kids" to JsonPrimitive(true)))
+        val doc = SyncDoc(account = "acct", recs = mapOf("profile:remote" to SyncRec(clockMs, "other", profile)))
+        screen.local.account = "acct"
+        assertEquals(SyncResult.WrongAccount, run(doc.copy(account = "another")))
+        screen.local.account = ""
+        assertEquals(SyncResult.NeedsUpdate, run(doc.copy(format = 999)))
+        transport.failRead = TransportException(Problem.Offline, "offline")
+        assertEquals(SyncResult.Offline, run(doc))
+        assertEquals(0, snapshots)
+        transport.failRead = null
+        for (failure in listOf(Problem.Refused, Problem.Offline)) {
+            transport.failWrite = TransportException(failure, "failed")
+            assertEquals(if (failure == Problem.Refused) SyncResult.Refused else SyncResult.Offline, run(doc))
+            assertEquals(before, current)
+        }
+        transport.failWrite = null
+        diskFull = true
+        assertEquals(SyncResult.Problem, run(doc))
+        assertEquals(before, current)
+        assertEquals(SyncState(), screen.state.state)
+        diskFull = false
+        run(doc)
+        assertEquals("remote", current.profiles.single().id)
+        assertEquals(before.favs["local"], current.favs["remote"])
+        assertEquals(before.history["local"], current.history["remote"])
+        assertEquals(before.allow["local"], current.allow["remote"])
     }
 }

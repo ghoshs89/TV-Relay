@@ -34,7 +34,7 @@ class SyncSettings(private val ctx: Context) {
                 e.putString("repo", c.repo.toString()).putString("token", c.token).putString("key", SyncSeal.keyToText(c.key))
             }
             // commit(): the set-up must be on disk before the first run starts.
-            e.commit()
+            if (!e.commit()) throw java.io.IOException("Could not save sync settings")
         }
 
     var pendingChanges: Boolean
@@ -68,16 +68,25 @@ class SyncSettings(private val ctx: Context) {
 
         @Synchronized
         override fun save(state: SyncState) {
+            dev.relay.tv.data.replaceText(stateFile, Jsons.json.encodeToString(state))
+        }
+    }
+
+    internal fun installJoin(next: Config, state: SyncState, apply: () -> Unit) {
+        val previous = config
+        val oldState = if (stateFile.exists()) stateFile.readText() else null
+        stateStore.save(state)
+        try {
+            config = next
+            apply()
+        } catch (e: Exception) {
             try {
-                val tmp = File(ctx.filesDir, "sync-state.json.tmp")
-                tmp.writeText(Jsons.json.encodeToString(state))
-                if (!tmp.renameTo(stateFile)) {
-                    stateFile.delete()
-                    tmp.renameTo(stateFile)
-                }
-            } catch (e: Exception) {
-                AppLog.w("Sync", "The sync state could not be saved", e)
+                config = previous
+            } finally {
+                if (oldState != null) dev.relay.tv.data.replaceText(stateFile, oldState)
+                else if (stateFile.exists() && !stateFile.delete()) throw java.io.IOException("Cannot restore sync state", e)
             }
+            throw e
         }
     }
 

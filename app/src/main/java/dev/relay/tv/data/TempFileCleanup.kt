@@ -153,7 +153,9 @@ object TempFileCleanup {
 
     private fun isProtected(f: File): Boolean {
         val name = f.name
-        if (name in PROTECTED_NAMES) return true
+        if (name in PROTECTED_NAMES || name == "watchnext") return true
+        if (name.endsWith(".tmp") && (name.contains(".json.") || name.endsWith(".json.gz.tmp") ||
+                name == "library.snap.tmp" || name == "crash.tmp")) return true
         if (name.endsWith(".part") || name.endsWith(".json.gz")) return true
         if (name.startsWith("learned_") && name.endsWith(".json")) return true
         return false
@@ -180,6 +182,7 @@ object TempFileCleanup {
 
     private fun tmpBytes(f: File): Long {
         if (!f.exists()) return 0L
+        if (isProtected(f)) return 0L
         if (f.isFile) return if (f.name.endsWith(".tmp")) f.length() else 0L
         return f.listFiles()?.sumOf { tmpBytes(it) } ?: 0L
     }

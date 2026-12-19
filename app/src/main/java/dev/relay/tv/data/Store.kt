@@ -818,32 +818,65 @@ class Store(ctx: Context) {
         }
     }
 
-    /**
-     * This screen's profile [from] becomes the household's profile [into] (see [ProfileFold]): its
-     * favourites, history and kids' time move to that id. Call on the main thread, before the first sync.
-     */
-    fun foldProfile(from: String, into: Profile) {
-        if (from == into.id) return
-        val mergedFavs: List<FavItem> = ProfileFold.favs(favs(into.id), favs(from))
-        val mergedHistory: List<WatchEntry> = ProfileFold.history(history(into.id), history(from))
-        val next: List<Profile> = profiles.map { if (it.id == from) into else it }.distinctBy { it.id }
-        profiles = next
-        if (mergedFavs.isNotEmpty()) write<List<FavItem>>("fav_${into.id}", mergedFavs)
-        if (mergedHistory.isNotEmpty()) write<List<WatchEntry>>("hist_${into.id}", mergedHistory, history = true, sync = true)
-        write<List<FavItem>?>("fav_$from", null)
-        write<List<WatchEntry>?>("hist_$from", null)
-        dismissed(from).takeIf { it.isNotEmpty() }?.let { m -> write("dis_${into.id}", Dismissals.merge(dismissed(into.id), m)) }
-        write<Map<String, Long>?>("dis_$from", null)
-        marks(from).takeIf { it.isNotEmpty() }?.let { m -> write("marks_${into.id}", Marks.merge(marks(into.id), m)) }
-        write<Map<String, Mark>?>("marks_$from", null)
-        val e = prefs.edit()
-        sumTodayUsage(prefs.getString("use_${into.id}", null), prefs.getString("use_$from", null), today())
-            ?.let { e.putString("use_${into.id}", it) }
-        prefs.getString("lastcat_$from", null)?.let { e.putString("lastcat_${into.id}", it) }
-        e.remove("use_$from").remove("allow_$from").remove("lastcat_$from")
-        if (prefs.getString("last_profile", null) == from) e.putString("last_profile", into.id)
-        e.apply()
-        saver.execute { dev.relay.tv.tv.WatchNext.clearProfile(appCtx, from) }
+    /** A join commits one complete preference batch, including device-only profile pointers. */
+    internal fun commitJoin(before: SyncData, next: SyncData, plan: Map<String, Profile>) {
+        flush()
+        if (syncSnapshot() != before) throw java.io.IOException("Local data changed during join")
+        val old = prefs.all
+        val changes = mutableMapOf<String, Any?>()
+        val j = Jsons.json
+        changes["profiles"] = j.encodeToString(next.profiles)
+        changes["settings"] = j.encodeToString(next.settings)
+        changes["livesort"] = j.encodeToString(next.liveSort)
+        changes["pincats"] = j.encodeToString(next.pinnedCats)
+        changes["chcustom"] = j.encodeToString(next.channels)
+        changes["reminders"] = j.encodeToString(next.reminders)
+        changes[PARENT_PIN] = next.parentPin
+        changes["account"] = next.account?.let { j.encodeToString(it) }
+        for (id in before.tracks.keys + next.tracks.keys) {
+            changes["trk_$id"] = next.tracks[id]?.let { j.encodeToString(it) }
+        }
+        for (id in (before.profiles + next.profiles).map { it.id }.distinct()) {
+            changes["fav_$id"] = next.favs[id]?.let { j.encodeToString(it) }
+            changes["hist_$id"] = next.history[id]?.let { j.encodeToString(it) }
+            changes["dis_$id"] = next.dismissed[id]?.let { j.encodeToString(it) }
+            changes["marks_$id"] = next.marks[id]?.let { j.encodeToString(it) }
+            changes["usx_$id"] = next.useOthers[id]?.let { j.encodeToString(it) }
+            changes["use_$id"] = next.useOwn[id]
+            changes["allow_$id"] = next.allow[id]
+        }
+        for ((from, into) in plan) {
+            changes["lastcat_${into.id}"] = old["lastcat_$from"]
+            changes["lastcat_$from"] = null
+            if (lastProfileId == from) changes["last_profile"] = into.id
+        }
+        fun save(values: Map<String, *>) {
+            val edit = prefs.edit()
+            for (key in changes.keys) when (val value = values[key]) {
+                is Long -> edit.putLong(key, value)
+                is String -> edit.putString(key, value)
+                else -> edit.remove(key)
+            }
+            if (!edit.commit()) throw java.io.IOException("Could not save joined profiles")
+        }
+        try {
+            withMdbConsent {
+                save(changes)
+                changes.keys.forEach { cache.remove(it) }
+            }
+        } catch (e: Exception) {
+            // SharedPreferences changes its in-memory map even when commit returns false.
+            changes.keys.forEach { cache.remove(it) }
+            save(old)
+            throw e
+        }
+        version.intValue++
+        historyVersion.intValue++
+        runCatching {
+            if (before.account != next.account) onDownloadAccountChanged?.invoke()
+            if (before.settings != next.settings) onSourcesConfigChanged?.invoke()
+            for (from in plan.keys) saver.execute { dev.relay.tv.tv.WatchNext.clearProfile(appCtx, from) }
+        }.onFailure { AppLog.w("Sync", "Could not refresh after joining", it) }
     }
 
     private fun removeProfileKeys(pid: String) {

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,10 +164,19 @@ fun AddScreenDialog(onDismiss: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
-    InitialFocus(first, waiting.size to (chosen != null))
+    var focused by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var recovery by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    InitialFocus(first, (chosen != null) to recovery)
 
     DisposableEffect(Unit) {
-        val stop = PairDiscovery.discover(app) { waiting = it }
+        val stop = PairDiscovery.discover(app) { found ->
+            val devices = found.distinctBy { it.host to it.port }
+            if (chosen == null && focused != null && devices.none { (it.host to it.port) == focused }) {
+                focused = null
+                recovery++
+            }
+            waiting = devices
+        }
         onDispose { stop() }
     }
 
@@ -240,7 +251,11 @@ fun AddScreenDialog(onDismiss: () -> Unit) {
                 fontSize = Type.small, color = Palette.dim, lineHeight = 20.sp,
             )
             waiting.forEachIndexed { i, w ->
-                PillButton(w.name, { pick(w) }, primary = i == 0, focusRequester = if (i == 0) first else null)
+                val id = w.host to w.port
+                key(id) {
+                    PillButton(w.name, { pick(w) }, primary = i == 0, focusRequester = if (i == 0) first else null,
+                        modifier = Modifier.onFocusChanged { if (it.isFocused) focused = id })
+                }
             }
             PillButton(
                 "Copy pairing link",
@@ -252,9 +267,10 @@ fun AddScreenDialog(onDismiss: () -> Unit) {
                             "Anyone who has the link can join your sync, so don't share it."
                     }
                 },
+                modifier = Modifier.onFocusChanged { if (it.isFocused) focused = null },
                 focusRequester = if (waiting.isEmpty()) first else null,
             )
-            PillButton("Close", onDismiss)
+            PillButton("Close", onDismiss, Modifier.onFocusChanged { if (it.isFocused) focused = null })
         }
         status?.let { Text(it, color = Palette.accent, fontSize = Type.small, lineHeight = 20.sp) }
     }

@@ -1,5 +1,10 @@
 package dev.relay.tv.sync
 
+import dev.relay.tv.data.Profile
+import dev.relay.tv.data.ProfileFold
+import dev.relay.tv.data.Screen
+import dev.relay.tv.data.SyncCodec
+import dev.relay.tv.data.SyncData
 import dev.relay.tv.data.BaseRec
 import dev.relay.tv.data.SealException
 import dev.relay.tv.data.SyncApplied
@@ -71,6 +76,50 @@ interface SyncLocal {
     fun backup(reason: String)
 }
 
+/** A join exports folded ids, but never changes the live store while negotiating a write. */
+internal class JoiningLocal(
+    delegate: SyncLocal,
+    private val name: String,
+    private val snapshot: () -> SyncData,
+    private val persist: (SyncData, SyncData, Map<String, Profile>, SyncState) -> Unit,
+) : SyncLocal by delegate {
+    private lateinit var original: SyncData
+    private lateinit var folded: SyncData
+    private lateinit var plan: Map<String, Profile>
+    private lateinit var day: String
+
+    fun prepare(remote: SyncDoc, today: String, account: String) {
+        original = snapshot()
+        if (SyncCodec.accountTag(original.account) != account) throw java.io.IOException("Account changed during join")
+        day = today
+        plan = ProfileFold.plan(original.profiles, SyncCodec.profilesIn(remote.recs))
+        fun <T> move(values: Map<String, T>) = values.mapKeys { plan[it.key]?.id ?: it.key }
+        folded = original.copy(
+            profiles = original.profiles.map { plan[it.id] ?: it },
+            favs = move(original.favs), history = move(original.history), marks = move(original.marks),
+            dismissed = move(original.dismissed), useOwn = move(original.useOwn),
+            useOthers = move(original.useOthers), allow = move(original.allow),
+        )
+    }
+
+    override fun items(screenSeen: Long): Map<String, JsonElement> {
+        folded = folded.copy(screens = mapOf(deviceId to Screen(name, screenSeen)))
+        return SyncCodec.toRecords(folded, deviceId, day, System.currentTimeMillis())
+    }
+
+    override fun apply(merged: Map<String, SyncRec>): Applied {
+        val next = SyncCodec.fromRecords(merged, folded, deviceId, day).copy(screens = folded.screens)
+        val items = SyncCodec.toRecords(next, deviceId, day, System.currentTimeMillis())
+        folded = next
+        return Applied(items, items, SyncApplied(
+            1, original.account != next.account, original.profiles != next.profiles,
+            original.settings != next.settings || original.channels != next.channels || original.pinnedCats != next.pinnedCats,
+        ))
+    }
+
+    fun commit(state: SyncState) = persist(original, folded, plan, state)
+}
+
 /** A screen listed in the sync file. */
 data class ScreenInfo(val id: String, val name: String, val seen: Long)
 
@@ -113,7 +162,11 @@ class SyncEngine(
 
     fun run(): SyncOutcome {
         repeat(MAX_ATTEMPTS) {
-            once()?.let { return it }
+            try {
+                once()?.let { return it }
+            } catch (e: java.io.IOException) {
+                return SyncOutcome(SyncResult.Problem, "Could not save sync data on this screen.")
+            }
         }
         return SyncOutcome(SyncResult.Problem, "Other screens kept changing the sync file. Relay will try again soon.")
     }
@@ -130,7 +183,8 @@ class SyncEngine(
 
     /** One attempt; null means another screen wrote meanwhile and the caller should try again. */
     private fun once(): SyncOutcome? {
-        val st = state.load()
+        val join = local as? JoiningLocal
+        val st = if (join != null) SyncState() else state.load()
         val clock = SyncClock(st.clock)
         val t = now()
         val day = today()
@@ -158,12 +212,20 @@ class SyncEngine(
         if (remoteDoc != null && remoteDoc.newer) {
             return SyncOutcome(SyncResult.NeedsUpdate, "Update Relay on this screen to keep syncing. The sync file was written by a newer version.")
         }
+        val account = local.accountTag()
+        if (join != null) {
+            if (remoteDoc == null) return SyncOutcome(SyncResult.NotFound, "The household sync file is missing.")
+            if (account.isNotBlank() && remoteDoc.account.isNotBlank() && account != remoteDoc.account) {
+                return SyncOutcome(SyncResult.WrongAccount, "This screen is signed in to a different provider account than the other screens.")
+            }
+            join.prepare(remoteDoc, day, account)
+        }
         remoteDoc?.let { clock.observe(SyncMerge.latest(it)) }
 
         val seen = if (!st.synced || t - st.screenSeen > SEEN_REFRESH_MS) t else st.screenSeen
         val items = local.items(seen)
         val exported = SyncDiff.export(items, st.base, local.deviceId, clock, t, local::changedAt, local::isDefault)
-        val localDoc = SyncDoc(account = local.accountTag(), recs = exported)
+        val localDoc = SyncDoc(account = account, recs = exported)
         val merged = try {
             SyncMerge.merge(localDoc, remoteDoc ?: SyncDoc(), t, day)
         } catch (e: WrongAccountException) {
@@ -200,13 +262,13 @@ class SyncEngine(
                     bytes = sealed.size
                 }
                 WriteResult.Changed -> {
-                    state.save(st.copy(clock = clock.last))
+                    if (join == null) state.save(st.copy(clock = clock.last))
                     return null
                 }
             }
         }
 
-        val applied = if (pull) local.apply(merged.recs) else null
+        val applied = if (pull || join != null) local.apply(merged.recs) else null
         // These are full snapshots. Missing entries must stay missing after a deletion.
         val base = SyncDiff.rebaseChecked(
             merged.recs,
@@ -214,12 +276,11 @@ class SyncEngine(
             applied?.intended ?: items,
             st.base,
         )
-        state.save(
-            SyncState(
-                base = base, clock = clock.last, version = version, screenSeen = seen, lastOk = t,
-                synced = true, lastBackup = lastBackup,
-            ),
+        val agreed = SyncState(
+            base = base, clock = clock.last, version = version, screenSeen = seen, lastOk = t,
+            synced = true, lastBackup = lastBackup,
         )
+        if (join != null) join.commit(agreed) else state.save(agreed)
 
         val result = when {
             pulledText.isNotEmpty() && pushedText.isNotEmpty() -> SyncResult.Both

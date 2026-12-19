@@ -56,4 +56,21 @@ class LatestFileWriterTest {
         exec.runAll()
         assertTrue(error != null)
     }
+
+    @Test fun cleanupCannotUnlinkAnOpenPersistenceFile() {
+        val files = tmp.newFolder("files")
+        val cache = tmp.newFolder("cache")
+        for (name in listOf("sync-state.json.tmp", "watchnext/p.json.1.tmp")) {
+            val staging = files.resolve(name)
+            staging.parentFile!!.mkdirs()
+            staging.outputStream().use {
+                it.write(65)
+                kotlin.concurrent.thread { TempFileCleanup.clean(cache, files) }.join()
+                it.write(66)
+            }
+            val target = files.resolve(name.substringBefore(".json") + ".json")
+            assertTrue(staging.renameTo(target))
+            assertEquals("AB", target.readText())
+        }
+    }
 }
