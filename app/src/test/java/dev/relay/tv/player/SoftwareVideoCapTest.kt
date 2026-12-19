@@ -1,6 +1,11 @@
 package dev.relay.tv.player
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.TrackGroup
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector
+import java.lang.reflect.Proxy
 import androidx.media3.exoplayer.RendererCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,5 +48,33 @@ class SoftwareVideoCapTest {
         assertEquals(handled, SoftwareVideoCap.cap(handled, 1920, 1080))
         val unsupported = RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
         assertEquals(unsupported, SoftwareVideoCap.cap(unsupported, 3840, 2160))
+    }
+
+    @Test fun media3SelectsTheDeviceFirstForOversizedVideo() {
+        fun decoder(support: Int) = object : RendererCapabilities {
+            override fun getName() = "video"
+            override fun getTrackType() = C.TRACK_TYPE_VIDEO
+            override fun supportsFormat(format: Format) = support
+            override fun supportsMixedMimeTypeAdaptation() = 0
+        }
+        val hardware = decoder(RendererCapabilities.create(C.FORMAT_EXCEEDS_CAPABILITIES))
+        val software = decoder(handled)
+        val inner = Proxy.newProxyInstance(Renderer::class.java.classLoader, arrayOf(Renderer::class.java)) { _, method, _ ->
+            if (method.name == "getCapabilities") software else error(method.name)
+        }
+        // Use the actual private renderer wrapper and Media3 mapping algorithm, including its tie break.
+        val wrapper = Class.forName("dev.relay.tv.player.SoftwareVideoCapped").getDeclaredConstructor(Renderer::class.java)
+        wrapper.isAccessible = true
+        val capped = (wrapper.newInstance(inner) as Renderer).capabilities
+        val find = MappingTrackSelector::class.java.getDeclaredMethod("findRenderer", Array<RendererCapabilities>::class.java,
+            TrackGroup::class.java, IntArray::class.java, Boolean::class.javaPrimitiveType)
+        find.isAccessible = true
+        fun selected(width: Int, height: Int): Int {
+            val format = Format.Builder().setSampleMimeType("video/hevc").setWidth(width).setHeight(height).build()
+            return find.invoke(null, arrayOf(hardware, capped), TrackGroup(format), IntArray(2), false) as Int
+        }
+        assertEquals(0, selected(3840, 2160))
+        assertEquals(0, selected(3840, 1600))
+        assertEquals(1, selected(1920, 1080))
     }
 }

@@ -308,6 +308,10 @@ internal fun SendSourcesDialog(initial: WaitingScreen? = null, onDismiss: () -> 
                                 try {
                                     val raw = Jsons.json.encodeToString(SourceCredentials.serializer(), payload).toByteArray()
                                     val sealed = try { paired.seal(raw) } finally { raw.fill(0) }
+                                    if (!SourceCredentials.fitsPairingRequest(sealed)) {
+                                        note = "These settings exceed the TV’s 16 KB limit. Send smaller groups of add-ons."
+                                        return@launch
+                                    }
                                     withContext(Dispatchers.IO) { PairClient.send(app.http, device, sealed) }
                                     tmdb = ""; ratings = ""; torbox = ""; addons = ""
                                     verified = null

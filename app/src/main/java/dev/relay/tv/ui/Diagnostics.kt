@@ -25,13 +25,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.relay.tv.data.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 object LogShare {
     /** Opens the share sheet with a log bundle. Returns a status message for the UI. */
-    fun share(ctx: Context): String = try {
-        val file = AppLog.bundle(ctx)
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+    suspend fun share(ctx: Context): String = try {
+        val (uri, sizeKb) = withContext(Dispatchers.IO) {
+            val file = AppLog.bundle(ctx)
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file) to file.length() / 1024
+        }
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Relay logs")
@@ -39,7 +43,9 @@ object LogShare {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (send.resolveActivity(ctx.packageManager) == null) throw IllegalStateException("no share targets")
         ctx.startActivity(Intent.createChooser(send, "Share Relay logs").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Log bundle ready (${file.length() / 1024} KB)."
+        "Log bundle ready ($sizeKb KB)."
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         // Most TVs have no share targets; adb can still pull the folder shown below.
         "No app here can receive the log. From a computer: adb pull ${AppLog.directory?.absolutePath ?: "<log folder>"}"

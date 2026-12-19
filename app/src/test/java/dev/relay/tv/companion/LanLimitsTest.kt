@@ -23,7 +23,9 @@ class LanLimitsTest {
     @Test fun pairingPathsAreRefusedUnlessThisScreenIsWaitingToJoin() {
         assertNull("not joining: a pairing path is a 404", CompanionServer.bodyLimit("/pair/hello", token, pairingOpen = false))
         assertEquals(CompanionServer.PAIR_MAX_BODY, CompanionServer.bodyLimit("/pair/send", token, pairingOpen = true))
-        assertTrue("pairing bodies are small", CompanionServer.PAIR_MAX_BODY <= 16 * 1024)
+        assertEquals(16 * 1024, CompanionServer.PAIR_MAX_BODY)
+        assertTrue(dev.relay.tv.data.SourceCredentials.fitsPairingRequest(ByteArray(16 * 1024)))
+        assertFalse(dev.relay.tv.data.SourceCredentials.fitsPairingRequest(ByteArray(16 * 1024 + 1)))
         assertEquals(CompanionServer.MAX_BODY, CompanionServer.bodyLimit("/$token/restore", token, pairingOpen = false))
         assertNull(CompanionServer.bodyLimit("/other/restore", token, pairingOpen = true))
     }
@@ -63,7 +65,21 @@ class LanLimitsTest {
 
     @Test fun aBodyIsReadAsItArrivesNotAllocatedUpFront() {
         // Announced 4 MB, sent 10 bytes then the end: 10 bytes come back, nothing waits for the rest.
-        assertEquals(10, LanHttp.readBytes(ByteArrayInputStream(ByteArray(10)), 4 * 1024 * 1024).size)
+        val short = object : ByteArrayInputStream(ByteArray(10)) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                assertTrue("body read buffer grew to ${b.size}", b.size <= 16 * 1024)
+                return super.read(b, off, len)
+            }
+        }
+        // These counters are available on the test JVM but absent from Android's compile classpath.
+        val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val counter = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+        fun allocatedBytes() = counter.invoke(bean, Thread.currentThread().id) as Long
+        val before = allocatedBytes()
+        val bytes = LanHttp.readBytes(short, 4 * 1024 * 1024)
+        val allocated = allocatedBytes() - before
+        assertTrue("allocated $allocated bytes for a short body", before >= 0 && allocated in 1..512 * 1024L)
+        assertEquals(10, bytes.size)
         assertEquals(5, LanHttp.readBytes(ByteArrayInputStream(ByteArray(50)), 5).size)
     }
 
@@ -116,7 +132,9 @@ class LanLimitsTest {
             s.soTimeout = 3_000
             val closed = try {
                 s.getInputStream().read() == -1
-            } catch (_: java.io.IOException) {
+            } catch (e: SocketTimeoutException) {
+                throw AssertionError("Refused socket was still open after 3 seconds", e)
+            } catch (_: java.net.SocketException) {
                 true
             }
             assertTrue(closed)

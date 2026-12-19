@@ -113,7 +113,12 @@ object AppLog {
      * that run at the same time (the phone page, Share logs, a diagnostic upload) never write over each other.
      */
     fun bundleText(): String {
-        val saved = listOfNotNull(previous, current).filter { it.exists() }
+        // Queue the reads themselves with append, rotation and clear. Keep redaction and the
+        // potentially slow device report off the writer thread.
+        val (crash, saved) = writer.submit(java.util.concurrent.Callable {
+            val crash = crashFile?.takeIf { it.isFile }?.let { Date(it.lastModified()) to it.readText() }
+            crash to listOfNotNull(previous, current).filter { it.isFile }.map { it.readText() }
+        }).get()
         val sw = java.io.StringWriter()
         java.io.PrintWriter(sw).use { pw ->
             pw.println("Relay ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
@@ -128,13 +133,13 @@ object AppLog {
             }
             // Every part is scrubbed again on the way out: a crash written in a hurry, or lines saved before a key or
             // add-on was added (so before it was known to be secret), must not leave the TV with it.
-            crashFile?.takeIf { it.exists() }?.let {
-                pw.println("\n===== Last crash (${Date(it.lastModified())}) =====")
-                pw.println(redact(it.readText()))
+            crash?.let { (date, text) ->
+                pw.println("\n===== Last crash ($date) =====")
+                pw.println(redact(text))
             }
             if (saved.isNotEmpty()) {
                 pw.println("\n===== Saved log (oldest first, includes earlier sessions) =====")
-                saved.forEach { f -> f.forEachLine { pw.println(redact(it)) } }
+                saved.forEach { text -> text.reader().forEachLine { pw.println(redact(it)) } }
             }
             pw.println("\n===== This session, including detail lines =====")
             recent().forEach { pw.println(redact(it)) }

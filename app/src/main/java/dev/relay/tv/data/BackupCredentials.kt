@@ -17,6 +17,11 @@ class SourceCredentials(
     val addons: List<String>? = null,
     val xmltvUrl: String? = null,
 ) {
+    companion object {
+        internal fun fitsPairingRequest(sealed: ByteArray) =
+            sealed.size <= dev.relay.tv.companion.CompanionServer.PAIR_MAX_BODY
+    }
+
     fun isEmpty(): Boolean = tmdb == null && ratings == null && torbox == null && addons == null && xmltvUrl == null
 
     fun applyTo(settings: Settings, replaceAddons: Boolean): Settings {

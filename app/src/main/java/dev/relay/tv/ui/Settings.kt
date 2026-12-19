@@ -1110,7 +1110,7 @@ fun SettingsTab() {
                         val crash = AppLog.lastCrash()
                         val how = if (rememberIsTv()) "On a TV: Backup & phone → Phone companion → Download logs" else ""
                         Setting("Share logs", listOfNotNull(crash?.let { "Includes crash from ${timeFmt.format(Date(it))}" }, how.ifEmpty { null }).joinToString(" · "), kidsLocked) {
-                            logNote = LogShare.share(ctx)
+                            scope.launch { logNote = LogShare.share(ctx) }
                         }
                     }
                     item {

@@ -53,18 +53,14 @@ class DeviceReportDialogTest {
             // nothing in the test moves focus there.
             val initial = runCatching { compose.waitUntil(3_000) { focusedOn("Close") }; true }.getOrDefault(false)
             assertTrue("a freshly opened device report must put focus on Close", initial)
-            repeat(rows.size) {
-                close.performKeyInput { pressKey(Key.DirectionDown) }
-                compose.waitForIdle()
+            fun move(direction: Key, expected: String) {
+                close.performKeyInput { pressKey(direction) }
+                compose.waitUntil(3_000) { focusedOn(expected) }
+                compose.onNodeWithText(expected).assertIsDisplayed()
             }
-            compose.waitUntil(3_000) { focusedOn("Row 16") }
-            compose.onNodeWithText("Row 16").assertIsDisplayed()
-            repeat(rows.size - 1) {
-                close.performKeyInput { pressKey(Key.DirectionUp) }
-                compose.waitForIdle()
-            }
-            compose.waitUntil(3_000) { focusedOn("Row 1") }
-            compose.onNodeWithText("Row 1").assertIsDisplayed()
+            rows.forEach { move(Key.DirectionDown, it.first) }
+            rows.dropLast(1).asReversed().forEach { move(Key.DirectionUp, it.first) }
+            move(Key.DirectionUp, "Close")
         }
     }
 }

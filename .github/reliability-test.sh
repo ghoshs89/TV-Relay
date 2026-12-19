@@ -118,7 +118,7 @@ adb shell "mkdir -p $prefs && owner=\$(stat -c '%u:%g' /data/user/0/dev.relay.tv
   cp /data/local/tmp/relay-upgrade-fixture.xml $prefs/relay.xml &&
   chown \$owner $prefs/relay.xml && chmod 660 $prefs/relay.xml &&
   restorecon -R $prefs"
-if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk ]]; then
+if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk || "$baseline" == *2.0.267.apk ]]; then
   dir=/data/user/0/dev.relay.tv/files
   python3 - "$tmp/downloads.json" "$dir" "$baseline" <<'PYFIXTURE'
 import json
@@ -134,9 +134,13 @@ records = [
         (3, "paused", "PAUSED", directory + "/missing-drive"),
     )
 ]
-if baseline.endswith("1.0.235.apk"):
+if baseline.endswith(("1.0.235.apk", "2.0.267.apk")):
     for index, record in enumerate(records):
         record.update(localId=f"fixture-{index}", accountId="fixture-owner")
+if baseline.endswith("2.0.267.apk"):
+    # A direct-provider partial from before providerExt, owned by a different account.
+    records[1].update(state="PAUSED", bytes=4, total=12, partialUri="content://fixture/partial.ts.part",
+                      validator='"fixture-v1"', representation="a" * 64)
 with open(path, "w") as out:
     json.dump(records, out)
 PYFIXTURE
@@ -150,9 +154,22 @@ PYFIXTURE
     restorecon -R $dir"
 fi
 bash .github/smoke-test.sh "$apk"
-if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk ]]; then
+if [[ "$baseline" == *1.0.221.apk || "$baseline" == *1.0.235.apk || "$baseline" == *2.0.267.apk ]]; then
   test "$(adb shell cat "$dir/completed.ts")" = "media"
   test "$(adb shell cat "$dir/partial.ts.part")" = "part"
+  if [[ "$baseline" == *2.0.267.apk ]]; then
+    adb pull "$dir/downloads.json" "$tmp/upgraded-downloads.json"
+    python3 - "$tmp/downloads.json" "$tmp/upgraded-downloads.json" <<'PYCHECK'
+import json, sys
+before, after = [json.load(open(p)) for p in sys.argv[1:]]
+assert len(before) == len(after)
+for old, new in zip(before, after):
+    for field in ("localId", "accountId", "key", "file", "ext", "partialUri", "validator", "representation", "bytes", "total"):
+        assert new.get(field) == old.get(field), field
+    assert not new.get("providerExt")
+assert after[1]["state"] == "PAUSED"
+PYCHECK
+  fi
   if [[ "$baseline" == *1.0.235.apk ]]; then
     adb shell cat "$dir/downloads.json" | python3 -c 'import json,sys; records=json.load(sys.stdin); assert [(r["localId"],r["accountId"]) for r in records] == [(f"fixture-{i}","fixture-owner") for i in range(3)]'
   fi

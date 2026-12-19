@@ -1,5 +1,7 @@
 package dev.relay.tv.player
 
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,5 +128,36 @@ class LiveFreezeTest {
         assertTrue("another episode starts afresh", backoff.mayTry("ep:3"))
         backoff.forget()
         assertTrue(backoff.mayTry("ep:2"))
+    }
+
+    @Test fun readyWithTransientFocusLossResetsTheWatchAndUnsuppressedVideoCanStillFreeze() {
+        val watch = FrozenPictureWatch(clock)
+        // Ask Media3 for the playing flag without creating a Looper or a decoder on the host JVM.
+        val isPlaying = SimpleBasePlayer::class.java.getDeclaredMethod("isPlaying", SimpleBasePlayer.State::class.java)
+        isPlaying.isAccessible = true
+        fun tick(frames: Int, suppression: Int = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                 state: Int = Player.STATE_READY, playWhenReady: Boolean = true): Boolean {
+            val playback = SimpleBasePlayer.State.Builder()
+                .setPlaylist(listOf(SimpleBasePlayer.MediaItemData.Builder("live").build()))
+                .setPlaybackState(state)
+                .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlaybackSuppressionReason(suppression)
+                .build()
+            val playing = isPlaying.invoke(null, playback) as Boolean
+            return watch.tick(FrozenPictureWatch.eligible(playing, firstFrame = true, videoSelected = true), frames)
+        }
+        assertFalse(tick(0))
+        now = 1000
+        assertFalse(tick(30))
+        now = 7000
+        assertFalse(tick(30, Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS))
+        now = 14000
+        assertFalse(tick(30))
+        now = 15000
+        assertFalse(tick(60))
+        now = 21000
+        assertTrue(tick(60))
+        assertFalse(tick(60, playWhenReady = false))
+        assertFalse(tick(60, state = Player.STATE_BUFFERING))
     }
 }
