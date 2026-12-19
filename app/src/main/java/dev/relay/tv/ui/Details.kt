@@ -505,8 +505,12 @@ fun SeriesDetailScreen(s: Series) {
     LaunchedEffect(s.id, attempt) {
         failed = false
         detailsDone = false
+        val generation = app.suggestions.providerGeneration()
         info = try {
-            app.api.seriesInfo(s.id)
+            val result = app.api.seriesInfo(s.id)
+            if (generation != app.suggestions.providerGeneration()) return@LaunchedEffect
+            app.suggestions.rememberEpisodes(generation, s.id, result.seasons.values.flatten())
+            result
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
@@ -536,7 +540,6 @@ fun SeriesDetailScreen(s: Series) {
     val seasons = info?.seasons.orEmpty()
     val seasonKeys = seasons.keys.sortedWith(compareBy { if (it <= 0) Int.MAX_VALUE else it })
     val all: List<Episode> = dev.relay.tv.data.UpNext.ordered(seasons.values.flatten())
-    LaunchedEffect(all) { app.suggestions.rememberEpisodes(s.id, all) }
     val history = store.history(pid)
 
     // Next up: the most recent episode in progress, or the one after the last finished episode.

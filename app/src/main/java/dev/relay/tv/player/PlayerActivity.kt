@@ -1194,8 +1194,9 @@ class PlayerActivity : ComponentActivity() {
         }
         if (req.live) {
             // A picture that stopped while the player still says it is playing: no buffering to notice.
-            val shouldMove = player.playbackState == Player.STATE_READY && player.playWhenReady && firstFrameSeen &&
-                player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            val shouldMove = FrozenPictureWatch.eligible(
+                player.isPlaying, firstFrameSeen, player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
+            )
             val frames = player.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount }
             if (frozenWatch.tick(shouldMove, frames)) {
                 if (frozenWatch.off) {
@@ -1600,6 +1601,8 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onPlayerError(error: PlaybackException) {
             playingDownloadId = null
+            bingePrefetch.switching(null)
+            upNextBingeJob?.cancel()
             val previous = previousSource
             previousSource = null
             if (previous != null && player.currentMediaItemIndex == previous.target.index &&
@@ -1686,6 +1689,7 @@ class PlayerActivity : ComponentActivity() {
             if (state == Player.STATE_READY) {
                 tsReadySinceAnchor = true
                 previousSource = null
+                commitBingeSwitch()
                 playingDownloadId = localDownloadBeingPlayed()
                 if (liveRetries > 0 || hostAttempt > 0) AppLog.i("Player", "Recovered after retry")
                 // Live, played directly, on another server than the first: later channels start on the one that
@@ -1743,6 +1747,7 @@ class PlayerActivity : ComponentActivity() {
 
         // Auto picture-in-picture follows whether something is playing and the picture's shape.
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) frozenWatch.reset()
             refreshPipParams()
         }
 
@@ -1945,10 +1950,8 @@ class PlayerActivity : ComponentActivity() {
     private var upNextSimilarFor: String? = null
     private var upNextSimilar: List<dev.relay.tv.data.TitleRef> = emptyList()
     private var upNextSimilarJob: Job? = null
-    private var upNextBingeFor: String? = null
     private var upNextBingeJob: Job? = null
-    private var bingeGeneration = 0L
-    private val bingeBackoff = RetryBackoff({ SystemClock.elapsedRealtime() })
+    private val bingePrefetch = BingePrefetch { SystemClock.elapsedRealtime() }
     private val automaticBingeItems = mutableMapOf<Int, PlayItem>()
 
     private fun currentTitleRef(item: PlayItem): dev.relay.tv.data.TitleRef? = when (item.kind) {
@@ -1969,26 +1972,18 @@ class PlayerActivity : ComponentActivity() {
             ?: return
         if (binge.bingeGroup.isNullOrBlank() || binge.addonId.isNullOrBlank()) return
         val stamp = "${next.key}|${binge.bingeGroup}|${binge.addonId}"
-        if (upNextBingeFor == stamp) return
-        // A lookup that failed waits 15 s, then 30, then 60, and stops after four tries (not every second).
-        if (!bingeBackoff.mayTry(stamp)) return
-        upNextBingeFor = stamp
+        val generation = bingePrefetch.begin(stamp) ?: return
         upNextBingeJob?.cancel()
-        val generation = bingeGeneration
         val currentIndex = nextIdx - 1
         upNextBingeJob = lifecycleScope.launch {
             try {
                 val series = next.seriesId?.let { app.catalog.seriesById[it] }
-                val episodes = next.seriesId?.let { sid ->
-                    app.suggestions.episodesOf(sid) ?: runCatching {
-                        withTimeoutOrNull(8_000) {
-                            app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) }
-                        }
-                    }.getOrNull()
-                }.orEmpty()
-                val ep = episodes.firstOrNull { it.id == next.streamId }
-                if (ep == null) {
-                    AppLog.d("Sources", "Binge prefetch skipped for ${next.key}: missing episode coordinates")
+                val coords = episodeCoordinates(next.subtitle) ?: next.seriesId?.let { sid ->
+                    app.suggestions.loadEpisodesFor(sid, next.streamId)?.firstOrNull { it.id == next.streamId }
+                        ?.let { it.season to it.number }
+                }
+                if (coords == null) {
+                    bingePrefetch.failed(generation)
                     return@launch
                 }
                 val s = app.store.settings
@@ -1998,12 +1993,12 @@ class PlayerActivity : ComponentActivity() {
                     title = series?.name ?: next.title,
                     year = series?.year,
                     tmdbId = series?.tmdbId,
-                    season = ep.season,
-                    episode = ep.number,
+                    season = coords.first,
+                    episode = coords.second,
                     knownImdbId = next.imdbId ?: binge.imdbId,
                 )
                 val outcome = app.sourcesLookup.resolveBingeNextOutcome(binge, query, s.torboxKey, s.addonUrls, s.disabledAddonIds)
-                if (generation != bingeGeneration || player.currentMediaItemIndex != currentIndex ||
+                if (!bingePrefetch.current(generation) || player.currentMediaItemIndex != currentIndex ||
                     currentItem()?.key != cur?.key || req.items.getOrNull(nextIdx) !== next
                 ) return@launch
                 when (outcome) {
@@ -2030,8 +2025,7 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.TemporaryFailure -> {
-                        upNextBingeFor = null
-                        bingeBackoff.failed(stamp)
+                        bingePrefetch.failed(generation)
                         AppLog.d("Sources", "Binge prefetch temporary failure for ${next.key}: ${outcome.reason}")
                     }
                     is dev.relay.tv.data.SourcesLookup.ResolveOutcome.NotFound -> {
@@ -2041,10 +2035,7 @@ class PlayerActivity : ComponentActivity() {
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                if (generation == bingeGeneration) {
-                    upNextBingeFor = null
-                    bingeBackoff.failed(stamp)
-                }
+                bingePrefetch.failed(generation)
                 AppLog.w("Sources", "Binge prefetch failed for ${next.key}", e)
             }
         }
@@ -2131,16 +2122,7 @@ class PlayerActivity : ComponentActivity() {
             upNextLaunching = true
             lifecycleScope.launch {
                 try {
-                    val cached = app.suggestions.episodesOf(s.id)
-                    val raw = cached ?: withTimeoutOrNull(8_000) {
-                        try {
-                            app.api.seriesInfo(s.id).seasons.values.flatten().also { app.suggestions.rememberEpisodes(s.id, it) }
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
+                    val raw = app.suggestions.loadEpisodesFor(s.id)
                     val ordered = dev.relay.tv.data.UpNext.ordered(raw.orEmpty())
                     if (ordered.isNotEmpty() && Playback.episodes(applicationContext, s, ordered, 0, 0)) {
                         finishedOnLeave = true
@@ -2430,25 +2412,28 @@ class PlayerActivity : ComponentActivity() {
             imdbId = nextImdbId,
         )
         if (replacement.kind == "episode") {
-            bingeGeneration++
+            bingePrefetch.switching(replacement)
             upNextBingeJob?.cancel()
-            upNextBingeFor = null
-            bingeBackoff.forget()
-            val updated = req.items.toMutableList()
-            for (i in (target.index + 1) until updated.size) {
-                val original = automaticBingeItems.remove(i)?.takeIf { it.key == updated[i].key }
-                val next = original ?: updated[i]
-                updated[i] = next.copy(bingeMatch = nextBinge, imdbId = next.imdbId ?: nextImdbId)
-                if (original != null) player.replaceMediaItem(i, mediaItem(updated[i], 0))
-            }
-            req = req.copy(items = updated)
         }
         val audioLang = currentSelectedLanguage(C.TRACK_TYPE_AUDIO)
         val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val textLang = if (textDisabled) null else currentSelectedLanguage(C.TRACK_TYPE_TEXT)
         loadSource(target.index, replacement, 0, position, playing, audioLang, textLang, textDisabled)
-        prefetchNextEpisodeBingeMatch()
         closeOptions()
+    }
+
+    private fun commitBingeSwitch() {
+        val item = currentItem() ?: return
+        if (!bingePrefetch.ready(item)) return
+        val updated = req.items.toMutableList()
+        for (i in (player.currentMediaItemIndex + 1) until updated.size) {
+            val original = automaticBingeItems.remove(i)?.takeIf { it.key == updated[i].key }
+            val next = original ?: updated[i]
+            updated[i] = next.copy(bingeMatch = item.bingeMatch, imdbId = next.imdbId ?: item.imdbId)
+            if (original != null) player.replaceMediaItem(i, mediaItem(updated[i], 0))
+        }
+        req = req.copy(items = updated)
+        prefetchNextEpisodeBingeMatch()
     }
 
     private fun loadSource(

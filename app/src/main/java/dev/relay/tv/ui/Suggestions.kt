@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Watch next for the profile on screen: Up next, Recommended for you and "Because you watched" rows,
@@ -65,7 +65,7 @@ class Suggestions(private val app: RelayApp) {
     private var providerMemo: Pair<dev.relay.tv.data.Account?, String>? = null
 
     /** The signed-in provider, as [WatchNextCache.providerKey]; worked out again only when the account changes. */
-    private fun provider(): String {
+    @Synchronized private fun provider(): String {
         val acc = app.api.account
         providerMemo?.let { (a, k) -> if (a === acc) return k }
         return WatchNextCache.providerKey(acc?.hosts, acc?.username).also { providerMemo = acc to it }
@@ -123,11 +123,12 @@ class Suggestions(private val app: RelayApp) {
         if (app.catalog.movies.isEmpty() && app.catalog.series.isEmpty()) return
         restoreTried += key
         val provider = provider()
+        val generation = providerGeneration()
         val file = cacheFile(pid)
         app.appScope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() } ?: return@launch
             // Still the same profile on the same provider, and nothing newer worked out meanwhile.
-            if (key in lastGood || app.session.profileId != pid || provider() != provider) return@launch
+            if (generation != providerGeneration() || key in lastGood || app.session.profileId != pid || provider() != provider) return@launch
             val s = app.store.settings
             val restrictions = app.catalog.restrictions(app.session.restrict(s))
             val restored = WatchNextCache.decode(
@@ -142,14 +143,43 @@ class Suggestions(private val app: RelayApp) {
 
     private var job: Job? = null
 
-    /** Episode lists for Up next, by series, with when they were fetched. Fed by detail pages too. */
-    private val episodes = ConcurrentHashMap<Int, Pair<Long, List<Episode>>>()
+    private val episodes = EpisodeCache { provider() }
+    private val episodeGate = Semaphore(2)
 
-    fun rememberEpisodes(seriesId: Int, list: List<Episode>) {
-        if (list.isNotEmpty()) episodes[seriesId] = System.currentTimeMillis() to list
+    internal fun providerGeneration() = episodes.token()
+
+    fun clearProvider() {
+        episodes.clear()
+        job?.cancel()
+        pendingBuild = null
+        restoreTried.clear()
+        lastGood = emptyMap()
+        staleMemo = null
+        state = State()
     }
 
-    fun episodesOf(seriesId: Int): List<Episode>? = episodes[seriesId]?.second
+    fun trimEpisodes() = episodes.trim()
+    fun episodesOf(seriesId: Int) = episodes.get(seriesId)
+
+    internal fun rememberEpisodes(ticket: Long, id: Int, list: List<Episode>) = episodes.put(ticket, id, list)
+
+    suspend fun loadEpisodesFor(id: Int, required: String? = null, fresh: Boolean = false): List<Episode>? {
+        val ticket = providerGeneration()
+        fun cached() = episodes.get(id, fresh)?.takeIf { list -> required == null || list.any { it.id == required } }
+        return cached() ?: try {
+            withTimeoutOrNull(8_000) {
+                episodeGate.withPermit {
+                    if (ticket != providerGeneration()) return@withPermit null
+                    cached() ?: app.api.seriesInfo(id).seasons.values.flatten().takeIf { rememberEpisodes(ticket, id, it) }
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            AppLog.d("Suggestions", "Episodes for series $id not loaded: ${e.message}")
+            null
+        }
+    }
 
     /** A library title as the rules see it. */
     fun ref(tv: Boolean, id: Int): TitleRef? {
@@ -191,12 +221,13 @@ class Suggestions(private val app: RelayApp) {
         restoreLastGood(pid, stamp)
         job?.cancel()
         pendingStamp = stamp
+        val generation = providerGeneration()
         val build = ProfileRowBuild(pid)
         pendingBuild = build
         job = app.appScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) { compute(stamp, pid) } ?: return@launch
-                if (build.canPublish(app.session.profileId, pendingBuild) &&
+                if (generation == providerGeneration() && build.canPublish(app.session.profileId, pendingBuild) &&
                     stamp == Companion.stamp(app, app.store.favs(pid))) {
                     state = next
                     keepLastGood(pid, next)
@@ -449,27 +480,8 @@ class Suggestions(private val app: RelayApp) {
         }
     }
 
-    private suspend fun loadEpisodes(series: List<Int>) {
-        val now = System.currentTimeMillis()
-        val due = series.filter { sid -> episodes[sid]?.let { now - it.first > 12 * 3_600_000L } ?: true }
-        if (due.isEmpty()) return
-        val gate = Semaphore(2)
-        coroutineScope {
-            due.map { sid ->
-                async {
-                    gate.withPermit {
-                        try {
-                            val info = app.api.seriesInfo(sid)
-                            rememberEpisodes(sid, info.seasons.values.flatten())
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            AppLog.d("Suggestions", "Episodes for series $sid not loaded: ${e.message}")
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
+    private suspend fun loadEpisodes(series: List<Int>) = coroutineScope {
+        series.map { sid -> async { loadEpisodesFor(sid, fresh = true) } }.awaitAll()
     }
 
     /** "More like this" for an open film or series. */
@@ -591,7 +603,7 @@ class Suggestions(private val app: RelayApp) {
             val marksMap = app.store.marks(pid)
             val marks = "${marksMap.size}:${marksMap.values.maxOfOrNull { it.at } ?: 0L}"
             return listOf(
-                pid, hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis, marks,
+                pid, app.suggestions.providerGeneration(), hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis, marks,
                 app.catalog.libraryVersion, app.catalog.langVersion,
                 s.tmdbKey.hashCode(), app.session.restrict(s),
                 profile?.kids ?: false, app.catalog.kidsGate() ?: -2,

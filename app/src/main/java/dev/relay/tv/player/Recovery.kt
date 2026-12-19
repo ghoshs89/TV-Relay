@@ -221,6 +221,9 @@ class FrozenPictureWatch(
     }
 
     companion object {
+        fun eligible(isPlaying: Boolean, firstFrame: Boolean, videoSelected: Boolean) =
+            isPlaying && firstFrame && videoSelected
+
         const val LIMIT_MS = 5_000L
         /** About 2 frames a second over [ARM_WINDOW_MS]: real video, not a still that changes now and then. */
         const val ARM_FRAMES = 10
@@ -299,5 +302,40 @@ class RetryBackoff(
         key = null
         tries = 0
         nextAt = 0L
+    }
+}
+
+/** A pending source switch blocks speculative queue edits until that exact item is ready. */
+internal class BingePrefetch(clock: () -> Long) {
+    private val backoff = RetryBackoff(clock)
+    private var stamp: String? = null
+    private var pending: dev.relay.tv.data.PlayItem? = null
+    private var generation = 0L
+
+    fun switching(item: dev.relay.tv.data.PlayItem?) {
+        generation++
+        pending = item
+        stamp = null
+        backoff.forget()
+    }
+
+    fun ready(item: dev.relay.tv.data.PlayItem?): Boolean {
+        val expected = pending ?: return false
+        pending = null
+        return expected === item
+    }
+
+    fun begin(key: String): Long? {
+        if (pending != null || stamp == key || !backoff.mayTry(key)) return null
+        stamp = key
+        return ++generation
+    }
+
+    fun current(ticket: Long) = generation == ticket
+
+    fun failed(ticket: Long) {
+        if (!current(ticket)) return
+        stamp?.let(backoff::failed)
+        stamp = null
     }
 }

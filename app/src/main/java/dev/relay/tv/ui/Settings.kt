@@ -1476,6 +1476,7 @@ fun SettingsTab() {
                 store.account = null
                 store.activeHost = null
                 app.api.account = null
+                app.suggestions.clearProvider()
                 app.api.host = null
                 app.catalog.clear()
                 app.appScope.launch(Dispatchers.IO) { WatchNext.clear(ctx.applicationContext) }

@@ -627,9 +627,13 @@ fun HomeTab() {
         } else {
             scope.launch {
                 val series = catalog.seriesById[item.next.seriesId] ?: return@launch
-                val all = dev.relay.tv.data.UpNext.ordered(suggestions.episodesOf(series.id).orEmpty())
-                val i = all.indexOfFirst { it.id == e.streamId }
-                if (i < 0) return@launch
+                val generation = suggestions.providerGeneration()
+                fun stillAllowed() = generation == suggestions.providerGeneration() && app.session.profileId == pid &&
+                    allowsRef(heroOf(app, e).ref)
+                val (all, i) = dev.relay.tv.data.UpNext.playback(item.next) { id, episode ->
+                    suggestions.loadEpisodesFor(id, episode)
+                }
+                if (!stillAllowed()) return@launch
                 val prevSource = history.firstOrNull { it.seriesId == series.id && it.kind == "episode" && it.key != e.key }?.source
                 if (prevSource?.bingeGroup != null && prevSource.addonId != null && sourcesEnabled()) {
                     val ep = all[i]
@@ -646,6 +650,7 @@ fun HomeTab() {
                         prev = prevSource, query = query, torboxKey = st.torboxKey,
                         addonUrls = st.addonUrls, disabledAddonIds = st.disabledAddonIds,
                     )
+                    if (!stillAllowed()) return@launch
                     if (resolved != null) {
                         val (src, play) = resolved
                         val label = "${src.originName} · ${SourceParser.badge(src.traits)}"
@@ -1291,9 +1296,7 @@ private fun EntrySourcesSheet(
         val imdbId = entry.source?.imdbId ?: app.tmdb.imdbId(tmdbKey, tv, info)
         resolvedImdb = imdbId
         val eps = if (tv && sid != null) {
-            app.suggestions.episodesOf(sid) ?: withTimeoutOrNull(8_000) {
-                runCatching { app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) } }.getOrNull()
-            }.orEmpty()
+            app.suggestions.loadEpisodesFor(sid, entry.streamId).orEmpty()
         } else emptyList()
         val ep = if (tv) eps.firstOrNull { "ep:${it.id}" == entry.key } else null
         val season = coords?.first ?: ep?.season

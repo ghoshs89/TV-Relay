@@ -88,12 +88,50 @@ object WatchNextCache {
             val picks = b.picks.mapNotNull(::pick)
             if (picks.isEmpty()) null else Recommendations.Seed(seed, b.weight, b.at, b.fromMyList) to picks
         }
-        val upNext = saved.upNext.filter { seriesExists(it.seriesId) && lookup(true, it.seriesId)?.let(allowed) == true }.map { n ->
+        val upNext = saved.upNext.filter { seriesExists(it.seriesId) && lookup(true, it.seriesId)?.let(allowed) == true }.take(UpNext.LIMIT).map { n ->
             val e = n.episode
             UpNext.Item(n.seriesId, Episode(e.id, e.season, e.number, e.title, e.ext, e.plot, e.image, e.durationSecs), n.after)
         }
         val kids = saved.kidsByAge.mapValues { (_, refs) -> refs.mapNotNull(::title) }.filterValues { it.isNotEmpty() }
         if (forYou.isEmpty() && because.isEmpty() && upNext.isEmpty() && kids.isEmpty()) return null
         return Suggestions.State(stamp, upNext, Recommendations.Rows(forYou, because), kids)
+    }
+}
+
+/** The generation changes even on sign-out followed by signing back in to the same account. */
+internal class EpisodeCache(private val capacity: Int = 32, private val provider: () -> String) {
+    private val entries = LinkedHashMap<Int, Pair<Long, List<Episode>>>(capacity, 0.75f, true)
+    private var owner = ""
+    private var generation = 0L
+
+    @Synchronized fun token(): Long {
+        val current = provider()
+        if (owner != current) {
+            clear()
+            owner = current
+        }
+        return generation
+    }
+
+    @Synchronized fun get(id: Int, fresh: Boolean = false): List<Episode>? {
+        token()
+        val entry = entries[id] ?: return null
+        return entry.second.takeIf { !fresh || System.currentTimeMillis() - entry.first < 12 * 3_600_000L }
+    }
+
+    @Synchronized fun put(ticket: Long, id: Int, episodes: List<Episode>): Boolean {
+        if (ticket != token() || owner.isEmpty() || episodes.isEmpty()) return false
+        entries[id] = System.currentTimeMillis() to episodes
+        while (entries.size > capacity) entries.remove(entries.keys.first())
+        return true
+    }
+
+    @Synchronized fun trim() {
+        while (entries.size > 4) entries.remove(entries.keys.first())
+    }
+
+    @Synchronized fun clear() {
+        generation++
+        entries.clear()
     }
 }

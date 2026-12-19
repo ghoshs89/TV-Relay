@@ -6,6 +6,15 @@ package dev.relay.tv.data
  * two rows never show the same thing. A series removed from Up next stays away until it is played again.
  */
 object UpNext {
+    const val LIMIT = 20
+
+    /** Keep a restored card playable even when its full series is temporarily unavailable. */
+    suspend fun playback(item: Item, load: suspend (Int, String) -> List<Episode>?): Pair<List<Episode>, Int> {
+        val all = ordered(load(item.seriesId, item.episode.id).orEmpty())
+        val index = all.indexOfFirst { it.id == item.episode.id }
+        return if (index >= 0) all to index else listOf(item.episode) to 0
+    }
+
     data class Item(
         val seriesId: Int,
         val episode: Episode,
@@ -18,7 +27,7 @@ object UpNext {
     /** Series to fetch episode lists for: the [max] most recently played eligible ones with a finished last episode. */
     fun seriesToLoad(
         history: List<WatchEntry>,
-        max: Int = 8,
+        max: Int = LIMIT,
         dismissed: Map<String, Long> = emptyMap(),
         allowed: (Int) -> Boolean = { true },
     ): List<Int> =
@@ -40,7 +49,7 @@ object UpNext {
         episodes: (Int) -> List<Episode>?,
         dismissed: Map<String, Long>,
         allowed: (Int) -> Boolean = { true },
-        max: Int = 20,
+        max: Int = LIMIT,
     ): List<Item> {
         val byKey = history.associateBy { it.key }
         val out = ArrayList<Item>()

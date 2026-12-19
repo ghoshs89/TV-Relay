@@ -65,7 +65,8 @@ class RelayApp : Application(), ImageLoaderFactory {
 
 
     /** Watch next: Up next and recommendations for the profile on screen. */
-    val suggestions by lazy { dev.relay.tv.ui.Suggestions(this) }
+    private val suggestionsDelegate = lazy { dev.relay.tv.ui.Suggestions(this) }
+    val suggestions by suggestionsDelegate
     val lists by lazy { dev.relay.tv.lists.CuratedListsService(this) }
 
     /** Outlives any screen; used for work that must not be cancelled by navigation. */
@@ -191,6 +192,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         mdbSync = dev.relay.tv.data.MdbSync(http, ratings.cache)
         dev.relay.tv.data.DownloadCenter.init(this)
         store.onDownloadAccountChanged = {
+            if (suggestionsDelegate.isInitialized()) suggestions.clearProvider()
             dev.relay.tv.data.DownloadCenter.accountChanged()
             appScope.launch { dev.relay.tv.player.PlayerActivity.current?.get()?.onProviderAccountChanged() }
         }
@@ -366,6 +368,7 @@ class RelayApp : Application(), ImageLoaderFactory {
             level = level,
             clearCheap = {
                 if (::catalog.isInitialized) catalog.clearGuideCache()
+                if (suggestionsDelegate.isInitialized()) suggestions.trimEpisodes()
                 if (sourcesLookupDelegate.isInitialized()) sourcesLookup.clearCache()
                 ui.homeLibraryRows.clear()
             },

@@ -387,16 +387,7 @@ object Playback {
         val sid = if (tv) entry.seriesId else null
         val series = sid?.let { app.catalog.seriesById[it] }
         val all: List<Episode> = if (tv && sid != null) {
-            val cached = app.suggestions.episodesOf(sid)
-            val raw = cached ?: withTimeoutOrNull(8_000) {
-                try {
-                    app.api.seriesInfo(sid).seasons.values.flatten().also { app.suggestions.rememberEpisodes(sid, it) }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            val raw = app.suggestions.loadEpisodesFor(sid, entry.streamId)
             dev.relay.tv.data.UpNext.ordered(raw.orEmpty())
         } else emptyList()
         if (launchVersion != startVersion) return ResumeResult.Played
