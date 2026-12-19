@@ -276,14 +276,26 @@ jobs:
           done
 
       - name: Check playback, profiles, guide and signed upgrade on an emulator
+        id: reliability
+        continue-on-error: true
+        env: &instrumentation_limits
+          CONNECTED_TIMEOUT: 12m
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
+        with: &reliability_avd
           api-level: 30
           arch: x86_64
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/reliability-test.sh out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.221.apk upgrade-baseline/Relay-1.0.178.apk upgrade-baseline/Relay-1.0.144.apk upgrade-baseline/Relay-1.0.188.apk upgrade-baseline/Relay-1.0.235.apk upgrade-baseline/Relay-1.0.242.apk upgrade-baseline/Relay-1.0.243.apk upgrade-baseline/Relay-1.0.246.apk upgrade-baseline/Relay-1.0.263.apk upgrade-baseline/Relay-2.0.267.apk upgrade-baseline/Relay-2.0.288.apk
+          emulator-options: -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/smoke-test.sh --suite .github/reliability-test.sh out/Relay-${{ env.RELAY_VERSION_SERIES }}.${{ github.run_number }}.apk upgrade-baseline/Relay-1.0.221.apk upgrade-baseline/Relay-1.0.178.apk upgrade-baseline/Relay-1.0.144.apk upgrade-baseline/Relay-1.0.188.apk upgrade-baseline/Relay-1.0.235.apk upgrade-baseline/Relay-1.0.242.apk upgrade-baseline/Relay-1.0.243.apk upgrade-baseline/Relay-1.0.246.apk upgrade-baseline/Relay-1.0.263.apk upgrade-baseline/Relay-2.0.267.apk upgrade-baseline/Relay-2.0.288.apk
+      - name: Stop on test or setup failures
+        if: steps.reliability.outcome == 'failure' && env.RELAY_ADB_DROP != 'true'
+        run: exit 1
+      - name: Retry once on a clean emulator after transport loss
+        if: steps.reliability.outcome == 'failure' && env.RELAY_ADB_DROP == 'true'
+        env: *instrumentation_limits
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with: *reliability_avd
 
   screenshots:
     if: github.event_name == 'workflow_dispatch' && inputs.screenshots
@@ -332,14 +344,23 @@ jobs:
           done
 
       - name: Capture the README gallery
+        id: gallery
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
+        with: &gallery_avd
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: ${{ matrix.arch }}
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/documentation-screenshots.sh ${{ matrix.layout }}
+          emulator-options: -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/smoke-test.sh --suite .github/documentation-screenshots.sh ${{ matrix.layout }}
+      - name: Stop on test or setup failures
+        if: steps.gallery.outcome == 'failure' && env.RELAY_ADB_DROP != 'true'
+        run: exit 1
+      - name: Retry once on a clean emulator after transport loss
+        if: steps.gallery.outcome == 'failure' && env.RELAY_ADB_DROP == 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with: *gallery_avd
       # The same images, as text in this job's log, for anyone who can read logs but not download artifacts.
       - name: Print the gallery as text
         if: always()

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run on a fresh, rootable AOSP emulator before the APK is published.
 set -Eeuo pipefail
+source .github/smoke-test.sh
 trap 'rc=$?; echo "::error::reliability-test.sh failed (exit $rc) at line $LINENO: $BASH_COMMAND"' ERR
 apk=$1
 shift
@@ -22,7 +23,11 @@ for _ in $(seq 15); do
 done
 curl -fsS http://localhost:8099/player_api.php > /dev/null
 
-if ! ./gradlew :app:connectedDebugAndroidTest --no-daemon; then
+if ! timeout -k 15s "${CONNECTED_TIMEOUT:-12m}" ./gradlew :app:connectedDebugAndroidTest --no-daemon 2>&1 | tee "$tmp/connected.log"; then
+  if grep -Eq 'AssertionError| > .* FAILED$' "$tmp/connected.log" ||
+     grep -rEq '<failure[ >]|AssertionError' app/build/outputs/androidTest-results/connected 2>/dev/null; then
+    if [[ -n ${RUNNER_TEMP:-} ]]; then touch "$RUNNER_TEMP/relay-terminal"; fi
+  fi
   python3 - <<'PY' || true
 import glob, xml.etree.ElementTree as ET
 for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
@@ -36,6 +41,7 @@ for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", r
             text = f"{tc.get('classname')}.{tc.get('name')}: " + " | ".join(msg)
             print("::error::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
 PY
+  connected || exit 1
   adb logcat -d -v brief | grep -E 'Relay/(Player|Timeshift|Focus|Epg)' | tail -120 || true
   crash=$(adb logcat -d -b crash 2>/dev/null | grep -E 'FATAL EXCEPTION|Process:|java\.|kotlin\.' | head -8 | tr '\n' ' ' || true)
   [ -n "$crash" ] && echo "::error::androidTest crash: ${crash:0:300}"
@@ -61,12 +67,12 @@ adb shell am force-stop dev.relay.tv
 # adbd can close the transport during a root restart, even if the command
 # reports failure. Check the emulator's actual shell UID after reconnecting.
 for attempt in 1 2 3; do
-  timeout 15s adb wait-for-device
+  timeout -k 5s 15s adb wait-for-device
   if [[ "$(adb shell id -u 2>/dev/null | tr -d '\r')" == 0 ]]; then break; fi
   adb root || true
   sleep 2
 done
-timeout 15s adb wait-for-device
+timeout -k 5s 15s adb wait-for-device
 if [[ "$(adb shell id -u | tr -d '\r')" != 0 ]]; then
   echo "CI emulator could not restart adbd as root for the upgrade fixture."
   exit 1
