@@ -146,6 +146,21 @@ class TransientResolveTest {
         assertEquals("ts", legacy.copy(providerExt = "ts").providerExtOr("mp4"))
     }
 
+    @Test fun pendingFileListKeepsTheSavedTorrentRetryable() = runBlocking {
+        val saved = SavedSource(kind = "torbox_hash", infoHash = "b".repeat(40))
+        for (files in listOf("null", "[]")) {
+            torbox = { path ->
+                when {
+                    path.startsWith("/v1/api/torrents/createtorrent") -> ok("""{"torrent_id":7}""")
+                    path.startsWith("/v1/api/torrents/mylist") -> ok("""{"files":$files}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val result = lookup().resolveSavedSourceOutcome(saved, q, "key", emptyList())
+            assertTrue(result is SourcesLookup.ResolveOutcome.TemporaryFailure)
+        }
+    }
+
     @Test fun malformedSuccessfulLinksStayRetryable() = runBlocking {
         for (body in listOf("", "{}", "not json", """{"success":true,"data":" "}""", """{"data":null}""", """{"data":"bad"}""")) {
             torbox = { MockResponse().setBody(body) }

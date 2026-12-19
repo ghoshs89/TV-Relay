@@ -116,8 +116,12 @@ object AppLog {
         // Queue the reads themselves with append, rotation and clear. Keep redaction and the
         // potentially slow device report off the writer thread.
         val (crash, saved) = writer.submit(java.util.concurrent.Callable {
-            val crash = crashFile?.takeIf { it.isFile }?.let { Date(it.lastModified()) to it.readText() }
-            crash to listOfNotNull(previous, current).filter { it.isFile }.map { it.readText() }
+            val crash = runCatching {
+                crashFile?.takeIf { it.isFile }?.let { Date(it.lastModified()) to it.readText() }
+            }.getOrNull()
+            crash to listOfNotNull(previous, current).mapNotNull { file ->
+                runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+            }
         }).get()
         val sw = java.io.StringWriter()
         java.io.PrintWriter(sw).use { pw ->

@@ -182,7 +182,7 @@ fun MovieDetailScreen(m: Movie) {
     if (thumbOpen) {
         ThumbDialog(displayTitle(m.name), mThumb, { v -> dev.relay.tv.data.MarkActions.setThumb(pid, mKey, v, false, mTmdb) }, { thumbOpen = false })
     }
-    val ext = info?.ext ?: m.ext
+    val ext = info?.ext?.ifBlank { null } ?: m.ext
     val playScope = rememberCoroutineScope()
     val resumeAt = if (resumable && entry != null) entry.position else 0L
     // Other copies (TorBox, add-ons): looked for only when the household set them up, once the details are in.

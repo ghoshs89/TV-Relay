@@ -416,11 +416,15 @@ class SyncRunner(private val app: RelayApp) : Application.ActivityLifecycleCallb
             val local = JoiningLocal(StoreSyncLocal(app, name), name, { onMain { app.store.syncSnapshot() } }) { before, next, plan, state ->
                 settings.installJoin(cfg, state) {
                     // Wait for a definite result. A timed-out posted task could otherwise commit after rollback.
-                    kotlinx.coroutines.runBlocking(Dispatchers.Main) {
+                    val undo = kotlinx.coroutines.runBlocking(Dispatchers.Main) {
                         app.store.commitJoin(before, next, plan)
-                        val id = app.session.profile?.id
-                        if (id != null) app.session.profile = next.profiles.find { it.id == (plan[id]?.id ?: id) }
                     }
+                    return@installJoin { kotlinx.coroutines.runBlocking(Dispatchers.Main) { undo() } }
+                }
+                kotlinx.coroutines.runBlocking(Dispatchers.Main) {
+                    val id = app.session.profile?.id
+                    if (id != null) app.session.profile = next.profiles.find { it.id == (plan[id]?.id ?: id) }
+                    app.store.finishJoin(before, next)
                 }
             }
             val outcome = try {

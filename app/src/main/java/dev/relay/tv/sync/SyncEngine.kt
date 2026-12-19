@@ -1,5 +1,6 @@
 package dev.relay.tv.sync
 
+import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Profile
 import dev.relay.tv.data.ProfileFold
 import dev.relay.tv.data.Screen
@@ -78,7 +79,7 @@ interface SyncLocal {
 
 /** A join exports folded ids, but never changes the live store while negotiating a write. */
 internal class JoiningLocal(
-    delegate: SyncLocal,
+    private val delegate: SyncLocal,
     private val name: String,
     private val snapshot: () -> SyncData,
     private val persist: (SyncData, SyncData, Map<String, Profile>, SyncState) -> Unit,
@@ -87,12 +88,14 @@ internal class JoiningLocal(
     private lateinit var folded: SyncData
     private lateinit var plan: Map<String, Profile>
     private lateinit var day: String
+    private lateinit var originalIds: Map<String, String>
 
     fun prepare(remote: SyncDoc, today: String, account: String) {
         original = snapshot()
         if (SyncCodec.accountTag(original.account) != account) throw java.io.IOException("Account changed during join")
         day = today
         plan = ProfileFold.plan(original.profiles, SyncCodec.profilesIn(remote.recs))
+        originalIds = plan.entries.associate { (from, into) -> into.id to from }
         fun <T> move(values: Map<String, T>) = values.mapKeys { plan[it.key]?.id ?: it.key }
         folded = original.copy(
             profiles = original.profiles.map { plan[it.id] ?: it },
@@ -100,6 +103,20 @@ internal class JoiningLocal(
             dismissed = move(original.dismissed), useOwn = move(original.useOwn),
             useOthers = move(original.useOthers), allow = move(original.allow),
         )
+    }
+
+    override fun changedAt(key: String, v: JsonElement?): Long? {
+        // Only rewrite the owner segment. The rest can contain further colons and ids.
+        val prefix = key.substringBefore(':')
+        val localKey = when (prefix) {
+            "hist", "fav", "favorder", "allow", "mark", "dis", "profile", "kids", "use" -> {
+                val owner = key.substringAfter(':').substringBefore(':')
+                val from = originalIds[owner]
+                if (from == null) key else key.replaceFirst("$prefix:$owner", "$prefix:$from")
+            }
+            else -> key
+        }
+        return delegate.changedAt(localKey, v)
     }
 
     override fun items(screenSeen: Long): Map<String, JsonElement> {
@@ -165,7 +182,12 @@ class SyncEngine(
             try {
                 once()?.let { return it }
             } catch (e: java.io.IOException) {
-                return SyncOutcome(SyncResult.Problem, "Could not save sync data on this screen.")
+                AppLog.w("Sync", "Sync could not complete", e)
+                val message = when (e.message) {
+                    "Local data changed during join", "Account changed during join" -> "${e.message}. Please try again."
+                    else -> "Could not save sync data on this screen."
+                }
+                return SyncOutcome(SyncResult.Problem, message)
             }
         }
         return SyncOutcome(SyncResult.Problem, "Other screens kept changing the sync file. Relay will try again soon.")

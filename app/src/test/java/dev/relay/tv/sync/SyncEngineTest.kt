@@ -591,6 +591,32 @@ class SyncEngineTest {
         }
     }
 
+    @Test fun concurrentJoinChangesAreReportedAsConflicts() {
+        val screen = Screen("tv", account = "acct")
+        val local = JoiningLocal(screen.local, "tv", { SyncData() }) { _, _, _, _ ->
+            throw java.io.IOException("Local data changed during join")
+        }
+        val engine = SyncEngine(local, transport, key, screen.state, now = { tick() })
+        transport.data = SyncSeal.seal(SyncDoc().encode().toByteArray(), key)
+        assertEquals("Account changed during join. Please try again.", engine.run().message)
+        screen.local.account = ""
+        assertEquals("Local data changed during join. Please try again.", engine.run().message)
+    }
+
+    @Test fun foldedRecordsReadTheOriginalOwnersTimestamps() {
+        val screen = Screen("tv", account = "")
+        val snapshot = SyncData(profiles = listOf(Profile("local", "Me")))
+        val local = JoiningLocal(screen.local, "tv", { snapshot }) { _, _, _, _ -> }
+        val profile = JsonObject(mapOf("id" to JsonPrimitive("remote"), "name" to JsonPrimitive("Me")))
+        local.prepare(SyncDoc(recs = mapOf("profile:remote" to SyncRec(clockMs, "other", profile))), "2027-01-15", "")
+        for (key in listOf("hist:remote:ep:remote", "fav:remote:movie:1", "favorder:remote", "allow:remote", "mark:remote:m1", "dis:remote:m1")) {
+            screen.local.changed[key.replaceFirst(":remote", ":local")] = clockMs
+            assertEquals(clockMs, local.changedAt(key, null))
+        }
+        screen.local.changed["livesort:remote"] = clockMs
+        assertEquals(clockMs, local.changedAt("livesort:remote", null))
+    }
+
     @Test fun joinStagesTheFoldUntilValidationAndWriteSucceed() {
         val child = Profile("local", "Me", kids = true, homeRows = listOf("movies"), dailyLimitMin = 20, birthYear = 2018)
         val before = SyncData(

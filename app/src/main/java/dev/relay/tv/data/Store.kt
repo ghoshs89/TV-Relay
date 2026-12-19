@@ -111,12 +111,16 @@ class Store(ctx: Context) {
             .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     }
 
-    private fun downloadId(value: Account, preserve: String? = null): String {
+    private fun downloadId(value: Account, preserve: String? = null, staged: MutableMap<String, String>? = null): String {
         val cached = activeDownloadAccount
-        if (preserve == null && cached != null && cached.first == value) return cached.second
-        val ids = downloadAccountIds ?: read<Map<String, String>>("download_account_ids", emptyMap())
+        if (staged == null && preserve == null && cached != null && cached.first == value) return cached.second
+        val ids = staged ?: downloadAccountIds ?: read<Map<String, String>>("download_account_ids", emptyMap())
         val key = downloadAccountKey(value)
         val id = preserve ?: ids[key] ?: java.util.UUID.randomUUID().toString()
+        if (staged != null) {
+            staged[key] = id
+            return id
+        }
         if (ids[key] != id) {
             val next = ids + (key to id)
             check(prefs.edit().putString("download_account_ids", Jsons.json.encodeToString(next)).commit())
@@ -128,17 +132,21 @@ class Store(ctx: Context) {
 
     fun downloadAccountId(): String? = synchronized(accountLock) { account?.let { downloadId(it) } }
 
+    private fun updateDownloadOwner(old: Account?, value: Account?, staged: MutableMap<String, String>? = null): Boolean {
+        val previousId = old?.let { downloadId(it, staged = staged) }
+        val canPreserve = old != null && value != null && old.username == value.username &&
+            old.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.intersect(
+                value.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.toSet(),
+            ).isNotEmpty()
+        val nextId = value?.let { downloadId(it, previousId.takeIf { canPreserve }, staged) }
+        return previousId != nextId
+    }
+
     private fun setAccount(value: Account?, editing: Boolean) {
         val changed = synchronized(accountLock) {
-            val old = account
-            val previousId = old?.let { downloadId(it) }
-            val canPreserve = old != null && value != null && old.username == value.username &&
-                old.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.intersect(
-                    value.hosts.map { XtreamApi.normalizeHost(it, allowLoopback = true) }.toSet(),
-                ).isNotEmpty()
-            val nextId = value?.let { downloadId(it, previousId.takeIf { canPreserve }) }
+            val ownerChanged = updateDownloadOwner(account, value)
             write("account", value)
-            previousId != nextId
+            ownerChanged
         }
         if (changed) onDownloadAccountChanged?.invoke()
     }
@@ -819,7 +827,7 @@ class Store(ctx: Context) {
     }
 
     /** A join commits one complete preference batch, including device-only profile pointers. */
-    internal fun commitJoin(before: SyncData, next: SyncData, plan: Map<String, Profile>) {
+    internal fun commitJoin(before: SyncData, next: SyncData, plan: Map<String, Profile>): () -> Unit {
         flush()
         if (syncSnapshot() != before) throw java.io.IOException("Local data changed during join")
         val old = prefs.all
@@ -836,46 +844,74 @@ class Store(ctx: Context) {
         for (id in before.tracks.keys + next.tracks.keys) {
             changes["trk_$id"] = next.tracks[id]?.let { j.encodeToString(it) }
         }
-        for (id in (before.profiles + next.profiles).map { it.id }.distinct()) {
+        val retained = next.profiles.map { it.id }.toSet()
+        for (id in before.profiles.map { it.id }.toSet() + retained) {
             changes["fav_$id"] = next.favs[id]?.let { j.encodeToString(it) }
             changes["hist_$id"] = next.history[id]?.let { j.encodeToString(it) }
             changes["dis_$id"] = next.dismissed[id]?.let { j.encodeToString(it) }
             changes["marks_$id"] = next.marks[id]?.let { j.encodeToString(it) }
             changes["usx_$id"] = next.useOthers[id]?.let { j.encodeToString(it) }
-            changes["use_$id"] = next.useOwn[id]
+            changes["use_$id"] = next.useOwn[id]?.takeIf { id in retained }
             changes["allow_$id"] = next.allow[id]
         }
-        for ((from, into) in plan) {
-            changes["lastcat_${into.id}"] = old["lastcat_$from"]
+        for (from in before.profiles.map { it.id } - retained) {
+            val into = plan[from]?.takeIf { it.id in retained }
+            if (into != null) old["lastcat_$from"]?.let { changes["lastcat_${into.id}"] = it }
             changes["lastcat_$from"] = null
-            if (lastProfileId == from) changes["last_profile"] = into.id
+            if (lastProfileId == from) changes["last_profile"] = into?.id
         }
-        fun save(values: Map<String, *>) {
+        fun save(values: Map<String, *>, keys: Collection<String>) {
             val edit = prefs.edit()
-            for (key in changes.keys) when (val value = values[key]) {
+            for (key in keys) when (val value = values[key]) {
                 is Long -> edit.putLong(key, value)
                 is String -> edit.putString(key, value)
                 else -> edit.remove(key)
             }
-            if (!edit.commit()) throw java.io.IOException("Could not save joined profiles")
+            try {
+                if (!edit.commit()) throw java.io.IOException("Could not save joined profiles")
+            } finally {
+                // Even a failed commit may have changed the in-memory preferences.
+                keys.forEach { cache.remove(it) }
+                if ("download_account_ids" in keys) {
+                    downloadAccountIds = null
+                    activeDownloadAccount = null
+                }
+            }
+        }
+        // A consent change can also clear the local MDBList outbox.
+        val undo = {
+            synchronized(mdbLock) {
+                synchronized(accountLock) { save(old, changes.keys + "mdb_out") }
+            }
         }
         try {
             withMdbConsent {
-                save(changes)
-                changes.keys.forEach { cache.remove(it) }
+                synchronized(accountLock) {
+                    if (before.account != next.account) {
+                        val ids = (downloadAccountIds ?: read<Map<String, String>>("download_account_ids", emptyMap())).toMutableMap()
+                        updateDownloadOwner(before.account, next.account, ids)
+                        changes["download_account_ids"] = j.encodeToString(ids)
+                    }
+                    save(changes, changes.keys)
+                }
             }
         } catch (e: Exception) {
-            // SharedPreferences changes its in-memory map even when commit returns false.
-            changes.keys.forEach { cache.remove(it) }
-            save(old)
+            runCatching(undo).onFailure(e::addSuppressed)
             throw e
         }
+        return undo
+    }
+
+    /** Publish changes and perform irreversible cleanup only after sync activation. */
+    internal fun finishJoin(before: SyncData, next: SyncData) {
         version.intValue++
         historyVersion.intValue++
         runCatching {
             if (before.account != next.account) onDownloadAccountChanged?.invoke()
             if (before.settings != next.settings) onSourcesConfigChanged?.invoke()
-            for (from in plan.keys) saver.execute { dev.relay.tv.tv.WatchNext.clearProfile(appCtx, from) }
+            for (from in before.profiles.map { it.id } - next.profiles.map { it.id }.toSet()) {
+                saver.execute { dev.relay.tv.tv.WatchNext.clearProfile(appCtx, from) }
+            }
         }.onFailure { AppLog.w("Sync", "Could not refresh after joining", it) }
     }
 

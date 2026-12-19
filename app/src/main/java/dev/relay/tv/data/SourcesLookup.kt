@@ -381,7 +381,9 @@ class SourcesLookup(
                     is TorBoxClient.Result.Err -> Resolved.Failed(messageFor(added.failure), isTransient(added.failure))
                     is TorBoxClient.Result.Ok -> {
                         val files = when (val listed = torbox.files(key, added.value)) {
-                            is TorBoxClient.Result.Ok -> listed.value
+                            is TorBoxClient.Result.Ok -> listed.value.ifEmpty {
+                                return Resolved.Failed("TorBox is still preparing the file list. Try again.", true)
+                            }
                             is TorBoxClient.Result.Err ->
                                 if (isTransient(listed.failure)) return Resolved.Failed(messageFor(listed.failure), true) else emptyList()
                         }

@@ -13,9 +13,11 @@ import java.io.File
  * the provider password, never in a backup or the log), and, in a file of its own, what it last agreed
  * with the sync file. Nothing here exists until sync is set up from the phone page or by joining.
  */
-class SyncSettings(private val ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("relay_sync", Context.MODE_PRIVATE)
-    private val stateFile = File(ctx.filesDir, "sync-state.json")
+class SyncSettings internal constructor(
+    private val prefs: android.content.SharedPreferences,
+    private val stateFile: File,
+) {
+    constructor(ctx: Context) : this(ctx.getSharedPreferences("relay_sync", Context.MODE_PRIVATE), File(ctx.filesDir, "sync-state.json"))
 
     class Config(val repo: Repo, val token: String, val key: ByteArray)
 
@@ -72,20 +74,31 @@ class SyncSettings(private val ctx: Context) {
         }
     }
 
-    internal fun installJoin(next: Config, state: SyncState, apply: () -> Unit) {
+    /** Apply returns the undo action. Never activate a merged base over the old profile ids. */
+    internal fun installJoin(next: Config, state: SyncState, apply: () -> (() -> Unit)) {
         val previous = config
+        val pending = previous == null && pendingChanges
         val oldState = if (stateFile.exists()) stateFile.readText() else null
-        stateStore.save(state)
+        val undo = apply()
+        var saved = false
         try {
+            stateStore.save(state)
+            saved = true
             config = next
-            apply()
         } catch (e: Exception) {
-            try {
-                config = previous
-            } finally {
-                if (oldState != null) dev.relay.tv.data.replaceText(stateFile, oldState)
-                else if (stateFile.exists() && !stateFile.delete()) throw java.io.IOException("Cannot restore sync state", e)
+            // A failed preferences commit may already have changed the in-memory config.
+            // A failed atomic rename, on the other hand, leaves the previous state intact.
+            if (saved) {
+                runCatching {
+                    config = previous
+                    if (pending) pendingChanges = true
+                }.onFailure(e::addSuppressed)
+                runCatching {
+                    if (oldState != null) dev.relay.tv.data.replaceText(stateFile, oldState)
+                    else if (stateFile.exists() && !stateFile.delete()) throw java.io.IOException("Cannot restore sync state")
+                }.onFailure(e::addSuppressed)
             }
+            runCatching(undo).onFailure(e::addSuppressed)
             throw e
         }
     }
@@ -94,6 +107,6 @@ class SyncSettings(private val ctx: Context) {
     fun clear() {
         config = null
         stateFile.delete()
-        File(ctx.filesDir, "sync-state.json.tmp").delete()
+        File(stateFile.parentFile, "sync-state.json.tmp").delete()
     }
 }

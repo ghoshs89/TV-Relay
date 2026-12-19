@@ -40,6 +40,37 @@ class TorBoxClientTest {
         assertEquals("Bearer $key", req.getHeader("Authorization"))
     }
 
+    @Test fun emptyCollectionsAreValidForCacheAndSearch() = runBlocking {
+        for (body in listOf("""{"success":true,"data":null}""", """{"success":true}""", """{"success":true,"data":[]}""")) {
+            server.enqueue(MockResponse().setBody(body))
+            assertTrue((tb.checkCached(key, listOf("a".repeat(40))) as Result.Ok).value.isEmpty())
+            server.enqueue(MockResponse().setBody(body))
+            assertTrue((tb.searchMine(key, "Film") as Result.Ok).value.isEmpty())
+        }
+    }
+
+    @Test fun missingPlanDefaultsToFreeAndFileListMayStillBePending() = runBlocking {
+        server.enqueue(ok("{}"))
+        assertEquals(0, (tb.account(key) as Result.Ok).value.plan)
+        for (data in listOf("null", "{}", """{"files":null}""", """{"files":[]}""")) {
+            server.enqueue(ok(data))
+            assertTrue((tb.files(key, 7) as Result.Ok).value.isEmpty())
+        }
+    }
+
+    @Test fun linksAndTorrentIdsRequireUsableValues() = runBlocking {
+        for (data in listOf("null", "{}", "\"\"", "\"   \"", "\"invalid\"", "\"ftp://cdn.example/file\"")) {
+            server.enqueue(ok(data))
+            val result = tb.link(key, 7, 1) as Result.Err
+            assertEquals("BAD_RESPONSE", (result.failure as Failure.Refused).code)
+        }
+        for (data in listOf("null", "{}", """{"torrent_id":0}""", """{"queued_id":-1}""", """{"torrent_id":1.5}""")) {
+            server.enqueue(ok(data))
+            val result = tb.add(key, "b".repeat(40), false) as Result.Err
+            assertEquals("BAD_RESPONSE", (result.failure as Failure.Refused).code)
+        }
+    }
+
     @Test fun errorsMapToFailures() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"success":false,"error":"BAD_TOKEN","detail":"Bad token","data":null}"""))
         assertEquals(Result.Err(Failure.BadKey), tb.account(key))

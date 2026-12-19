@@ -57,6 +57,21 @@ class LatestFileWriterTest {
         assertTrue(error != null)
     }
 
+    @Test fun failedRenamePreservesExistingSyncState() {
+        val state = tmp.root.resolve("nested/sync-state.json")
+        replaceText(state, "old")
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            replaceText(state, "new") { temp, destination ->
+                assertEquals("new", temp.readText())
+                assertEquals(state, destination)
+                assertEquals("old", destination.readText())
+                false
+            }
+        }
+        assertEquals("old", state.readText())
+        assertFalse(state.resolveSibling("sync-state.json.tmp").exists())
+    }
+
     @Test fun cleanupCannotUnlinkAnOpenPersistenceFile() {
         val files = tmp.newFolder("files")
         val cache = tmp.newFolder("cache")
