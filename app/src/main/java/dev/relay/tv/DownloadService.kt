@@ -487,7 +487,7 @@ class DownloadService : Service() {
             lookup = providerExtLookup(app, d)
             tries++
         }
-        return lookup
+        return d.afterMetadataRetries(lookup)
     }
 
     /** The chosen copy's current link and headers, or why it failed. Runs on the worker thread. */

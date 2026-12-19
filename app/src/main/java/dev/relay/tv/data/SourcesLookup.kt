@@ -214,7 +214,7 @@ class SourcesLookup(
                         AppLog.d("Sources", "Copy from $name: ${c.label.take(90)} → ${c.readiness.name.lowercase()} (${c.why ?: "-"})")
                     }
                     cachedCount.addAndGet(checked.count { it.kind is Source.Kind.TorBoxHash && it.readiness == Source.Readiness.READY })
-                    if (checked.isNotEmpty()) emit(checked)
+                    if (checked.isNotEmpty()) emit(checked.map { it.copy(resolvedImdbId = id) })
                 }
             }
             mineJob.await()
@@ -362,9 +362,11 @@ class SourcesLookup(
         query.imdbId?.let { return it }
         saved?.let { return it }
         val c = cinemeta ?: return null
-        val found = withTimeoutOrNull(6_000) { c.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) ?: "" }
-            ?: throw java.io.IOException("Looking up the title's IMDb number timed out. Try again.")
-        return found.ifEmpty { null }
+        return when (val result = withTimeoutOrNull(6_000) { c.lookup(query.tv, listOf(query.title) + query.altTitles, query.year) }) {
+            is Cinemeta.Outcome.Found -> result.id
+            Cinemeta.Outcome.NotFound -> null
+            Cinemeta.Outcome.TemporaryFailure, null -> throw java.io.IOException("Could not check the title's IMDb number. Try again.")
+        }
     }
 
     /** The address for a chosen source, asked for just before playing (TorBox links must be started within 3 hours). */
@@ -591,7 +593,7 @@ class SourcesLookup(
                 val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
                 val matched = matchSavedAddonStream(streams, saved) ?: return null
                 val r = playOrNull(resolve(matched, torboxKey, query.season, query.episode)) ?: return null
-                matched to r
+                matched.copy(resolvedImdbId = imdb) to r
             }
             else -> null
         }
@@ -671,7 +673,7 @@ class SourcesLookup(
         val streams = fetchSingleAddonStreams(base, targetAddonId, query, imdb)
         val matched = streams.firstOrNull { it.bingeGroup == binge && it.addonId == targetAddonId } ?: return null
         val r = playOrNull(resolve(matched, torboxKey, query.season, query.episode)) ?: return null
-        return matched to r
+        return matched.copy(resolvedImdbId = imdb) to r
     }
 
     /** Fetches external subtitles from enabled subtitle-capable add-ons, resolving IMDb ID even if no stream add-on is configured. */
@@ -817,7 +819,7 @@ class SourcesLookup(
                 f.httpStatus == 408 || f.httpStatus in 500..599 -> true
                 // 429 carries an account limit: busy (ACTIVE_LIMIT, COOLDOWN_LIMIT) passes, the daily or monthly
                 // quota doesn't.
-                else -> f.code in TRANSIENT_CODES || f.code == "HTTP 408" || f.code?.startsWith("HTTP 5") == true
+                else -> f.code == "BAD_RESPONSE" || f.code in TRANSIENT_CODES || f.code == "HTTP 408" || f.code?.startsWith("HTTP 5") == true
             }
             else -> false
         }

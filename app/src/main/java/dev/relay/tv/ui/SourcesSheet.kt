@@ -189,6 +189,7 @@ fun rememberSources(key: Any?, runtimeSec: Int?, initiallyOpen: Boolean = false,
             val (_, report) = app.sourcesLookup.findWithReport(
                 q, s.torboxKey, s.addonUrls,
                 onUpdate = { list ->
+                    if (state.imdbId == null) state.imdbId = list.firstNotNullOfOrNull { it.resolvedImdbId }
                     state.raw = list
                     state.ranked = SourceRank.rank(list, caps, runtimeSec, currentSourcePolicy())
                 },

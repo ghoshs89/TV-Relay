@@ -250,7 +250,7 @@ class XtreamApi(
                 season = o["season"].int() ?: seasonKey ?: 1,
                 number = o["episode_num"].int() ?: 0,
                 title = o["title"].str() ?: "Episode",
-                ext = o["container_extension"].str() ?: "mp4",
+                ext = o["container_extension"].str().orEmpty(),
                 plot = epInfo.at("plot").str(),
                 image = epInfo.at("movie_image").str(),
                 durationSecs = epInfo.at("duration_secs").int(),
@@ -313,7 +313,8 @@ class XtreamApi(
             "movie" -> "movie"
             else -> "series"
         }
-        return hostsOrdered().map { h -> "${h.trimEnd('/')}/$path/$u/$p/$id.$ext" }
+        val container = ext.ifBlank { "mp4" }
+        return hostsOrdered().map { h -> "${h.trimEnd('/')}/$path/$u/$p/$id.$container" }
     }
 
     /** The provider's full XMLTV guide (large); null when signed out. */

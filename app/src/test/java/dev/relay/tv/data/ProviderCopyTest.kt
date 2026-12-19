@@ -26,7 +26,15 @@ class ProviderCopyTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.path.orEmpty().contains("action=get_vod_info")) vod() else MockResponse().setResponseCode(404)
+                when {
+                    request.path.orEmpty().contains("action=get_series_info") -> MockResponse().setBody(
+                        """{"episodes":{"1":[{"id":31,"episode_num":1,"container_extension":" "}]}}""",
+                    )
+                    request.path.orEmpty().contains("action=get_vod_info") -> vod()
+                    request.path == "/7.mkv" && request.getHeader("Range") == "bytes=3-" && request.getHeader("If-Range") == "\"v1\"" ->
+                        MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 3-5/6").setBody("def")
+                    else -> MockResponse().setResponseCode(404)
+                }
         }
         server.start()
         api = XtreamApi(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()) { "test" }.apply {
@@ -107,5 +115,51 @@ class ProviderCopyTest {
             vodInfo = { error("not a film") }, seriesEpisodes = { throw java.io.IOException("down") },
         )
         assertTrue(failing is ProviderExtLookup.Temporary)
+    }
+
+    @Test fun missingAndBlankExtensionsAreNotPlaybackDefaults() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("catalog").toFile()
+        try {
+            CatalogFiles.plain(dir, "get_vod_streams").writeText("""[{"stream_id":7,"name":"Film"}]""")
+            val movie = CatalogParser.parse(dir, false).movies.single()
+            vod = { MockResponse().setBody("""{"movie_data":{}}""") }
+            val eps = api.seriesInfo(3).seasons.values.flatten()
+            for (d in listOf(useProviderCopy, useProviderCopy.copy(kind = "episode", streamId = "31", seriesId = 3))) {
+                val lookup = ProviderExtLookups.forDownload(d, { movie.ext }, { eps }, { api.vodInfo(it) }, { eps })
+                assertEquals(ProviderExtLookup.Unknown, lookup)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun legacyMkvSurvivesDiskReloadAndResumesWithRangeAfterMissingOrUnavailableMetadata() {
+        val dir = java.nio.file.Files.createTempDirectory("resume").toFile()
+        try {
+            for (status in listOf(200, 503)) {
+                val part = dir.resolve("7.mkv.part").apply { writeText("abc") }
+                val url = server.url("/7.mkv").toString()
+                val record = useProviderCopy.copy(partialUri = part.toURI().toString(), file = "7.mkv", bytes = 3, total = 6,
+                    representation = Downloader.urlIdentity(url), validator = "\"v1\"", accountId = "owner", localId = "local")
+                val file = dir.resolve("downloads.json")
+                replaceText(file, Jsons.json.encodeToString(Download.serializer(), record))
+                val d = Jsons.json.decodeFromString(Download.serializer(), file.readText())
+                vod = { MockResponse().setResponseCode(status).setBody("""{"movie_data":{}}""") }
+                val lookup = lookup(d)
+                val plan = d.providerCopyPlan(d.afterMetadataRetries(lookup)) as ProviderCopyPlan.Use
+                assertTrue(plan.keepPartial)
+                assertEquals("", plan.saveProviderExt)
+                val resumed = d.copy(providerExt = plan.saveProviderExt)
+                val outcome = Downloader(OkHttpClient()).fetch(server.url("/7.${plan.ext}").toString(), emptyMap(),
+                    LocalPart(java.io.File(java.net.URI(resumed.partialUri!!))), { Long.MAX_VALUE }, { null },
+                    resumed.representation, resumed.validator, resumed.total, progress = { _, _ -> })
+                assertEquals(Downloader.Outcome.Done(6), outcome)
+                assertEquals("abcdef", part.readText())
+                val chosen = d.copy(match = SavedSource(kind = "addon"))
+                assertEquals(lookup, chosen.afterMetadataRetries(lookup))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

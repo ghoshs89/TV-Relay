@@ -26,6 +26,7 @@ data class Source(
     /** The debrid service the link plays through (TorBox, Real-Debrid ...) when the add-on says; null when unknown. */
     val service: DebridService? = null,
     val addonId: String? = null,
+    val resolvedImdbId: String? = null,
 ) {
     enum class Origin { IPTV, MY_TORBOX, TORBOX, ADDON }
 
@@ -99,7 +100,7 @@ fun Source.toSavedSource(imdbId: String? = null): SavedSource = when (val k = ki
         sizeBytes = traits.sizeBytes,
         height = traits.height,
         service = service?.code,
-        imdbId = imdbId,
+        imdbId = imdbId ?: resolvedImdbId,
     )
     is Source.Kind.TorBoxFile -> SavedSource(
         kind = "torbox_file",
@@ -111,7 +112,7 @@ fun Source.toSavedSource(imdbId: String? = null): SavedSource = when (val k = ki
         sizeBytes = traits.sizeBytes,
         height = traits.height,
         service = service?.code,
-        imdbId = imdbId,
+        imdbId = imdbId ?: resolvedImdbId,
         torrentId = k.torrentId,
         fileId = k.fileId,
         downloadType = k.type.api,
@@ -127,7 +128,7 @@ fun Source.toSavedSource(imdbId: String? = null): SavedSource = when (val k = ki
         sizeBytes = traits.sizeBytes,
         height = traits.height,
         service = service?.code,
-        imdbId = imdbId,
+        imdbId = imdbId ?: resolvedImdbId,
         fileIdx = k.fileIdx,
         fileName = k.fileName,
         videoSize = k.videoSize,
@@ -143,7 +144,7 @@ fun Source.toSavedSource(imdbId: String? = null): SavedSource = when (val k = ki
         sizeBytes = traits.sizeBytes,
         height = traits.height,
         service = service?.code,
-        imdbId = imdbId,
+        imdbId = imdbId ?: resolvedImdbId,
         urlHash = sha256Hex16(k.url),
     )
 }

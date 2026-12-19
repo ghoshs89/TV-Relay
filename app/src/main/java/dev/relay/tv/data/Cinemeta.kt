@@ -26,36 +26,50 @@ class Cinemeta(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BASE) {
         .build()
     private val cache = ConcurrentHashMap<String, String>()
 
-    suspend fun imdbId(tv: Boolean, titles: List<String>, year: String?): String? {
+    sealed interface Outcome {
+        data class Found(val id: String) : Outcome
+        data object NotFound : Outcome
+        data object TemporaryFailure : Outcome
+    }
+
+    suspend fun imdbId(tv: Boolean, titles: List<String>, year: String?): String? =
+        (lookup(tv, titles, year) as? Outcome.Found)?.id
+
+    suspend fun lookup(tv: Boolean, titles: List<String>, year: String?): Outcome {
         val y = year?.trim()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
-        val wanted = titles.map { norm(TitleParts.parse(it).title) }.filter { it.isNotEmpty() }.distinct()
-        if (wanted.isEmpty()) return null
+        val wanted = titles.map { norm(TitleParts.parse(it).title) }.filter { it.isNotEmpty() }.distinct().take(2)
+        if (wanted.isEmpty()) return Outcome.NotFound
         val type = if (tv) "series" else "movie"
-        val ck = "$type|${wanted.first()}|$y"
-        cache[ck]?.let { return it.ifEmpty { null } }
-        for (w in wanted.take(2)) {
-            val metas = search(type, w) ?: return null
-            pick(metas, w, y)?.let { cache[ck] = it; return it }
+        val ck = "$type|$wanted|$y"
+        cache[ck]?.let { return if (it.isEmpty()) Outcome.NotFound else Outcome.Found(it) }
+        for (w in wanted) {
+            when (val answer = search(type, w, y)) {
+                is Outcome.Found -> { cache[ck] = answer.id; return answer }
+                Outcome.TemporaryFailure -> return answer
+                Outcome.NotFound -> continue
+            }
         }
         cache[ck] = ""
-        return null
+        return Outcome.NotFound
     }
 
     data class Meta(val id: String, val name: String, val year: String?)
 
-    private suspend fun search(type: String, words: String): List<Meta>? = withContext(Dispatchers.IO) {
+    private suspend fun search(type: String, words: String, year: String?): Outcome = withContext(Dispatchers.IO) {
         val url = base.newBuilder().addPathSegments("catalog/$type/top").addPathSegment("search=$words.json").build()
         try {
             http.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
-                if (!r.isSuccessful) return@withContext null
-                val body = r.body ?: return@withContext null
-                if ((body.contentLength()) > 2_000_000) return@withContext null
-                parse(body.string())
+                if (!r.isSuccessful) return@withContext Outcome.TemporaryFailure
+                val body = r.body ?: return@withContext Outcome.TemporaryFailure
+                if (body.contentLength() > 2_000_000) return@withContext Outcome.TemporaryFailure
+                val entries = Jsons.json.parseToJsonElement(body.string()).at("metas").arr()
+                    ?: return@withContext Outcome.TemporaryFailure
+                pick(parseEntries(entries), words, year)?.let { Outcome.Found(it) } ?: Outcome.NotFound
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            null
+            Outcome.TemporaryFailure
         }
     }
 
@@ -70,7 +84,11 @@ class Cinemeta(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BASE) {
 
         fun parse(text: String): List<Meta> {
             val e = runCatching { Jsons.json.parseToJsonElement(text) }.getOrNull() ?: return emptyList()
-            return e.at("metas").arr().orEmpty().mapNotNull { m ->
+            return parseEntries(e.at("metas").arr().orEmpty())
+        }
+
+        private fun parseEntries(entries: List<kotlinx.serialization.json.JsonElement>): List<Meta> {
+            return entries.mapNotNull { m ->
                 val id = m.at("imdb_id").str() ?: m.at("id").str() ?: return@mapNotNull null
                 if (!IMDB.matches(id)) return@mapNotNull null
                 Meta(id, m.at("name").str().orEmpty(), (m.at("releaseInfo").str() ?: m.at("year").str())?.take(4))

@@ -1,5 +1,6 @@
 package dev.relay.tv.sources
 
+import dev.relay.tv.data.toSavedSource
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.Cinemeta
 import dev.relay.tv.data.MediaTraits
@@ -75,6 +76,7 @@ class CinemetaTest {
         val (found, report) = l.findWithReport(q, "", listOf(addon()))
         assertTrue(found.any { it.origin == Source.Origin.ADDON })
         assertEquals("Cinemeta", report.imdbFrom)
+        assertEquals("tt0000001", found.first { it.origin == Source.Origin.ADDON }.toSavedSource().imdbId)
         assertTrue(report.logLine("m:1").contains("IMDb Cinemeta"))
         l.findWithReport(q, "", listOf(addon()))
         assertEquals("the add-on is asked once in 10 minutes", 1, synchronized(paths) { paths.count { it.startsWith("/addon/stream/") } })

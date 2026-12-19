@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -87,7 +88,7 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
 
     // ---------- Calls ----------
 
-    suspend fun account(key: String): Result<Account> = call(key, get("user/me")) { d -> Account(d.at("plan").int() ?: 0) }
+    suspend fun account(key: String): Result<Account> = call(key, get("user/me")) { d -> Account(requireNotNull(d.at("plan").int())) }
 
     /**
      * Which of [hashes] TorBox has cached, with the files inside each (`POST /torrents/checkcached`,
@@ -125,7 +126,7 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
     private suspend fun checkBatch(key: String, hashes: List<String>): Result<Map<String, CachedTorrent>> {
         val body = Jsons.json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("hashes" to JsonArray(hashes.map { JsonPrimitive(it) }))))
         val url = url("torrents/checkcached").newBuilder().addQueryParameter("format", "object").addQueryParameter("list_files", "true").build()
-        return call(key, Request.Builder().url(url).post(body.toRequestBody(JSON)).build()) { d -> parseCached(d) }
+        return call(key, Request.Builder().url(url).post(body.toRequestBody(JSON)).build()) { d -> require(d is JsonObject || d is JsonArray); parseCached(d) }
     }
 
     /** Adds a torrent: cached only unless [allowUncached] (which uses the account's hourly quota and a slot). */
@@ -135,13 +136,14 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
             .addFormDataPart("add_only_if_cached", (!allowUncached).toString())
             .build()
         return call(key, Request.Builder().url(url("torrents/createtorrent")).post(form).build()) { d ->
-            d.at("torrent_id").long() ?: d.at("queued_id").long() ?: 0L
+            requireNotNull(d.at("torrent_id").long() ?: d.at("queued_id").long()).also { require(it > 0) }
         }
     }
 
     suspend fun files(key: String, torrentId: Long): Result<List<TbFile>> {
         val u = url("torrents/mylist").newBuilder().addQueryParameter("id", torrentId.toString()).addQueryParameter("bypass_cache", "true").build()
-        return call(key, Request.Builder().url(u).get().build()) { d -> filesOf(d.at("files")) }
+        return call(key, Request.Builder().url(u).get().build()) { d ->
+            filesOf(d.at("files")).also { require(it.isNotEmpty()) } }
     }
 
     /**
@@ -155,7 +157,8 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
             .addQueryParameter("file_id", fileId.toString())
             .addQueryParameter("redirect", "false")
             .build()
-        return call(null, Request.Builder().url(u).get().build()) { d -> (d as? JsonPrimitive)?.content ?: "" }
+        return call(null, Request.Builder().url(u).get().build()) { d ->
+            requireNotNull(d.str()).also { require(it.toHttpUrlOrNull() != null) } }
     }
 
     /** The user's own downloads whose name or file names contain every word of [query] (`GET /downloads/search`). */
@@ -166,7 +169,7 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
             .addQueryParameter("query", q).addQueryParameter("files", "true").addQueryParameter("limit", "50")
             .build()
         return call(key, Request.Builder().url(u).get().build()) { d ->
-            d.arr().orEmpty().mapNotNull { e ->
+            requireNotNull(d.arr()).mapNotNull { e ->
                 val id = e.at("id").long() ?: return@mapNotNull null
                 MyDownload(
                     id, e.at("name").str().orEmpty(),
@@ -251,7 +254,11 @@ class TorBoxClient(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BAS
                     resp.code == 403 -> Result.Err(Failure.NotAllowed(detail))
                     !resp.isSuccessful || json.at("success").str() == "false" -> Result.Err(Failure.Refused(error ?: "HTTP ${resp.code}", detail.take(200), resp.code))
                     json !is JsonObject -> Result.Err(Failure.Refused("BAD_RESPONSE", "Unexpected non-JSON response", resp.code))
-                    else -> Result.Ok(read(json.at("data") ?: JsonObject(emptyMap())))
+                    else -> try {
+                        Result.Ok(read(requireNotNull(json.at("data"))))
+                    } catch (_: IllegalArgumentException) {
+                        Result.Err(Failure.Refused("BAD_RESPONSE", "Incomplete TorBox response", resp.code))
+                    }
                 }
             }
         } catch (e: CancellationException) {

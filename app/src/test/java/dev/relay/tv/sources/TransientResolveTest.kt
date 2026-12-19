@@ -145,4 +145,22 @@ class TransientResolveTest {
         assertEquals("mkv", legacy.providerExtOr(null))
         assertEquals("ts", legacy.copy(providerExt = "ts").providerExtOr("mp4"))
     }
+
+    @Test fun malformedSuccessfulLinksStayRetryable() = runBlocking {
+        for (body in listOf("", "{}", "not json", """{"success":true,"data":" "}""", """{"data":null}""", """{"data":"bad"}""")) {
+            torbox = { MockResponse().setBody(body) }
+            assertTrue(body, lookup().resolveSavedSourceOutcome(mine, q, "key", emptyList()) is SourcesLookup.ResolveOutcome.TemporaryFailure)
+        }
+    }
+
+    @Test fun cinemetaFailureDoesNotDiscardSeasonMatchOrCacheAMiss() = runBlocking {
+        val addon = server.url("/addon").toString().trimEnd('/')
+        val prev = SavedSource(kind = "addon", addonId = AddonClient.addonIdentity(addon), bingeGroup = "release")
+        val l = lookup(Cinemeta(OkHttpClient(), server.url("/")))
+        suspend fun resolve() = l.resolveBingeNextOutcome(prev, q.copy(tv = true, imdbId = null), "", listOf(addon))
+        torbox = { MockResponse().setResponseCode(503) }
+        assertTrue(resolve() is SourcesLookup.ResolveOutcome.TemporaryFailure)
+        torbox = { MockResponse().setBody("""{"metas":[]}""") }
+        assertTrue(resolve() is SourcesLookup.ResolveOutcome.NotFound)
+    }
 }

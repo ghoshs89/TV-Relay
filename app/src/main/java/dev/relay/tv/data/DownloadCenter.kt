@@ -218,7 +218,9 @@ object DownloadCenter {
                 if (i >= 0) {
                     val cur = next[i]
                     if (retryExisting && (cur.state == Download.FAILED || cur.state == Download.PAUSED)) {
-                        val sourceChanged = cur.source != d.source || cur.match != d.match || cur.ext != d.ext
+                        val sameDirect = cur.source == null && cur.match == null && d.source == null && d.match == null
+                        val sourceChanged = cur.source != d.source || cur.match != d.match ||
+                            (cur.ext != d.ext && !(sameDirect && d.providerExt.isBlank()))
                         if (sourceChanged) {
                             deleteOwned(cur)
                             next[i] = cur.copy(

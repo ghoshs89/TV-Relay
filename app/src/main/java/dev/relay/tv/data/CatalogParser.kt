@@ -165,7 +165,7 @@ object CatalogParser {
                         poster = d.stream_icon.str(),
                         categoryId = ix.of(d.category_id.str()) ?: "",
                         rating = d.rating.dbl() ?: 0.0,
-                        ext = ix.of(d.container_extension.str()) ?: "mp4",
+                        ext = ix.of(d.container_extension.str()).orEmpty(),
                         added = d.added.long() ?: 0L,
                         tmdbId = d.tmdb.str(),
                         year = ix.of(d.year.str() ?: yearIn(name)),

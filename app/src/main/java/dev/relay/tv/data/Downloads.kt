@@ -61,6 +61,11 @@ data class Download(
     fun providerExtOr(fromLibrary: String?): String =
         providerExt.ifBlank { fromLibrary?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() } ?: ext }
 
+    /** Only after exhausting metadata retries. A chosen copy may have a completely different container. */
+    fun afterMetadataRetries(lookup: ProviderExtLookup): ProviderExtLookup =
+        if (lookup is ProviderExtLookup.Temporary && providerExt.isBlank() && source == null && match == null && ext.isNotBlank())
+            ProviderExtLookup.Unknown else lookup
+
     /**
      * Falling back from a chosen copy to the provider's: the container to ask the provider for, and the one to save
      * as [providerExt]. Null while the lookup failed in a way that may pass (try again later). Only a container the

@@ -676,7 +676,8 @@ fun SeriesDetailScreen(s: Series) {
                     val label = "${src.originName} · ${SourceParser.badge(src.traits)}"
                     Playback.episodesFromSource(
                         ctx, s, all, nextIdx, pos, play.url, play.headers, label,
-                        sourceChoice = src.toSavedSource(imdbId), bingeMatch = prevSource, imdbId = imdbId,
+                        sourceChoice = src.toSavedSource(imdbId), bingeMatch = prevSource.copy(imdbId = imdbId ?: src.resolvedImdbId),
+                        imdbId = imdbId ?: src.resolvedImdbId,
                     )
                     return@launch
                 }

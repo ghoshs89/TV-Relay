@@ -15,7 +15,7 @@ import java.security.MessageDigest
 class SnapshotLogicTest {
 
     /** The LOGIC value the hash below was recorded for. */
-    private val recordedFor = 2
+    private val recordedFor = 3
     private val recordedHash = "56b0ed8867f96435"
 
     private fun sampleHash(): String {

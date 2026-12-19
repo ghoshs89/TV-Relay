@@ -413,10 +413,10 @@ internal fun downloadButtonLabel(d: Download?): String = when {
 /** A film as a download; the history key is the same one playing it uses. */
 internal fun movieDownload(m: dev.relay.tv.data.Movie, ext: String): Download = Download(
     key = "movie:${m.id}", kind = "movie", title = displayTitle(m.name), subtitle = m.year, image = m.poster,
-    streamId = m.id.toString(), ext = ext, providerExt = ext, year = m.year,
+    streamId = m.id.toString(), ext = ext.ifBlank { "mp4" }, providerExt = ext, year = m.year,
 )
 
 internal fun episodeDownload(s: dev.relay.tv.data.Series, e: dev.relay.tv.data.Episode): Download = Download(
     key = "ep:${e.id}", kind = "episode", title = displayTitle(s.name), subtitle = "S${e.season} E${e.number} · ${e.title}",
-    image = e.image ?: s.cover, streamId = e.id, ext = e.ext, providerExt = e.ext, seriesId = s.id, season = e.season, episode = e.number,
+    image = e.image ?: s.cover, streamId = e.id, ext = e.ext.ifBlank { "mp4" }, providerExt = e.ext, seriesId = s.id, season = e.season, episode = e.number,
 )
