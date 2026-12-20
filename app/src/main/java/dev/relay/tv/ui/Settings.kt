@@ -589,6 +589,7 @@ fun SettingsTab() {
                             "Where downloads are saved",
                             when {
                                 list == null -> "Looking at the drives…"
+                                chosen == null && isTv -> "Choose a USB drive or add an SMB network folder."
                                 chosen == null -> "Select to connect a drive or refresh storage."
                                 else -> chosen.label + (if (isTv && s.downloadDir.startsWith(chosen.path + "/")) " · " + s.downloadDir.substringAfterLast('/') else "") +
                                     (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +

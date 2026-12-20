@@ -142,6 +142,8 @@ object DownloadCenter {
         return synchronized(lock) { items.filter { it.accountId == id } }
     }
 
+    internal fun usesTarget(path: String) = synchronized(lock) { items.any { it.dir == path } }
+
     fun previous(): List<Download> = synchronized(lock) { items.filter { it.accountId.isEmpty() } }
 
     fun get(key: String): Download? {

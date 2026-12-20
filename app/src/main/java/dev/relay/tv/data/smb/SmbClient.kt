@@ -190,7 +190,26 @@ internal object SmbClient {
         return enter(0)
     }
 
-    fun test(target: SmbTarget): Security = use(target) { disk, security ->
+    data class TestResult(val security: Security, val freeBytes: Long)
+
+    fun folders(target: SmbTarget, create: String? = null): List<String> = use(target) { disk, _ ->
+        val shareAccess = setOf(SMB2ShareAccess.FILE_SHARE_READ, SMB2ShareAccess.FILE_SHARE_WRITE)
+        val options = setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)
+        if (create != null) {
+            if (!safeSegment(create)) throw SmbFailure(SmbError.SECURITY)
+            disk.openDirectory(target.path(create), setOf(AccessMask.FILE_READ_ATTRIBUTES), null, shareAccess,
+                SMB2CreateDisposition.FILE_CREATE, options).use {
+                if (it.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
+            }
+        }
+        disk.openDirectory(target.subfolder.replace('/', '\\'), setOf(AccessMask.FILE_LIST_DIRECTORY, AccessMask.FILE_READ_ATTRIBUTES),
+            null, shareAccess, SMB2CreateDisposition.FILE_OPEN, options).use { dir ->
+            dir.iterator().asSequence().filter { it.fileAttributes and 0x410L == 0x10L && safeSegment(it.fileName) }
+                .map { it.fileName }.sortedWith(String.CASE_INSENSITIVE_ORDER).toList()
+        }
+    }
+
+    fun test(target: SmbTarget): TestResult = use(target) { disk, security ->
         val name = target.path(".relay-check-${UUID.randomUUID()}")
         disk.list(target.subfolder.replace('/', '\\'), ".relay-check-*")
         disk.openFile("$name.part", setOf(AccessMask.GENERIC_READ, AccessMask.GENERIC_WRITE, AccessMask.DELETE),
@@ -205,6 +224,6 @@ internal object SmbClient {
             } finally { file.deleteOnClose() }
         }
         if (disk.fileExists(name) || disk.fileExists("$name.part")) throw SmbFailure(SmbError.IO)
-        security
+        TestResult(security, disk.shareInformation.callerFreeSpace)
     }
 }

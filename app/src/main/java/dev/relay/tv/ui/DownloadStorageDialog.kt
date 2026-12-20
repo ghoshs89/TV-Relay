@@ -24,6 +24,7 @@ private data class FolderListing(
     val parent: DownloadDestination.Local?,
     val children: List<DownloadDestination.Local>,
     val error: String? = null,
+    val connections: List<dev.relay.tv.data.smb.SmbCredentialStore.Summary> = emptyList(),
 )
 
 /** The TV never leaves Relay to choose storage. All paths are relative to a mounted app directory. */
@@ -36,6 +37,8 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
+    var network by remember(profile) { mutableStateOf<String?>(null) }
+    var phone by remember(profile) { mutableStateOf(false) }
     var path by remember(profile) { mutableStateOf("") }
     var listing by remember { mutableStateOf<FolderListing?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -64,7 +67,7 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
                     currentPath.isNotEmpty() && dir == null -> "Drive disconnected or folder no longer writable."
                     else -> null
                 }
-                FolderListing(roots, active, active?.parent(), active?.children().orEmpty(), error)
+                FolderListing(roots, active, active?.parent(), active?.children().orEmpty(), error, store.smbCredentials.listSummaries())
             }.getOrElse { FolderListing(emptyList(), null, null, emptyList(), "Can’t read the drive. Reconnect it and refresh storage.") }
         }
         if (profile != app.session.profileId || app.session.profile?.kids != false) return@LaunchedEffect
@@ -79,6 +82,18 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
             listing = result
             path = result.current?.path.orEmpty()
         }
+    }
+    if (phone) {
+        TvDialog({ phone = false }) {
+            Text("Open network folder setup in Relay on your phone.", color = Palette.text)
+            PillButton("Back", { phone = false })
+        }
+        return
+    }
+    network?.let { id ->
+        SmbEditor(id.ifEmpty { null }, onDismiss = { network = null; refresh++ },
+            onUse = { onDismiss(); onSelected() }, onPhone = { phone = true })
+        return
     }
     if (editing) {
         TextEditDialog("New folder", "", { editing = false }, {
@@ -99,7 +114,7 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
     TvDialog(onDismiss) {
         InitialFocus(first, path)
         Text("Download storage", color = Palette.text, fontSize = Type.heading)
-        Text("TV downloads require external storage. Connect a USB drive. Network SMB folders are planned for a later update.",
+        Text("TV downloads require a USB drive or a validated SMB network folder.",
             color = Palette.dim, fontSize = Type.small)
         if (result == null) Text("Checking storage…", color = Palette.dim)
         result?.error?.let { Text(it, color = Palette.danger) }
@@ -114,6 +129,16 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
                 PillButton(child.directory.name, { navigate(child.path) }, key = "storage:child:$index", fill = true)
             }
         } else if (result != null) {
+            PillButton("Add SMB network folder", { network = "" }, key = "storage:smb", fill = true)
+            PillButton("Set up with phone", { phone = true }, key = "storage:phone", fill = true)
+            result.connections.forEach { item ->
+                val status = when {
+                    item.damaged -> " · Delete"
+                    !item.validated -> " · Requires local validation"
+                    else -> " · Edit or test"
+                }
+                PillButton(item.label + status, { network = item.id }, key = "storage:manage:${item.id}", fill = true)
+            }
             if (result.roots.isEmpty()) Text("No writable external drive found.", color = Palette.text)
             result.roots.forEachIndexed { index, root ->
                 val free = if (root.freeBytes >= 0) " · ${sizeWords(root.freeBytes)} free" else ""
