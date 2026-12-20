@@ -279,16 +279,20 @@ fun android.content.Context.tvPx(px: Int): Int = Math.round(px * resources.displ
  */
 @OptIn(UnstableApi::class)
 object PlaybackSources {
-    fun factory(context: Context, http: DataSource.Factory, headersFor: ((String) -> Map<String, String>)?): DataSource.Factory {
+    fun factory(
+        context: Context, http: DataSource.Factory, headersFor: ((String) -> Map<String, String>)?,
+        downloads: SmbPlayback? = null,
+    ): DataSource.Factory {
         val web = if (headersFor == null) http else ResolvingDataSource.Factory(http) { spec ->
             val headers = headersFor(spec.uri.toString())
             if (headers.isEmpty()) spec else spec.withAdditionalHeaders(headers)
         }
-        return DefaultDataSource.Factory(context.applicationContext, web)
+        val routed = DataSource.Factory { SmbRoutingSource(web.createDataSource(), downloads) }
+        return DefaultDataSource.Factory(context.applicationContext, routed)
     }
 
     /** True for an address on this device's own storage. */
-    fun isLocal(url: String?): Boolean = url != null && (url.startsWith("file:", ignoreCase = true) || url.startsWith("content:", ignoreCase = true))
+    fun isLocal(url: String?): Boolean = url != null && (url.startsWith("relay-smb:") || url.startsWith("file:", ignoreCase = true) || url.startsWith("content:", ignoreCase = true))
 }
 
 

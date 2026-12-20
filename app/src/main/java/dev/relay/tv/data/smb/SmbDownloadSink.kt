@@ -14,9 +14,13 @@ import java.io.Closeable
 import java.io.OutputStream
 import java.util.UUID
 
-internal interface RemoteFile : Closeable {
+internal interface SmbReader : Closeable {
     val index: Long
     val length: Long
+    fun read(position: Long, bytes: ByteArray, count: Int): Int
+}
+
+internal interface RemoteFile : SmbReader {
     fun truncate()
     fun write(position: Long, bytes: ByteArray, offset: Int, count: Int)
     fun flush()
@@ -30,13 +34,15 @@ internal interface SmbFiles {
     fun open(name: String, create: Boolean = false): RemoteFile?
 }
 
-private class DiskFiles(private val disk: DiskShare, private val target: SmbTarget) : SmbFiles {
+private class DiskFiles(private val disk: DiskShare, private val target: SmbTarget, private val readOnly: Boolean = false) : SmbFiles {
     override fun freeBytes() = smbOperation { disk.shareInformation.callerFreeSpace }
 
     override fun open(name: String, create: Boolean): RemoteFile? = smbOperation {
         require(name.split('/').all(::safeSegment))
         val file = try {
-            disk.openFile(target.path(name), setOf(AccessMask.GENERIC_READ, AccessMask.GENERIC_WRITE, AccessMask.DELETE),
+            val access = if (readOnly) setOf(AccessMask.GENERIC_READ)
+                else setOf(AccessMask.GENERIC_READ, AccessMask.GENERIC_WRITE, AccessMask.DELETE)
+            disk.openFile(target.path(name), access,
                 null, setOf(SMB2ShareAccess.FILE_SHARE_READ),
                 if (create) SMB2CreateDisposition.FILE_CREATE else SMB2CreateDisposition.FILE_OPEN,
                 setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT))
@@ -51,6 +57,8 @@ private class DiskFiles(private val disk: DiskShare, private val target: SmbTarg
             object : RemoteFile {
                 override val index = info.internalInformation.indexNumber
                 override val length = info.standardInformation.endOfFile
+                override fun read(position: Long, bytes: ByteArray, count: Int): Int =
+                    smbOperation { file.read(bytes, position, 0, count) }
                 override fun truncate() = smbOperation { file.setLength(0L); file.flush() }
                 override fun write(position: Long, bytes: ByteArray, offset: Int, count: Int) = smbOperation {
                     if (file.write(bytes, position, offset, count) != count.toLong()) throw SmbFailure(SmbError.IO)
@@ -98,6 +106,25 @@ internal class SmbDownloadSink(
             return parts.all(::safeSegment) && parts.first() == "Relay" &&
                 ((parts.size == 3 && parts[1] == "Movies") || (parts.size == 5 && parts[1] == "Series")) &&
                 parts.last().substringAfterLast('.', "").matches(Regex("[a-z0-9]{1,12}")) && !path.endsWith(".part")
+        }
+
+        fun openReader(store: SmbCredentialStore, download: Download): SmbReader = smbOperation {
+            val dest = DownloadDestination.smb(download.dir) ?: throw SmbFailure(SmbError.SECURITY)
+            val target = store.validated(dest.id) ?: throw SmbFailure(SmbError.SECURITY)
+            val resources = SmbClient.Resources()
+            try {
+                val (disk, _) = SmbClient.connect(target, resources)
+                val sink = SmbDownloadSink(dest, download, DiskFiles(disk, target, readOnly = true))
+                val path = listOf(target.subfolder, sink.folder).filter { it.isNotEmpty() }.joinToString("/")
+                SmbClient.lockFolder(resources, disk, path)
+                val file = resources.keep(sink.reader())
+                object : SmbReader by file {
+                    override fun close() = resources.close()
+                }
+            } catch (e: Throwable) {
+                resources.close()
+                throw e
+            }
         }
 
         fun <T> use(store: SmbCredentialStore, download: Download, create: Boolean = false, block: (SmbDownloadSink) -> T): T {
@@ -159,6 +186,17 @@ internal class SmbDownloadSink(
             throw SmbFailure(SmbError.CONFLICT)
         }
         return f
+    }
+
+    fun reader(): SmbReader {
+        if (!download.done || download.accountId.isBlank()) throw SmbFailure(SmbError.SECURITY)
+        val h = parse(download.uri ?: throw SmbFailure(SmbError.SECURITY), partial = false)
+        val file = openOwned(h) ?: throw SmbFailure(SmbError.CONFLICT)
+        if (file.length <= 0 || file.length != download.bytes) {
+            file.close()
+            throw SmbFailure(SmbError.CONFLICT)
+        }
+        return file
     }
 
     override fun part(handle: String): PartFile {

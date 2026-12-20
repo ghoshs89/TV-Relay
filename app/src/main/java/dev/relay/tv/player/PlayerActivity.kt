@@ -520,6 +520,7 @@ class PlayerActivity : ComponentActivity() {
         val dataSource: androidx.media3.datasource.DataSource.Factory = PlaybackSources.factory(
             this, httpSource,
             if (installHeaderScope) { url -> SourceHeaders.headersForRequest(activeHeaderScope, url) } else null,
+            downloads = req.downloadAccountId?.let { SmbPlayback(req) },
         )
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or

@@ -159,10 +159,16 @@ object DownloadCenter {
     suspend fun available(download: Download): Boolean {
         val ctx = appCtx ?: return false
         val uri = download.uri ?: return false
-        if (uri.startsWith("smb:")) return false // Requires a seekable network playback source.
+        if (download.accountId.isBlank() || download.accountId != accountId() || ready(download.key) != download) return false
         val task = synchronized(lock) {
             pendingProbes[download.localId] ?: RelayApp.instance.appScope.async(probes) {
-                runCatching { DownloadSink(ctx, download.dir).length(uri) > 0 }.getOrDefault(false)
+                runCatching {
+                    if (DownloadDestination.smb(download.dir) != null) {
+                        SmbDownloadSink.openReader(RelayApp.instance.store.smbCredentials, download).use {
+                            it.read(0L, ByteArray(1), 1) == 1
+                        }
+                    } else DownloadSink(ctx, download.dir).length(uri) > 0
+                }.getOrDefault(false)
             }.also { task ->
                 pendingProbes[download.localId] = task
                 task.invokeOnCompletion {

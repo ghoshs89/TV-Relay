@@ -30,6 +30,12 @@ class SmbDownloadSinkTest {
             return object : RemoteFile {
                 override val index = entry.id
                 override val length = entry.data.size.toLong()
+                override fun read(position: Long, bytes: ByteArray, count: Int): Int {
+                    val n = minOf(count, entry.data.size - position.toInt())
+                    if (n <= 0) return -1
+                    entry.data.copyInto(bytes, 0, position.toInt(), position.toInt() + n)
+                    return n
+                }
                 override fun truncate() { entry.data = byteArrayOf() }
                 override fun write(position: Long, bytes: ByteArray, offset: Int, count: Int) {
                     check(position == entry.data.size.toLong() && count <= 65536)

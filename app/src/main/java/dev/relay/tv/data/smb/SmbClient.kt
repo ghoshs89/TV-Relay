@@ -149,49 +149,62 @@ internal object SmbClient {
         addresses.first()
     }
 
-    /** Blocking, scoped to one operation. A new connection always repeats name and policy checks. */
-    fun <T> use(target: SmbTarget, block: (DiskShare, Security) -> T): T = smbOperation {
-        val ip = resolveLan(target.host)
-        SMBClient(config(ip, target.requireEncryption)).use { client ->
-            client.connect(ip.hostAddress!!).use { connection ->
-                val dialect = connection.negotiatedProtocol.dialect
-                if (dialect !in dialects || (target.requireEncryption && !connection.connectionContext.supportsEncryption()))
-                    throw SmbFailure(SmbError.SECURITY)
-                val password = target.password.toCharArray()
-                val auth = try { AuthenticationContext(target.username, password, target.domain) } finally { password.fill('\u0000') }
-                try {
-                    securityStep(target) { connection.authenticate(auth) }.use { session ->
-                        if (session.isGuest || session.isAnonymous) throw SmbFailure(SmbError.AUTH)
-                        val security = Security(dialect, session.isSigningRequired, session.shouldEncryptData())
-                        checkSecurity(security, target.requireEncryption)
-                        securityStep(target) { session.connectShare(target.share) }.use { share ->
-                            if (share !is DiskShare) throw SmbFailure(SmbError.DENIED)
-                            withinFolder(share, target.subfolder) { block(share, security) }
-                        }
-                    }
-                } finally { auth.password.fill('\u0000') }
-            }
+    /** SMBJ sessions must outlive open file handles. Media3 keeps this scope until DataSource.close. */
+    internal class Resources : java.io.Closeable {
+        private val handles = java.util.ArrayDeque<AutoCloseable>()
+        fun <T : AutoCloseable> keep(handle: T): T = handle.also { handles.addFirst(it) }
+        override fun close() {
+            while (handles.isNotEmpty()) runCatching { handles.removeFirst().close() }
         }
     }
 
-    // Open each component without following reparse points and deny delete sharing until the
-    // operation completes. A junction must not redirect a probe, rename or removal to another folder.
-    internal fun <T> withinFolder(disk: DiskShare, folder: String, createFrom: Int = Int.MAX_VALUE, block: () -> T): T {
-        if (folder.isEmpty()) return block()
+    /** Blocking, scoped to one operation. A new connection always repeats name and policy checks. */
+    fun <T> use(target: SmbTarget, block: (DiskShare, Security) -> T): T = smbOperation {
+        Resources().use { resources ->
+            val (share, security) = connect(target, resources)
+            block(share, security)
+        }
+    }
+
+    fun connect(target: SmbTarget, resources: Resources): Pair<DiskShare, Security> = smbOperation {
+        val ip = resolveLan(target.host)
+        val client = resources.keep(SMBClient(config(ip, target.requireEncryption)))
+        val connection = resources.keep(client.connect(ip.hostAddress!!))
+        val dialect = connection.negotiatedProtocol.dialect
+        if (dialect !in dialects || (target.requireEncryption && !connection.connectionContext.supportsEncryption()))
+            throw SmbFailure(SmbError.SECURITY)
+        val password = target.password.toCharArray()
+        val auth = try { AuthenticationContext(target.username, password, target.domain) } finally { password.fill('\u0000') }
+        resources.keep(AutoCloseable { auth.password.fill('\u0000') })
+        val session = resources.keep(securityStep(target) { connection.authenticate(auth) })
+        if (session.isGuest || session.isAnonymous) throw SmbFailure(SmbError.AUTH)
+        val security = Security(dialect, session.isSigningRequired, session.shouldEncryptData())
+        checkSecurity(security, target.requireEncryption)
+        val share = resources.keep(securityStep(target) { session.connectShare(target.share) })
+        if (share !is DiskShare) throw SmbFailure(SmbError.DENIED)
+        lockFolder(resources, share, target.subfolder)
+        share to security
+    }
+
+    fun <T> withinFolder(disk: DiskShare, folder: String, createFrom: Int, block: () -> T): T =
+        Resources().use { resources ->
+            lockFolder(resources, disk, folder, createFrom)
+            block()
+        }
+
+    // Hold each component without following reparse points or granting delete sharing.
+    fun lockFolder(resources: Resources, disk: DiskShare, folder: String, createFrom: Int = Int.MAX_VALUE) {
+        if (folder.isEmpty()) return
         val segments = folder.split('/')
         if (segments.size > 36 || !segments.all(::safeSegment)) throw SmbFailure(SmbError.SECURITY)
-        fun enter(index: Int): T {
-            if (index == segments.size) return block()
+        for (index in segments.indices) {
             val path = segments.take(index + 1).joinToString("\\")
-            return disk.openDirectory(path, setOf(AccessMask.FILE_READ_ATTRIBUTES), null,
+            val dir = resources.keep(disk.openDirectory(path, setOf(AccessMask.FILE_READ_ATTRIBUTES), null,
                 setOf(SMB2ShareAccess.FILE_SHARE_READ, SMB2ShareAccess.FILE_SHARE_WRITE),
                 if (index >= createFrom) SMB2CreateDisposition.FILE_OPEN_IF else SMB2CreateDisposition.FILE_OPEN,
-                setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)).use {
-                if (it.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
-                enter(index + 1)
-            }
+                setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)))
+            if (dir.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
         }
-        return enter(0)
     }
 
     data class TestResult(val security: Security, val freeBytes: Long)
