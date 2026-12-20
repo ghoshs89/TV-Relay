@@ -171,8 +171,10 @@ fun SettingsTab() {
     // Downloads: a folder chosen with Android's picker (a network drive shown by a file manager). Only offered where
     // the device has a picker.
     var driveTick by remember { mutableIntStateOf(0) }
+    var storageOpen by remember { mutableStateOf(false) }
+    if (storageOpen) DownloadStorageDialog({ storageOpen = false }) { driveTick++ }
     val canPickFolder = remember {
-        ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), 0) != null
+        !app.isTv() && ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), 0) != null
     }
     var folderNote by remember { mutableStateOf<String?>(null) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -580,13 +582,15 @@ fun SettingsTab() {
                             "Where downloads are saved",
                             when {
                                 list == null -> "Looking at the drives…"
-                                chosen == null -> "No external storage connected. Connect a USB drive, or choose a network folder below."
-                                else -> chosen.label + (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +
+                                chosen == null -> "Select to connect a drive or refresh storage."
+                                else -> chosen.label + (if (isTv && s.downloadDir.startsWith(chosen.path + "/")) " · " + s.downloadDir.substringAfterLast('/') else "") +
+                                    (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +
                                     if (list.size > 1) " · Select to switch" else ""
                             },
                             kidsLocked,
                         ) {
-                            if (list != null && chosen != null && list.size > 1) {
+                            if (isTv) storageOpen = true
+                            else if (list != null && list.size > 1) {
                                 val next = list[(list.indexOf(chosen) + 1) % list.size]
                                 store.settings = s.copy(downloadDir = next.path)
                             } else driveTick++
@@ -600,7 +604,11 @@ fun SettingsTab() {
                                     ?: if (dev.relay.tv.data.DownloadSinks.isTree(s.downloadDir)) "Using a chosen folder · Select to choose another"
                                     else "A network drive or any folder your file manager shows",
                                 kidsLocked,
-                            ) { pickFolder.launch(null) }
+                            ) {
+                                if (!app.isTv()) runCatching { pickFolder.launch(null) }.onFailure {
+                                    folderNote = "Folder picker unavailable. Choose a connected drive instead."
+                                }
+                            }
                         }
                     }
                     item {

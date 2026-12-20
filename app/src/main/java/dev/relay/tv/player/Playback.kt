@@ -81,8 +81,16 @@ object Playback {
                 app.appScope.launch {
                     val available = DownloadCenter.available(chosen)
                     if (launchId != launchVersion || pid != ok.profileId || DownloadCenter.accountId() != account || owner?.isDestroyed == true || owner?.isFinishing == true) return@launch
-                    if (!available) Toast.makeText(ctx, "Drive unavailable. Trying your IPTV copy.", Toast.LENGTH_SHORT).show()
-                    start(available)
+                    when {
+                        available -> start(true)
+                        owner == null -> Toast.makeText(ctx, "Download unavailable. Reconnect your drive.", Toast.LENGTH_LONG).show()
+                        else -> android.app.AlertDialog.Builder(owner)
+                            .setTitle("Download unavailable")
+                            .setMessage("Reconnect the drive to watch offline, or stream the IPTV copy using your network connection.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Stream IPTV") { _, _ -> start(false) }
+                            .show()
+                    }
                 }
             }
             return true

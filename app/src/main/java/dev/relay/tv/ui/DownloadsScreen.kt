@@ -49,7 +49,7 @@ private fun downloadState(d: Download): String = when (d.state) {
     Download.DONE -> "Ready to watch · " + sizeWords(d.total.coerceAtLeast(d.bytes))
     Download.RUNNING -> if (d.total > 0) "Downloading ${(d.fraction * 100).toInt()}% · ${sizeWords(d.bytes)} of ${sizeWords(d.total)}" else "Downloading · ${sizeWords(d.bytes)}"
     Download.QUEUED -> "Waiting in line"
-    Download.PAUSED -> "Paused at ${(d.fraction * 100).toInt()}%"
+    Download.PAUSED -> "Paused at ${(d.fraction * 100).toInt()}%" + d.error?.let { " · $it" }.orEmpty()
     else -> "Didn't finish: ${d.error ?: "something went wrong"}"
 }
 
@@ -73,7 +73,10 @@ fun DownloadsTab() {
     val restrict = app.session.restrict(store.settings)
     val access = remember(restrict, app.catalog.libraryVersion, app.catalog.kidsGate()) { app.catalog.restrictions(restrict) }
     var acting by remember { mutableStateOf<Download?>(null) }
-    LaunchedEffect(Unit) {
+    var storageOpen by remember { mutableStateOf(false) }
+    if (storageOpen) DownloadStorageDialog({ storageOpen = false })
+    val driveVersion = DownloadCenter.driveVersion.intValue
+    LaunchedEffect(driveVersion) {
         // A drive that was out and is back: its downloads carry on.
         withContext(Dispatchers.IO) { DownloadCenter.resumeWaiting(ctx) }
         if (DownloadCenter.next() != null) dev.relay.tv.DownloadService.start(ctx)
@@ -91,6 +94,9 @@ fun DownloadsTab() {
     val phone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
     Column(Modifier.fillMaxSize().padding(start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 24.dp)) {
         Text("Downloads", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
+        if (!isKids && rememberIsTv()) {
+            PillButton("Download storage", { storageOpen = true }, key = "downloads:storage")
+        }
         val used = all.sumOf { if (it.done) it.total.coerceAtLeast(it.bytes) else it.bytes }
         Text(
             if (all.isEmpty()) "Saved on this device for watching later, with or without a connection."
@@ -175,7 +181,9 @@ private fun DownloadRow(first: Download, onClick: () -> Unit, onLong: () -> Unit
 }
 
 @Composable
-internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
+internal fun DownloadActions(snapshot: Download, onDismiss: () -> Unit) {
+    DownloadCenter.tick.intValue
+    val d = DownloadCenter.get(snapshot.key)?.takeIf { it.localId == snapshot.localId } ?: snapshot
     val ctx = LocalContext.current
     val app = RelayApp.instance
     val isKids = app.session.profile?.kids != false
@@ -206,6 +214,7 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             ext = if (source == null) known.ifBlank { d.ext } else dev.relay.tv.data.DownloadNames.extensionOf(source.fileName, "mkv"),
         )
         if (DownloadCenter.enqueue(ctx, listOf(replacement), retryExisting = true) == DownloadCenter.Start.QUEUED) onDismiss()
+        else android.widget.Toast.makeText(ctx, "Reconnect the download drive and try again.", android.widget.Toast.LENGTH_LONG).show()
     }
     if (replacing) {
         SourcesSheet(
@@ -233,7 +242,24 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
             PillButton("Forget entry", { DownloadCenter.removeId(d.localId); onDismiss() }, key = "dla:forget", focusRequester = first)
             return@TvDialog
         }
-        Text(downloadStatus(d), fontSize = Type.small, color = if (d.state == Download.FAILED) Palette.danger else Palette.dim)
+        Text(downloadStatus(d), fontSize = Type.small, color = if (d.error != null) Palette.danger else Palette.dim)
+        val drive = DownloadCenter.driveVersion.intValue
+        var location by remember(d.localId, drive) { mutableStateOf("Checking storage…") }
+        LaunchedEffect(d.localId, d.dir, drive) {
+            location = withContext(Dispatchers.IO) {
+                val path = d.dir.ifEmpty { app.store.settings.downloadDir }
+                val tree = dev.relay.tv.data.DownloadSinks.isTree(path)
+                val label = if (tree) dev.relay.tv.data.DownloadSinks.treeLabel(ctx, path) else path
+                val sink = dev.relay.tv.data.DownloadSink(ctx, path)
+                val status = when {
+                    path.isEmpty() || !sink.present() -> "Reconnect the original drive and refresh storage."
+                    tree -> "Free space unknown"
+                    else -> sizeWords(sink.freeBytes()) + " free"
+                }
+                listOf(label, d.file, status).filter { it.isNotBlank() }.joinToString(" · ")
+            }
+        }
+        Text(location, fontSize = Type.small, color = Palette.dim)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 d.done -> PillButton("Play", { onDismiss(); Playback.downloaded(ctx, d) }, icon = Icons.Filled.PlayArrow, key = "dla:play", focusRequester = first, fill = true)
@@ -251,22 +277,32 @@ internal fun DownloadActions(d: Download, onDismiss: () -> Unit) {
                     }
                 }, key = "dla:another", fill = true)
             }
+            PillButton("Refresh storage", { DownloadCenter.driveChanged() }, key = "dla:refresh", fill = true)
             PillButton(if (d.done) "Delete download" else "Remove", { DownloadCenter.removeId(d.localId); onDismiss() }, icon = Icons.Filled.Delete, key = "dla:remove", danger = true, fill = true)
             PillButton("Back", onDismiss, key = "dla:back", fill = true)
         }
     }
 }
 
-/**
- * What the Download buttons call: queues the downloads, or, on a TV with no drive, says to connect one and offers
- * the setting. Returns the function to call with what to download.
- */
+/** Keep the request only while the same account and adult profile choose storage. */
 @Composable
 fun rememberDownloadStarter(retryExisting: Boolean = true): (List<Download>) -> Unit {
     val ctx = LocalContext.current
-    var noDrive by remember { mutableStateOf(false) }
-    if (noDrive) NoDriveDialog { noDrive = false }
-    return { wanted -> if (DownloadCenter.enqueue(ctx, wanted, retryExisting) == DownloadCenter.Start.NO_DRIVE) noDrive = true }
+    val app = RelayApp.instance
+    val account = DownloadCenter.accountId()
+    val pid = app.session.profileId
+    var pending by remember(pid, account) { mutableStateOf<List<Download>?>(null) }
+    fun start(wanted: List<Download>) {
+        if (pid != app.session.profileId || account != DownloadCenter.accountId()) return
+        when (DownloadCenter.enqueue(ctx, wanted, retryExisting)) {
+            DownloadCenter.Start.NO_DRIVE -> if (app.session.profile?.kids == false) pending = wanted
+                else android.widget.Toast.makeText(ctx, "Ask a parent to connect a drive.", android.widget.Toast.LENGTH_LONG).show()
+            DownloadCenter.Start.NO_ACCOUNT -> android.widget.Toast.makeText(ctx, "Sign in to download.", android.widget.Toast.LENGTH_LONG).show()
+            DownloadCenter.Start.QUEUED -> Unit
+        }
+    }
+    pending?.let { wanted -> DownloadStorageDialog({ pending = null }) { start(wanted) } }
+    return ::start
 }
 
 /**
@@ -289,33 +325,6 @@ fun DownloadFromDialog(season: Boolean, onProvider: () -> Unit, onChoose: () -> 
             PillButton("Choose a source…", { onDismiss(); onChoose() }, key = "dlfrom:choose", focusRequester = first, fill = true)
             PillButton("Provider copy", { onDismiss(); onProvider() }, key = "dlfrom:provider", fill = true)
             PillButton("Cancel", onDismiss, key = "dlfrom:cancel", fill = true)
-        }
-    }
-}
-
-@Composable
-private fun NoDriveDialog(onDismiss: () -> Unit) {
-    val app = RelayApp.instance
-    val nav = LocalNav.current
-    val first = remember { FocusRequester() }
-    InitialFocus(first)
-    TvDialog(onDismiss, width = 560.dp) {
-        Text("Connect a drive to download", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
-        Text(
-            "Downloads on a TV are saved only to external storage: a USB drive or SD card, or a network folder. " +
-                "Connect one, then choose it in Settings \u2192 Library & guide \u2192 Downloads.",
-            fontSize = Type.small, color = Palette.dim,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(
-                "Open Download settings", {
-                    onDismiss()
-                    nav.pop(app.ui.focus)
-                    Dest.SETTINGS.open(app.ui)
-                },
-                key = "nodrive:settings", focusRequester = first, fill = true,
-            )
-            PillButton("Back", onDismiss, key = "nodrive:back", fill = true)
         }
     }
 }

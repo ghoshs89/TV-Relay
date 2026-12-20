@@ -321,8 +321,15 @@ object DownloadCenter {
         if (d.accountId.isEmpty() || d.dir.isEmpty()) return
         val ctx = appCtx ?: return
         io.execute {
+            if (target(ctx, d.dir) != d.dir) return@execute
             val sink = DownloadSink(ctx, d.dir)
-            listOfNotNull(d.partialUri, d.uri).distinct().forEach { handle -> runCatching { sink.delete(handle) } }
+            listOfNotNull(d.partialUri, d.uri).distinct().forEach { handle ->
+                if (!DownloadSinks.isTree(d.dir)) {
+                    val path = android.net.Uri.parse(handle).path ?: return@forEach
+                    if (!DownloadDestination.confined(File(d.dir, "Relay"), File(path))) return@forEach
+                }
+                runCatching { sink.delete(handle) }
+            }
         }
     }
 
