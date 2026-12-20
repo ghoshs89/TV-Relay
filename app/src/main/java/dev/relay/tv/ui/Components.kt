@@ -737,19 +737,25 @@ fun Modifier.focusGuard(
             if (FocusRescue.pending === rescue) FocusRescue.pending = null
             return@LaunchedEffect
         }
-        // Focus can be on its way between two controls for a frame or two.
+        val input = NavigationInput.version
+        val lost = memory.lastKey
         withFrameNanos { }
         delay(120)
-        if (has || !window.isWindowFocused) return@LaunchedEffect
+        if (has || !window.isWindowFocused || memory.activeRestoreTick != 0) return@LaunchedEffect
         FocusRescue.pending = rescue
         // A screen still opening places its own first focus (InitialFocus, FocusRestorer); only a screen that
         // had focus and lost it is put right here. Until then the next key press is the safety net.
         if (!hadFocus) return@LaunchedEffect
-        val input = NavigationInput.version
+        if (lost != null && lost == memory.lastKey && input == NavigationInput.version) {
+            androidx.compose.runtime.snapshotFlow { memory.movingCard }.first { it != lost }
+            if (!has && window.isWindowFocused) memory.revealRemembered(lost, input)
+            withFrameNanos { }
+        }
         val placed = kotlinx.coroutines.withTimeoutOrNull(4_000) {
             androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.first {
                 withFrameNanos { }
-                has || NavigationInput.version != input || latestRecover()
+                has || !window.isWindowFocused || memory.activeRestoreTick != 0 ||
+                    memory.lastKey != lost || NavigationInput.version != input || latestRecover()
             }
         }
         if (has) {
@@ -769,12 +775,17 @@ fun Modifier.focusGuard(
     // the viewer hasn't moved, focus goes to the first control on screen.
     LaunchedEffect(tv, active, memory) {
         if (!tv || !active) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow { memory.registrationVersion }.collectLatest {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(memory.registrationVersion, memory.currentFocusKey, memory.movingCard)
+        }.collectLatest { (_, target, moving) ->
+            if (target == null || moving != null) return@collectLatest
+            val input = NavigationInput.version
             delay(400)
             if (!has || !window.isWindowFocused || memory.activeRestoreTick != 0 || !memory.focusedOffScreen()) return@collectLatest
-            val input = NavigationInput.version
+            memory.revealRemembered(target, input)
             delay(250)
-            if (NavigationInput.version != input || !has || memory.activeRestoreTick != 0 || !memory.focusedOffScreen()) return@collectLatest
+            if (NavigationInput.version != input || !window.isWindowFocused || memory.currentFocusKey != target ||
+                !has || memory.activeRestoreTick != 0 || !memory.focusedOffScreen()) return@collectLatest
             val from = memory.describe()
             if (latestRecover()) AppLog.d("Focus", "${latestLabel()}: $from was pushed off screen; focus moved to ${memory.describe()}")
         }
@@ -1019,47 +1030,63 @@ fun PosterCard(
                 expanded = false
                 return@LaunchedEffect
             }
-            delay(WIDE_DWELL_MS)
-            val tmdb = RelayApp.instance.tmdb
-            // The hero is looking the same title up; give it one more moment if it hasn't answered yet.
-            repeat(2) { attempt ->
-                val info = tmdb.cached(wide.tv, wide.tmdbId, wide.name, wide.year)
-                    ?: tmdb.cachedOrDisk(wide.tv, wide.tmdbId, wide.name, wide.year)
-                val backdropUrl = info?.backdrop
-                if (backdropUrl != null) {
-                    val backdropReq = ImageRequest.Builder(ctx)
-                        .data(dev.relay.tv.data.TmdbImages.poster(backdropUrl, wideWPx))
-                        .size(wideWPx, wideHPx)
-                        .crossfade(false)
-                        .build()
-                    info.logo?.let { logoUrl ->
-                        ctx.imageLoader.enqueue(
-                            ImageRequest.Builder(ctx).data(logoUrl).size(400, 160).crossfade(false).build(),
-                        )
+            suspend fun widen() {
+                delay(WIDE_DWELL_MS)
+                val tmdb = RelayApp.instance.tmdb
+                // The hero is looking the same title up; give it one more moment if it hasn't answered yet.
+                repeat(2) { attempt ->
+                    val info = tmdb.cached(wide.tv, wide.tmdbId, wide.name, wide.year)
+                        ?: tmdb.cachedOrDisk(wide.tv, wide.tmdbId, wide.name, wide.year)
+                    val backdropUrl = info?.backdrop
+                    if (backdropUrl != null) {
+                        val backdropReq = ImageRequest.Builder(ctx)
+                            .data(dev.relay.tv.data.TmdbImages.poster(backdropUrl, wideWPx))
+                            .size(wideWPx, wideHPx)
+                            .crossfade(false)
+                            .build()
+                        info.logo?.let { logoUrl ->
+                            ctx.imageLoader.enqueue(
+                                ImageRequest.Builder(ctx).data(logoUrl).size(400, 160).crossfade(false).build(),
+                            )
+                        }
+                        val result = ctx.imageLoader.execute(backdropReq)
+                        if (result is SuccessResult && hasFocus && (!cinematicHome || inputVersion == NavigationInput.version)) {
+                            wideArt = info
+                            expansionInput = inputVersion
+                            expanded = true
+                        }
+                        return
                     }
-                    val result = ctx.imageLoader.execute(backdropReq)
-                    if (result is SuccessResult && hasFocus && (!cinematicHome || inputVersion == NavigationInput.version)) {
-                        wideArt = info
-                        expansionInput = inputVersion
-                        expanded = true
-                    }
-                    return@LaunchedEffect
+                    if (attempt == 0) delay(1_000)
                 }
-                if (attempt == 0) delay(1_000)
             }
+            if (cinematicHome) NavigationInput.whileCurrent(inputVersion) { widen() } else widen()
         }
     }
+    val showWide = expanded && hasFocus && (!cinematicHome || expansionInput == inputVersion)
     val shownWidth by androidx.compose.animation.core.animateDpAsState(
-        if (expanded) wideWidth else width,
+        if (showWide) wideWidth else width,
         androidx.compose.animation.core.tween(260),
         label = "posterWidth",
     )
     val bringer = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    LaunchedEffect(expanded, inputVersion) {
-        // Once wide, keep the whole card on screen (it grows to the right).
-        if (expanded && (!cinematicHome || expansionInput == inputVersion)) {
+    val memory = LocalFocusMemory.current
+    if (cinematicHome && key != null && wide != null) DisposableEffect(memory, key, bringer) {
+        val reveal: suspend () -> Unit = { bringer.bringIntoView() }
+        memory.revealCard[key] = reveal
+        onDispose { if (memory.revealCard[key] === reveal) memory.revealCard.remove(key) }
+    }
+    LaunchedEffect(showWide, inputVersion, key) {
+        if (!showWide) return@LaunchedEffect
+        suspend fun revealWide() {
             delay(280)
-            if (hasFocus && (!cinematicHome || expansionInput == NavigationInput.version)) runCatching { bringer.bringIntoView() }
+            if (hasFocus) bringer.bringIntoView()
+        }
+        if (!cinematicHome) revealWide() else NavigationInput.whileCurrent(inputVersion) {
+            memory.movingCard = key
+            try { revealWide() } finally {
+                if (memory.movingCard == key) memory.movingCard = null
+            }
         }
     }
     Column(
@@ -1109,8 +1136,8 @@ fun PosterCard(
                 val art = wideArt
                 if (wide != null && art?.backdrop != null) {
                     val a by androidx.compose.animation.core.animateFloatAsState(
-                        if (expanded) 1f else 0f,
-                        androidx.compose.animation.core.tween(if (expanded) 180 else 90),
+                        if (showWide) 1f else 0f,
+                        androidx.compose.animation.core.tween(if (showWide) 180 else 90),
                         label = "wideArt",
                     )
                     if (a > 0f) {

@@ -535,7 +535,11 @@ fun HomeTab() {
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
-    var hero by remember(pid, kidsApprovals, restrictions) { mutableStateOf<HeroFocus?>(null) }
+    val homeMemory = LocalFocusMemory.current
+    val generation = suggestions.providerGeneration()
+    var hero by remember(pid, generation) { mutableStateOf<HeroFocus?>(null) }
+    val heroKey = homeMemory.currentFocusKey ?: homeMemory.lastKey
+    fun recommendationRail(row: String) = app.ui.railState("home:$pid:$row")
     val firstHero = remember(continueWatching, upNext, recs, kidsByAge, catalog.libraryVersion) {
         continueWatching.firstOrNull()?.let { heroOf(app, it.entry) }
             ?: upNext.firstOrNull()?.let { heroOfUpNext(app, it) }
@@ -666,7 +670,6 @@ fun HomeTab() {
         }
     }
     val tv = rememberIsTv()
-    val homeMemory = LocalFocusMemory.current
     val continueRail = app.ui.railState("home:$pid:${HomeLayout.CONTINUE}")
     val nextRail = app.ui.railState("home:$pid:${HomeLayout.UP_NEXT}")
     fun restoreAfterRemoval(prefix: String, row: String, index: Int, removed: Set<String>) {
@@ -848,7 +851,25 @@ fun HomeTab() {
         minOf(maxHeight * 0.50f, maxHeight - 195.dp).coerceIn(minHero, maxOf(minHero, 460.dp))
     }
     Column(Modifier.fillMaxSize()) {
-    val visibleHero = hero?.takeIf {
+    // Resolve a stable card key against the latest rows, even if Compose reused the focused node.
+    val currentHero = when (heroKey?.substringBefore(':')) {
+        "cw" -> continueWatching.firstOrNull { "cw:${it.key}" == heroKey }?.let { heroOf(app, it.entry) }
+        "un" -> upNext.firstOrNull { "un:${it.key}" == heroKey }?.let { heroOfUpNext(app, it) }
+        "rec", HomeLayout.BECAUSE_1, HomeLayout.BECAUSE_2 -> {
+            val picks = when (heroKey.substringBefore(':')) {
+                "rec" -> recs.forYou
+                HomeLayout.BECAUSE_1 -> recs.because.getOrNull(0)?.second
+                else -> recs.because.getOrNull(1)?.second
+            }
+            picks?.firstOrNull { it.title.key == heroKey.substringAfter(':') }?.let { pick ->
+                val t = pick.title
+                val image = if (t.tv) catalog.seriesById[t.id]?.cover else catalog.movieById[t.id]?.poster
+                HeroFocus.Title(t.name, image, t, reason = pick.reason)
+            }
+        }
+        else -> hero
+    }
+    val visibleHero = currentHero?.takeIf {
         when (it) {
             is HeroFocus.Title -> allowsRef(it.ref)
             is HeroFocus.Live -> restrictions.allowsChannel(it.channel.id)
@@ -945,13 +966,13 @@ fun HomeTab() {
                             selected = item.key
                         }, { hero = focus }, availableWidthDp = availWidthDp)
                     }
-                    row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, hint = if (tv) "Hold OK: not interested" else null) { pick ->
+                    row == HomeLayout.RECOMMENDED -> Rail(HomeLayout.label(row), recs.forYou, key = { it.title.key }, state = recommendationRail(row), hint = if (tv) "Hold OK: not interested" else null) { pick ->
                         RecCard(pick, "rec", width = posterWidth, onFocused = { hero = it }) { removal = it }
                     }
                     row == HomeLayout.BECAUSE_1 || row == HomeLayout.BECAUSE_2 -> {
                         val group = recs.because.getOrNull(if (row == HomeLayout.BECAUSE_1) 0 else 1)
                         if (group != null) {
-                            Rail(group.first.becauseLabel, group.second, key = { it.title.key }) { pick ->
+                            Rail(group.first.becauseLabel, group.second, key = { it.title.key }, state = recommendationRail(row)) { pick ->
                                 RecCard(pick, row, width = posterWidth, onFocused = { hero = it }) { removal = it }
                             }
                         }

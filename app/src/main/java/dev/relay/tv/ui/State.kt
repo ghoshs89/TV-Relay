@@ -352,7 +352,19 @@ internal object NavigationInput {
     var version by mutableIntStateOf(0)
         private set
 
-    fun onKeyDown() { version++ }
+    private val pending = mutableSetOf<kotlinx.coroutines.Job>()
+
+    suspend fun whileCurrent(input: Int, block: suspend () -> Unit) = kotlinx.coroutines.coroutineScope {
+        if (input != version) return@coroutineScope
+        val job = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
+        pending += job
+        try { block() } finally { pending -= job }
+    }
+
+    fun onKeyDown() {
+        version++
+        pending.toList().forEach { it.cancel() }
+    }
 }
 
 class FocusMemory {
@@ -399,7 +411,14 @@ class FocusMemory {
     internal fun clearDeparture() {
         departureKey = null
     }
-    private var focusedKey: String? = null
+    private var focusedKey: String? by mutableStateOf(null)
+    internal val revealCard = mutableMapOf<String, suspend () -> Unit>()
+    internal var movingCard by mutableStateOf<String?>(null)
+    internal suspend fun revealRemembered(key: String, input: Int) {
+        NavigationInput.whileCurrent(input) {
+            if (key == lastKey && activeRestoreTick == 0) revealCard[key]?.invoke()
+        }
+    }
     internal val currentFocusKey: String? get() = focusedKey
     internal var lastRow: Any? = null
         private set
@@ -422,7 +441,9 @@ class FocusMemory {
     }
 
     /** The focused control was pushed out of sight (rows added above it while it kept focus). */
-    internal fun focusedOffScreen(): Boolean = focusedKey?.let { visibility[it]?.invoke() == false } ?: false
+    internal fun focusedOffScreen(): Boolean = focusedKey?.let {
+        it != movingCard && visibility[it]?.invoke() == false
+    } ?: false
 
     /** For the log: the focused key, whether it is on screen, and how many controls are registered. */
     fun describe(): String {

@@ -9,6 +9,40 @@ import org.junit.Test
 
 class FocusMemoryTest {
     @Test
+    fun movingPosterCannotTriggerOffscreenRecovery() {
+        val memory = FocusMemory()
+        val key = "rec:movie:45"
+        memory.register(key, androidx.compose.ui.focus.FocusRequester(), visible = { false })
+        memory.onFocusChanged(key, true)
+        memory.movingCard = key
+        assertFalse(memory.focusedOffScreen())
+        memory.movingCard = null
+        assertEquals(true, memory.focusedOffScreen())
+        memory.onFocusChanged("rec:movie:46", true)
+        memory.onFocusChanged(key, false)
+        assertEquals("rec:movie:46", memory.currentFocusKey)
+    }
+
+    @Test
+    fun newerNavigationCancelsPendingRevealImmediately() = kotlinx.coroutines.runBlocking {
+        val input = NavigationInput.version
+        val memory = FocusMemory()
+        memory.lastKey = "rec:movie:1"
+        var attempts = 0
+        memory.revealCard["rec:movie:1"] = {
+            attempts++
+            NavigationInput.onKeyDown()
+            kotlinx.coroutines.yield()
+            error("stale reveal")
+        }
+        try {
+            memory.revealRemembered("rec:movie:1", input)
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+        memory.revealRemembered("rec:movie:1", input)
+        assertEquals(1, attempts)
+    }
+
+    @Test
     fun tabFocusIsolatesMemoryPerTab() {
         val ui = UiState()
         val live = ui.tabFocus(Tabs.LIVE)
