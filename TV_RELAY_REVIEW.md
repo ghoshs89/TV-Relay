@@ -1,3 +1,9 @@
+> **Historical review · 20 December 2026 update**
+>
+> This review covers `b793ed0` (2.0.316) and follow-ups. Findings and run results are version-specific. Check the final batch notes before treating a finding as open.
+>
+> **Erratum for 2.0.373** — Relay hosts temporary LAN HTTP endpoints and indexes XMLTV in SQLite. TV Home now adapts its hero height between 22% and 39%, and the recommendation cache checks both provider and profile.
+
 # TV-Relay review
 
 Audited commit `b793ed0` (branch `modern-watch-next`, released as pre-release v2.0.316) on 2026-12-16. Read-only: no application source was changed for this review.
