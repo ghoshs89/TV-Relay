@@ -207,7 +207,7 @@ fun CompanionDialog(onDismiss: () -> Unit) {
         }
     }
     unlocked?.let { value ->
-        dev.relay.tv.ui.RestoreCredentialsDialog(value.credentials, { unlocked = null }) { selected ->
+        dev.relay.tv.ui.RestoreCredentialsDialog(value, { unlocked = null }) { selected ->
             unlocked = null
             status = try {
                 val result = app.store.importJson(value.backup, fromPhone = true, credentials = selected)

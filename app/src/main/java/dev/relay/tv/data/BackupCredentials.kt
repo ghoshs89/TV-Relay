@@ -1,6 +1,7 @@
 package dev.relay.tv.data
 
 import kotlinx.serialization.Serializable
+import dev.relay.tv.data.smb.SmbTarget
 import java.security.SecureRandom
 import dev.relay.tv.sync.Base64Lite
 import javax.crypto.Cipher
@@ -58,7 +59,9 @@ class SourceCredentials(
 }
 
 @Serializable
-internal class ProtectedBackup(val backup: String, val credentials: SourceCredentials)
+internal class ProtectedBackup(
+    val backup: String, val credentials: SourceCredentials, val smb: List<SmbTarget> = emptyList(),
+)
 
 internal object BackupProtection {
     private const val HEADER = "RELAY-BACKUP-3"
@@ -70,9 +73,9 @@ internal object BackupProtection {
 
     fun isProtected(text: String): Boolean = text.startsWith(HEADER)
 
-    fun encrypt(backup: String, credentials: SourceCredentials, password: CharArray): String {
+    fun encrypt(backup: String, credentials: SourceCredentials, password: CharArray, smb: List<SmbTarget> = emptyList()): String {
         require(password.size in 8..256) { "Choose a password with 8 to 256 characters." }
-        val payload = Jsons.json.encodeToString(ProtectedBackup.serializer(), ProtectedBackup(backup, credentials.checked()))
+        val payload = Jsons.json.encodeToString(ProtectedBackup.serializer(), ProtectedBackup(backup, credentials.checked(), smb))
         val salt = ByteArray(SALT_SIZE).also(random::nextBytes)
         val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
         val sealed = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(payload.toByteArray())
@@ -91,7 +94,7 @@ internal object BackupProtection {
             try {
                 val payload = Jsons.json.decodeFromString(ProtectedBackup.serializer(), plain.decodeToString())
                 Backups.decode(payload.backup)
-                return ProtectedBackup(payload.backup, payload.credentials.checked())
+                return ProtectedBackup(payload.backup, payload.credentials.checked(), payload.smb)
             } finally {
                 plain.fill(0)
             }

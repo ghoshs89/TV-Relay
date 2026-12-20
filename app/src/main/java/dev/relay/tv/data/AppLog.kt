@@ -62,7 +62,8 @@ object AppLog {
     fun e(tag: String, msg: String, t: Throwable? = null) = log(Log.ERROR, 'E', tag, msg, t)
 
     private fun log(priority: Int, level: Char, tag: String, msg: String, t: Throwable?) {
-        val detail = if (t != null) "$msg | ${t.javaClass.simpleName}: ${t.message}" else msg
+        val detail = if (tag.startsWith("SMB", ignoreCase = true) || t?.javaClass?.name?.startsWith("com.hierynomus.") == true)
+            "SMB operation" else if (t != null) "$msg | ${t.javaClass.simpleName}: ${t.message}" else msg
         val clean = redact(detail)
         Log.println(priority, "Relay/$tag", clean)
         val stamp = synchronized(timeFmt) { timeFmt.format(Date()) }
@@ -72,7 +73,7 @@ object AppLog {
             ring.addLast(line)
         }
         if (level == 'D' && !saving) return
-        val stack = if (t != null && level != 'I') {
+        val stack = if (t != null && level != 'I' && detail != "SMB operation") {
             // Relay's own frames are the useful ones; keep a few framework frames for context.
             val frames = t.stackTrace
             val own = frames.filter { it.className.startsWith("dev.relay") }.take(8)
@@ -184,7 +185,8 @@ object AppLog {
     }
 
     fun redact(s: String): String {
-        var r = s
+        // A share path or a transport exception can include spaces and unescaped credentials.
+        var r = SMB_LINE.replace(s, "[private SMB details]")
         for (secret in secrets()) {
             if (secret.length >= 3) r = r.replace(secret, "***")
         }
@@ -194,6 +196,9 @@ object AppLog {
         return r
     }
 
+    private val SMB_LINE = Regex(
+        """(?im)^.*(?:\bsmb(?:[123]s?)?://|\bsmb:|\\\\[^\s\\]+\\|com\.hierynomus\.|AuthenticationContext\[|\bsmb(?:j|\d)?\s+(?:host|share|user|path|password|domain)\b).*$""",
+    )
     private val PATH_SECRET = Regex("(?i)/(live|movie|series|timeshift)/[^/\\s\"']+/[^/\\s\"']+/")
     private val QUERY_SECRET = Regex("(?i)\\b(username|password|api_key|apikey|token)=[^&\\s]+")
     private val BEARER = Regex("(?i)Bearer\\s+\\S+")

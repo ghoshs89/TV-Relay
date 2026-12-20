@@ -263,7 +263,7 @@ fun SettingsTab() {
         }
     }
     unlockedBackup?.let { backup ->
-        RestoreCredentialsDialog(backup.credentials, { unlockedBackup = null }) { selected ->
+        RestoreCredentialsDialog(backup, { unlockedBackup = null }) { selected ->
             unlockedBackup = null
             restoreFile(backup.backup, selected)
         }

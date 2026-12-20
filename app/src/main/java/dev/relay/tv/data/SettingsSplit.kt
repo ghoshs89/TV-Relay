@@ -27,6 +27,7 @@ object SettingsSplit {
         "audioOutput", "nightMode", "volumeBoostDb", "dolbyVision", "tunneling", "frameRateMode", "showStreamInfo", "audioDelayMs",
         "subSize", "subYellow", "subBox", "openSubtitlesV3", "neutralTheme", "startOnLastChannel", "keyboard",
         "timeshift", "timeshiftMinutes", "startScreen", "sleepMinutes", "shareUsageStats", "includePrereleases",
+        // Includes opaque SMB IDs. The destination and its local validation never travel via sync.
         "downloadDir", "downloadPauseWhileWatching", "downloadWifiOnly", "downloadDeleteWatched",
         "cacheProfile", "timeshiftMaxMb", "sourceMaxHeight", "sourcePrefer",
     )

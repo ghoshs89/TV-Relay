@@ -15,7 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class CredentialField(val label: String) {
-    TMDB("TMDB"), RATINGS("MDBList"), TORBOX("TorBox"), ADDONS("Configured add-on links"), XMLTV("External guide URL")
+    TMDB("TMDB"), RATINGS("MDBList"), TORBOX("TorBox"), ADDONS("Configured add-on links"), XMLTV("External guide URL"),
+    SMB("SMB folders and sign-in details")
 }
 
 private fun SourceCredentials.available(): Set<CredentialField> = buildSet {
@@ -62,7 +63,11 @@ internal fun ExportBackupDialog(
         settings.addonUrls.takeIf { it.isNotEmpty() },
         settings.xmltvUrl.takeIf(String::isNotBlank),
     )
-    val available = credentials.available()
+    var hasSmb by remember(store) { mutableStateOf(false) }
+    LaunchedEffect(store) {
+        hasSmb = withContext(Dispatchers.IO) { store.smbCredentials.ids().isNotEmpty() }
+    }
+    val available = if (hasSmb) credentials.available() + CredentialField.SMB else credentials.available()
     val scope = rememberCoroutineScope()
     var include by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<CredentialField>()) }
@@ -75,9 +80,9 @@ internal fun ExportBackupDialog(
         Text("Create backup", fontSize = Type.title, color = Palette.text)
         Text("Saves profiles, favourites, viewing history and settings.", color = Palette.dim)
         if (available.isNotEmpty() && Build.VERSION.SDK_INT >= 26) {
-            ListRow("${if (include) "☑" else "☐"} Include API keys and add-on credentials", {
+            ListRow("${if (include) "☑" else "☐"} Include credentials in a password-protected backup", {
                 include = !include
-                selected = if (include) available else emptySet()
+                selected = if (include) available - CredentialField.SMB else emptySet()
                 if (!include) {
                     password = ""
                     confirmation = ""
@@ -100,6 +105,7 @@ internal fun ExportBackupDialog(
                 } else {
                     val encrypted = include
                     val picked = credentials.select(selected)
+                    val includeSmb = encrypted && CredentialField.SMB in selected
                     val secret = password.toCharArray()
                     password = ""
                     confirmation = ""
@@ -107,9 +113,10 @@ internal fun ExportBackupDialog(
                     scope.launch {
                         try {
                             val snapshot = store.snapshotBackup(BuildConfig.VERSION_NAME)
+                            val smb = if (includeSmb) withContext(Dispatchers.IO) { store.smbCredentials.export() } else emptyList()
                             val contents = withContext(Dispatchers.Default) {
                                 val plain = dev.relay.tv.data.Backups.encode(snapshot)
-                                if (encrypted) BackupProtection.encrypt(plain, picked, secret) else plain
+                                if (encrypted) BackupProtection.encrypt(plain, picked, secret, smb) else plain
                             }
                             onCreate(contents, encrypted)
                         } catch (e: CancellationException) {
@@ -167,16 +174,39 @@ internal fun UnlockBackupDialog(text: String, onDismiss: () -> Unit, onUnlocked:
 
 @Composable
 internal fun RestoreCredentialsDialog(
-    credentials: SourceCredentials,
+    backup: ProtectedBackup,
     onDismiss: () -> Unit,
     onRestore: (SourceCredentials) -> Unit,
 ) {
+    val credentials = backup.credentials
+    val available = if (backup.smb.isEmpty()) credentials.available() else credentials.available() + CredentialField.SMB
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<CredentialField>()) }
-    TvDialog(onDismiss) {
+    TvDialog({ if (!busy) onDismiss() }) {
         Text("Restore backup", fontSize = Type.title, color = Palette.text)
         Text("This replaces profiles, favourites, viewing history and backup settings. Choose which credentials to replace on this device.", color = Palette.dim)
-        CredentialChoices(credentials.available(), selected) { selected = it }
-        PillButton("Restore", { onRestore(credentials.select(selected)) }, primary = true)
-        PillButton("Cancel", onDismiss)
+        CredentialChoices(available, selected) { if (!busy) selected = it }
+        if (CredentialField.SMB in selected) Text("Test restored folders on this device before using them.", color = Palette.dim)
+        if (error) Text("Could not securely save the folders on this device.", color = Palette.danger)
+        PillButton(if (busy) "Restoring…" else "Restore", {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        if (CredentialField.SMB in selected) withContext(Dispatchers.IO) {
+                            RelayApp.instance.store.smbCredentials.restore(backup.smb)
+                        }
+                        onRestore(credentials.select(selected))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error = true
+                    } finally { busy = false }
+                }
+            }
+        }, primary = true)
+        if (!busy) PillButton("Cancel", onDismiss)
     }
 }

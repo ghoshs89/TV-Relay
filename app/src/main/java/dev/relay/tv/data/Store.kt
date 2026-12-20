@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit
  */
 class Store(ctx: Context) {
     private val appCtx = ctx.applicationContext
+    internal val smbCredentials by lazy {
+        dev.relay.tv.data.smb.SmbCredentialStore(appCtx.noBackupFilesDir.resolve("smb"))
+    }
     private val prefs = ctx.getSharedPreferences("relay", Context.MODE_PRIVATE)
     private val cache = ConcurrentHashMap<String, Any>()
 
