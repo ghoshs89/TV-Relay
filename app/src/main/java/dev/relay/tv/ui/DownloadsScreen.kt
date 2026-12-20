@@ -250,8 +250,10 @@ internal fun DownloadActions(snapshot: Download, onDismiss: () -> Unit) {
                 val path = d.dir.ifEmpty { app.store.settings.downloadDir }
                 if (dev.relay.tv.data.DownloadDestination.smb(path) != null) {
                     return@withContext runCatching {
-                        dev.relay.tv.data.smb.SmbDownloadSink.use(app.store.smbCredentials, d) {
-                            "Network folder · " + sizeWords(it.freeBytes()) + " free"
+                        val dest = requireNotNull(dev.relay.tv.data.DownloadDestination.smb(path))
+                        val target = requireNotNull(app.store.smbCredentials.validated(dest.id))
+                        dev.relay.tv.data.smb.SmbClient.use(target) { disk, _ ->
+                            target.label + " · " + d.file + " · " + sizeWords(disk.shareInformation.callerFreeSpace) + " free"
                         }
                     }.getOrDefault("Network folder unavailable. Check the connection.")
                 }

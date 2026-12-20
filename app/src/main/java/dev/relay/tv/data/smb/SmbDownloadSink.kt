@@ -20,7 +20,7 @@ internal interface RemoteFile : Closeable {
     fun truncate()
     fun write(position: Long, bytes: ByteArray, offset: Int, count: Int)
     fun flush()
-    fun rename(name: String)
+    fun rename(name: String): Boolean
     fun remove()
 }
 
@@ -34,7 +34,7 @@ private class DiskFiles(private val disk: DiskShare, private val target: SmbTarg
     override fun freeBytes() = smbOperation { disk.shareInformation.callerFreeSpace }
 
     override fun open(name: String, create: Boolean): RemoteFile? = smbOperation {
-        require(safeSegment(name))
+        require(name.split('/').all(::safeSegment))
         val file = try {
             disk.openFile(target.path(name), setOf(AccessMask.GENERIC_READ, AccessMask.GENERIC_WRITE, AccessMask.DELETE),
                 null, setOf(SMB2ShareAccess.FILE_SHARE_READ),
@@ -57,8 +57,14 @@ private class DiskFiles(private val disk: DiskShare, private val target: SmbTarg
                 }
                 override fun flush() = smbOperation { file.flush() }
                 override fun rename(name: String) = smbOperation {
-                    require(safeSegment(name))
-                    file.rename(target.path(name), false)
+                    require(name.split('/').all(::safeSegment))
+                    try {
+                        file.rename(target.path(name), false)
+                        true
+                    } catch (e: SMBApiException) {
+                        if (e.statusCode != 0xc0000035L) throw e
+                        false
+                    }
                 }
                 override fun remove() = smbOperation { file.deleteOnClose() }
                 override fun close() = smbOperation { file.close() }
@@ -74,53 +80,75 @@ private class DiskFiles(private val disk: DiskShare, private val target: SmbTarg
  * prevents a file substituted at the old path from being resumed, adopted or deleted. */
 internal class SmbDownloadSink(
     private val destination: DownloadDestination.Smb,
-    private val owner: String,
+    private val download: Download,
     private val files: SmbFiles,
 ) : TransferSink {
-    init { require(SmbCredentialStore.validId(owner)) }
+    private val owner = download.localId
+    private val folder = download.file.substringBeforeLast('/', "")
+    init {
+        if (!SmbCredentialStore.validId(owner) || destination.path != download.dir ||
+            !validPath(download.file)) throw SmbFailure(SmbError.SECURITY)
+    }
     private val prefix = "relay-$owner-"
     private val root = destination.path + "/"
 
     companion object {
-        fun <T> use(store: SmbCredentialStore, download: Download, block: (SmbDownloadSink) -> T): T {
+        fun validPath(path: String): Boolean {
+            val parts = path.split('/')
+            return parts.all(::safeSegment) && parts.first() == "Relay" &&
+                ((parts.size == 3 && parts[1] == "Movies") || (parts.size == 5 && parts[1] == "Series")) &&
+                parts.last().substringAfterLast('.', "").matches(Regex("[a-z0-9]{1,12}")) && !path.endsWith(".part")
+        }
+
+        fun <T> use(store: SmbCredentialStore, download: Download, create: Boolean = false, block: (SmbDownloadSink) -> T): T {
             val dest = DownloadDestination.smb(download.dir) ?: throw SmbFailure(SmbError.SECURITY)
             val target = store.validated(dest.id) ?: throw SmbFailure(SmbError.SECURITY)
             return SmbClient.use(target) { disk, _ ->
-                block(SmbDownloadSink(dest, download.localId, DiskFiles(disk, target)))
+                val sink = SmbDownloadSink(dest, download, DiskFiles(disk, target))
+                val path = listOf(target.subfolder, sink.folder).filter { it.isNotEmpty() }.joinToString("/")
+                val depth = if (target.subfolder.isEmpty()) 0 else target.subfolder.count { it == '/' } + 1
+                SmbClient.withinFolder(disk, path, if (create) depth else Int.MAX_VALUE) { block(sink) }
             }
         }
     }
 
     private data class Handle(val name: String, val index: Long)
 
-    private fun parse(handle: String, partial: Boolean): Handle {
-        if (!handle.startsWith(root)) throw SmbFailure(SmbError.SECURITY)
-        val name = handle.removePrefix(root).substringBefore('#')
-        val index = handle.substringAfter('#', "").toLongOrNull() ?: throw SmbFailure(SmbError.SECURITY)
-        val final = if (partial) name.removeSuffix(".part") else name
-        if (index == 0L || name.endsWith(".part") != partial || !final.startsWith(prefix) ||
-            !SmbCredentialStore.validId(final.removePrefix(prefix).substringBeforeLast('.', "")) ||
-            !extension.matches(final.substringAfterLast('.')) || final.endsWith(".part"))
-            throw SmbFailure(SmbError.SECURITY)
-        return Handle(name, index)
+    private fun encode(h: Handle) = "$root${h.name}#$owner:${h.index}"
+
+    private fun numbered(n: Int): String {
+        val file = download.file
+        return if (n == 0) file else file.substringBeforeLast('.') + " ($n)." + file.substringAfterLast('.')
     }
 
-    private val extension = Regex("[a-z0-9]{1,12}")
+    private fun parse(handle: String, partial: Boolean): Handle {
+        val name = handle.removePrefix(root).substringBeforeLast('#')
+        val index = handle.substringAfterLast(':').toLongOrNull() ?: throw SmbFailure(SmbError.SECURITY)
+        val h = Handle(name, index)
+        val valid = if (partial) {
+            val start = "$folder/$prefix"
+            name.startsWith(start) && name.endsWith(".part") &&
+                SmbCredentialStore.validId(name.removePrefix(start).removeSuffix(".part"))
+        } else {
+            val n = name.substringBeforeLast('.').substringAfterLast(" (", "").removeSuffix(")").toIntOrNull()
+            name == download.file || (n != null && n in 1..999 && name == numbered(n))
+        }
+        if (!valid || index == 0L || encode(h) != handle) throw SmbFailure(SmbError.SECURITY)
+        return h
+    }
 
     override fun present() = true // Only constructed inside a validated, connected share.
     override fun freeBytes() = files.freeBytes()
     override fun createPart(download: Download): String {
-        if (download.localId != owner || download.dir != destination.path || !download.file.split('/').all(::safeSegment))
+        if (download.localId != owner || download.dir != destination.path || download.file != this.download.file)
             throw SmbFailure(SmbError.SECURITY)
-        val ext = download.file.substringAfterLast('.', "")
-        if (!extension.matches(ext) || ext == "part") throw SmbFailure(SmbError.SECURITY)
-        val name = "$prefix${UUID.randomUUID()}.$ext.part"
+        val name = "$folder/$prefix${UUID.randomUUID()}.part"
         return files.open(name, create = true)?.use {
             if (it.index == 0L) {
                 it.remove()
                 throw SmbFailure(SmbError.SECURITY)
             }
-            "$root$name#${it.index}"
+            encode(Handle(name, it.index))
         } ?: throw SmbFailure(SmbError.IO)
     }
 
@@ -173,22 +201,30 @@ internal class SmbDownloadSink(
 
     /** Called only after the expected length and finalizing state are durably recorded.
      * Missing partial + matching final means a previous rename succeeded but its reply was lost. */
-    fun finish(handle: String, bytes: Long): String {
+    fun finish(handle: String, bytes: Long, pending: String?, record: (String) -> Unit): String {
         val part = parse(handle, partial = true)
-        val final = part.copy(name = part.name.removeSuffix(".part"))
         if (bytes <= 0) throw SmbFailure(SmbError.CONFLICT)
-        openOwned(part)?.use {
-            if (it.length != bytes) throw SmbFailure(SmbError.CONFLICT)
-            it.rename(final.name) // Server-side, same directory, replaceIfExists=false. No copy fallback.
+        var chosen = pending
+        openOwned(part)?.use { file ->
+            if (file.length != bytes) throw SmbFailure(SmbError.CONFLICT)
+            for (n in 0..999) {
+                val candidate = part.copy(name = numbered(n))
+                // Journal the candidate before asking the server. After a lost reply only this
+                // exact name and index can be adopted, even if another suffix is now free.
+                chosen = encode(candidate)
+                record(encode(candidate))
+                if (file.rename(candidate.name)) break
+                chosen = null
+            }
         }
-        if (openOwned(final)?.use { it.length } != bytes) throw SmbFailure(SmbError.CONFLICT)
-        return "$root${final.name}#${final.index}"
+        val final = parse(chosen ?: throw SmbFailure(SmbError.CONFLICT), partial = false)
+        if (final.index != part.index || openOwned(final)?.use { it.length } != bytes)
+            throw SmbFailure(SmbError.CONFLICT)
+        return encode(final)
     }
 
     override fun delete(handle: String) {
-        val partial = handle.substringBefore('#').endsWith(".part")
-        val h = parse(handle, partial)
-        val file = openOwned(h) ?: if (partial) openOwned(h.copy(name = h.name.removeSuffix(".part"))) else null
-        file?.use { it.remove() }
+        val partial = handle.substringBeforeLast('#').endsWith(".part")
+        openOwned(parse(handle, partial))?.use { it.remove() }
     }
 }

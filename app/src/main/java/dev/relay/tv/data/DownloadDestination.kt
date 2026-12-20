@@ -49,7 +49,7 @@ sealed interface DownloadDestination {
                 Local(root, dir) else null
 
         fun resolve(allowed: List<DownloadPlace>, setting: String): DownloadDestination? {
-            val selected = if (setting.isEmpty()) allowed.firstOrNull()?.path ?: return null else setting
+            val selected = if (setting.isEmpty()) allowed.firstOrNull { !it.isSmb }?.path ?: return null else setting
             return allowed.firstNotNullOfOrNull { root ->
                 when {
                     root.path.startsWith("smb:") -> if (selected == root.path) smb(selected) else null

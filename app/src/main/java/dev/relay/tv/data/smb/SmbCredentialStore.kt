@@ -15,7 +15,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** One authenticated record per destination. Only the opaque ID is visible outside the ciphertext. */
-internal class SmbCredentialStore(private val root: File, private val key: () -> SecretKey = ::deviceKey) {
+internal class SmbCredentialStore(private val root: File,
+    private val testConnection: (SmbTarget) -> Unit = { SmbClient.test(it) },
+    private val key: () -> SecretKey = ::deviceKey) {
     @Serializable
     private class Record(val target: SmbTarget, val validated: Boolean)
 
@@ -67,17 +69,36 @@ internal class SmbCredentialStore(private val root: File, private val key: () ->
 
     fun validated(id: String): SmbTarget? = read(id).takeIf { it.validated }?.target
 
-    fun validate(id: String): SmbClient.Security {
-        val target = read(id).target
-        val security = SmbClient.test(target)
-        synchronized(this) {
-            check(file(id).exists())
-            write(id, Record(target, true))
+    data class Summary(val id: String, val label: String, val validated: Boolean, val damaged: Boolean = false)
+
+    fun load(id: String) = read(id).target
+
+    @Synchronized fun listSummaries(): List<Summary> = ids().sorted().map { id ->
+        try {
+            val record = read(id)
+            Summary(id, record.target.label, record.validated)
+        } catch (_: SmbFailure) {
+            Summary(id, "Unreadable connection", false, damaged = true)
         }
-        return security
     }
 
-    @Synchronized fun export(): List<SmbTarget> = ids().map { read(it).target }
+    fun save(target: SmbTarget, id: String? = null): String {
+        testConnection(target)
+        return synchronized(this) {
+            val key = id ?: UUID.randomUUID().toString()
+            if (id != null && !file(id).isFile) throw SmbFailure(SmbError.CONFLICT)
+            smbOperation { write(key, Record(target, true)) }
+            key
+        }
+    }
+
+    @Synchronized fun delete(id: String) {
+        if (file(id).exists() && !file(id).delete()) throw SmbFailure(SmbError.IO)
+    }
+
+    @Synchronized fun export(): List<SmbTarget> = ids().mapNotNull {
+        try { read(it).target } catch (_: SmbFailure) { null }
+    }
 
     // Import never overwrites or activates a local target. Validation requires explicit local action.
     @Synchronized fun restore(targets: List<SmbTarget>): List<String> {

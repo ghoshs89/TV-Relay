@@ -23,7 +23,7 @@ class SmbClientTest {
     @Test fun configAndNegotiatedPolicy() {
         val cfg = SmbClient.config(ip("192.168.1.1"))
         assertTrue(cfg.securityProvider is JceSecurityProvider)
-        assertTrue(cfg.isSigningRequired && cfg.isSigningEnabled && cfg.isEncryptData && !cfg.isDfsEnabled)
+        assertTrue(cfg.isSigningRequired && cfg.isSigningEnabled && !cfg.isEncryptData && !cfg.isDfsEnabled)
         assertEquals(setOf("SMB_3_1_1", "SMB_3_0_2", "SMB_3_0", "SMB_2_1"), cfg.supportedDialects.map { it.name }.toSet())
         val signed = SmbClient.Security(SMB2Dialect.SMB_2_1, true, false)
         SmbClient.checkSecurity(signed, false)
@@ -31,6 +31,15 @@ class SmbClientTest {
         assertThrows(SmbFailure::class.java) { SmbClient.checkSecurity(signed.copy(signingRequired = false), false) }
         SmbClient.checkSecurity(SmbClient.Security(SMB2Dialect.SMB_3_1_1, false, true), true)
         assertThrows(IllegalArgumentException::class.java) { SmbTarget("server", "share", "Guest", "") }
+    }
+
+    @Test fun encryptionIsExplicitAndSetupDenialSuggestsSecuritySettings() {
+        assertTrue(SmbClient.config(ip("10.0.0.2"), true).isEncryptData)
+        val t = SmbTarget("nas", "media", "user", "password")
+        val error = assertThrows(SmbFailure::class.java) {
+            SmbClient.securityStep(t) { throw SMBApiException(0xc0000022L, null, "private", null) }
+        }
+        assertEquals(SmbError.SECURITY, error.category)
     }
 
     @Test fun classificationDoesNotExposeServerMessages() {

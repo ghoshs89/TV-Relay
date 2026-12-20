@@ -28,7 +28,8 @@ class SmbCredentialStoreTest {
         }
         assertNotEquals(files.first().readText(), files.last().readText())
         files.last().writeBytes(files.first().readBytes())
-        assertThrows(SmbFailure::class.java) { store.export() }
+        assertEquals(1, store.export().size)
+        assertEquals(1, store.listSummaries().count { it.damaged })
     }
 
     @Test fun onlyExplicitProtectedExportTransfersTargetsAndImportRequiresValidation() {
@@ -51,6 +52,25 @@ class SmbCredentialStoreTest {
         assertEquals(target.password, copy.password)
         assertEquals(target.subfolder, copy.subfolder)
         assertTrue(copy.requireEncryption)
+    }
+
+    @Test fun validationDeletionAndOfflineResumeAreIndependent() {
+        val store = SmbCredentialStore(temp.newFolder(), {}) { SecretKeySpec(ByteArray(32), "AES") }
+        val id = store.restore(listOf(target)).single()
+        assertFalse(store.listSummaries().single().validated)
+        store.save(target, id)
+        assertTrue(store.listSummaries().single().validated)
+        store.delete(id)
+        assertTrue(store.listSummaries().isEmpty())
+        assertTrue(DownloadPlaces.waiting(DownloadPlaces.SMB_OFFLINE))
+        assertFalse(DownloadPlaces.waiting("Permission denied"))
+    }
+
+    @Test fun retainsSafeDiagnosticsWithoutThirdPartyExceptions() {
+        val message = "target=123 dialect=SMB_3_1_1 signing=true encrypted=false retry=2 result=OFFLINE"
+        assertEquals(message, AppLog.redact(message))
+        assertNull(AppLog.safeThrowable("SMB", Exception(target.host)))
+        assertNull(AppLog.safeThrowable("Player", Exception(com.hierynomus.mssmb2.SMBApiException(1, null, target.host, null))))
     }
 
     @Test fun logsRemoveWholeSensitiveLinesIncludingSpaces() {

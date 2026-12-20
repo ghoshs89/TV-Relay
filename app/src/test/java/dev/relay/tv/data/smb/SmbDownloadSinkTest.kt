@@ -19,7 +19,7 @@ class SmbDownloadSinkTest {
         var writers = 0
         override fun freeBytes() = Long.MAX_VALUE
         override fun open(name: String, create: Boolean): RemoteFile? {
-            check(safeSegment(name))
+            check(name.split('/').all(::safeSegment))
             if (create) {
                 check(name !in entries)
                 entries[name] = Entry(++created)
@@ -38,11 +38,13 @@ class SmbDownloadSinkTest {
                 override fun flush() { flushes++ }
                 override fun close() { writers-- }
                 override fun remove() { entries.remove(oldName) }
-                override fun rename(name: String) {
+                override fun rename(name: String): Boolean {
                     check(writers == 1 && flushes > 0)
-                    if (failRename || name in entries) throw SmbFailure(SmbError.CONFLICT)
+                    if (name in entries) return false
+                    if (failRename) throw SmbFailure(SmbError.CONFLICT)
                     entries[name] = entries.remove(oldName)!!
                     if (loseReply) throw SmbFailure(SmbError.OFFLINE)
+                    return true
                 }
             }
         }
@@ -51,7 +53,9 @@ class SmbDownloadSinkTest {
     private val owner = UUID.randomUUID().toString()
     private val dest = DownloadDestination.Smb(UUID.randomUUID().toString())
     private val share = Share()
-    private fun connect() = SmbDownloadSink(dest, owner, share)
+    private fun connect() = SmbDownloadSink(dest, download, share)
+    private var pending: String? = null
+    private fun SmbDownloadSink.finish(handle: String, bytes: Long) = finish(handle, bytes, pending) { pending = it }
     private val download = Download("movie:1", "movie", "Film", streamId = "1", ext = "mkv",
         dir = dest.path, localId = owner, file = "Relay/Movies/Test.mkv")
 
@@ -118,19 +122,31 @@ class SmbDownloadSinkTest {
         assertTrue(share.entries.keys.single().endsWith(".mkv"))
         connect().finish(handle, 3)
         assertEquals(1, share.created)
-        connect().delete(handle) // cancellation racing a successful rename
+        connect().delete(pending!!) // cancellation racing a successful rename
         assertTrue(share.entries.isEmpty())
     }
 
     @Test fun doesNotOverwriteOrAdoptExistingFinal() {
         val handle = partial()
-        val name = share.entries.keys.single()
-        share.entries[name.removeSuffix(".part")] = Entry(42, "xyz".toByteArray())
+        assertTrue(share.entries.keys.single().startsWith("Relay/Movies/relay-$owner-"))
+        share.entries[download.file] = Entry(42, "xyz".toByteArray())
+        share.loseReply = true
         assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
-        connect().delete(handle)
-        assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
-        assertThrows(SmbFailure::class.java) { connect().delete(handle) }
+        val final = connect().finish(handle, 3)
+        assertTrue("Relay/Movies/Test (1).mkv#" in final)
+        connect().delete(final)
         assertEquals(42, share.entries.values.single().id)
+    }
+
+    @Test fun seriesUsesReadableSameDirectoryRename() {
+        val ep = download.copy(file = "Relay/Series/Show/Season 01/S01E02 Title.mkv")
+        val sink = SmbDownloadSink(dest, ep, share)
+        val handle = sink.createPart(ep)
+        val part = sink.part(handle)
+        part.length()
+        part.append().use { it.write(1) }
+        assertTrue(handle.contains("/Season 01/relay-"))
+        assertTrue(sink.finish(handle, 1).contains(ep.file))
     }
 
     @Test fun deletionRequiresMatchingFolderOwnerNameAndFileIndex() {
@@ -141,7 +157,7 @@ class SmbDownloadSinkTest {
             assertThrows(IllegalArgumentException::class.java) { target.path(bad) }
         val handle = partial()
         for (bad in listOf(handle.replace(owner, UUID.randomUUID().toString()), handle.replace(dest.id, owner),
-            handle.replace("/relay-", "/../relay-"), handle.replace(".mkv", ".mkv/other"), "$handle.invalid"))
+            handle.replace("/relay-", "/../relay-"), handle.replace(".part", ".part/other"), "$handle.invalid"))
             assertThrows(SmbFailure::class.java) { connect().delete(bad) }
         val name = share.entries.keys.single()
         share.entries[name] = Entry(90)

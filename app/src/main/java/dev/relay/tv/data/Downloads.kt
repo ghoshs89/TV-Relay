@@ -167,10 +167,12 @@ object DownloadPlaces {
 
     /** Display only. A missing explicit destination must never silently redirect to another drive. */
     fun pick(allowed: List<DownloadPlace>, setting: String): DownloadPlace? =
-        if (setting.isEmpty()) allowed.firstOrNull() else allowed.firstOrNull { it.path == setting ||
+        if (setting.isEmpty()) allowed.firstOrNull { !it.isSmb } else allowed.firstOrNull { it.path == setting ||
             (!it.isFolderPick && !it.isSmb && setting.startsWith(it.path + "/")) }
 
-    const val NO_DRIVE = "Connect a writable USB drive and refresh storage."
+    const val SMB_OFFLINE = "Network folder offline. Reconnect and resume."
+    fun waiting(error: String?) = error == SMB_OFFLINE || error == NOT_CONNECTED || error == NO_DRIVE
+    const val NO_DRIVE = "Connect a USB drive or select a validated network folder."
     const val NOT_CONNECTED = "Drive not connected"
 }
 

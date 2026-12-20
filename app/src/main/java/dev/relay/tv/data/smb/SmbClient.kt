@@ -23,11 +23,13 @@ import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 @Serializable
-internal class SmbTarget(
+internal data class SmbTarget(
     val host: String, val share: String, val username: String, val password: String,
     val domain: String = "", val subfolder: String = "", val requireEncryption: Boolean = false,
+    val label: String = "Network folder",
 ) {
     init {
+        require(label.isNotBlank() && label.length <= 80 && label.none(Char::isISOControl))
         require(host.isNotBlank() && host.length <= 255 && host.none { it.isWhitespace() || it in "/\\@%?#" || it.isISOControl() })
         require(username.isNotBlank() && !username.trim().equals("guest", true) && password.isNotEmpty())
         require(listOf(username, password, domain).all { it.length <= 1024 && !it.contains('\u0000') })
@@ -118,10 +120,10 @@ internal object SmbClient {
 
     private val dialects = listOf(SMB2Dialect.SMB_3_1_1, SMB2Dialect.SMB_3_0_2, SMB2Dialect.SMB_3_0, SMB2Dialect.SMB_2_1)
 
-    internal fun config(ip: InetAddress): SmbConfig = SmbConfig.builder()
+    internal fun config(ip: InetAddress, requireEncryption: Boolean = false): SmbConfig = SmbConfig.builder()
         .withSecurityProvider(JceSecurityProvider()).withSocketFactory(Pinned(ip))
         .withDialects(dialects).withSigningEnabled(true).withSigningRequired(true)
-        .withEncryptData(true).withDfsEnabled(false).withMultiProtocolNegotiate(false)
+        .withEncryptData(requireEncryption).withDfsEnabled(false).withMultiProtocolNegotiate(false)
         .withDirectoryLeasingEnabled(false).withBufferSize(128 * 1024)
         .withTimeout(15, TimeUnit.SECONDS).withSoTimeout(30, TimeUnit.SECONDS).build()
 
@@ -130,13 +132,23 @@ internal object SmbClient {
             throw SmbFailure(SmbError.SECURITY)
     }
 
+    // Without encryption capabilities, a server requiring encryption may reject setup or
+    // TREE_CONNECT with ACCESS_DENIED. It cannot be distinguished from a share ACL here.
+    internal fun <T> securityStep(target: SmbTarget, block: () -> T): T = try {
+        block()
+    } catch (e: Exception) {
+        if (!target.requireEncryption && classifySmb(e) == SmbError.DENIED)
+            throw SmbFailure(SmbError.SECURITY)
+        throw e
+    }
+
     /** Blocking, scoped to one operation. A new connection always repeats name and policy checks. */
     fun <T> use(target: SmbTarget, block: (DiskShare, Security) -> T): T = smbOperation {
         val addresses = InetAddress.getAllByName(target.host)
         val subnets = LanHttp.homeSubnets()
         if (addresses.isEmpty() || !addresses.all { allowed(it, subnets) }) throw SmbFailure(SmbError.SECURITY)
         val ip = addresses.first()
-        SMBClient(config(ip)).use { client ->
+        SMBClient(config(ip, target.requireEncryption)).use { client ->
             client.connect(ip.hostAddress!!).use { connection ->
                 val dialect = connection.negotiatedProtocol.dialect
                 if (dialect !in dialects || (target.requireEncryption && !connection.connectionContext.supportsEncryption()))
@@ -144,13 +156,13 @@ internal object SmbClient {
                 val password = target.password.toCharArray()
                 val auth = try { AuthenticationContext(target.username, password, target.domain) } finally { password.fill('\u0000') }
                 try {
-                    connection.authenticate(auth).use { session ->
+                    securityStep(target) { connection.authenticate(auth) }.use { session ->
                         if (session.isGuest || session.isAnonymous) throw SmbFailure(SmbError.AUTH)
                         val security = Security(dialect, session.isSigningRequired, session.shouldEncryptData())
                         checkSecurity(security, target.requireEncryption)
-                        session.connectShare(target.share).use { share ->
+                        securityStep(target) { session.connectShare(target.share) }.use { share ->
                             if (share !is DiskShare) throw SmbFailure(SmbError.DENIED)
-                            withinFolder(share, target) { block(share, security) }
+                            withinFolder(share, target.subfolder) { block(share, security) }
                         }
                     }
                 } finally { auth.password.fill('\u0000') }
@@ -160,16 +172,17 @@ internal object SmbClient {
 
     // Open each component without following reparse points and deny delete sharing until the
     // operation completes. A junction must not redirect a probe, rename or removal to another folder.
-    private fun <T> withinFolder(disk: DiskShare, target: SmbTarget, block: () -> T): T {
-        if (target.subfolder.isEmpty()) return block()
-        val segments = target.subfolder.split('/')
-        if (segments.size > 32) throw SmbFailure(SmbError.SECURITY)
+    internal fun <T> withinFolder(disk: DiskShare, folder: String, createFrom: Int = Int.MAX_VALUE, block: () -> T): T {
+        if (folder.isEmpty()) return block()
+        val segments = folder.split('/')
+        if (segments.size > 36 || !segments.all(::safeSegment)) throw SmbFailure(SmbError.SECURITY)
         fun enter(index: Int): T {
             if (index == segments.size) return block()
             val path = segments.take(index + 1).joinToString("\\")
             return disk.openDirectory(path, setOf(AccessMask.FILE_READ_ATTRIBUTES), null,
                 setOf(SMB2ShareAccess.FILE_SHARE_READ, SMB2ShareAccess.FILE_SHARE_WRITE),
-                SMB2CreateDisposition.FILE_OPEN, setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)).use {
+                if (index >= createFrom) SMB2CreateDisposition.FILE_OPEN_IF else SMB2CreateDisposition.FILE_OPEN,
+                setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)).use {
                 if (it.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
                 enter(index + 1)
             }

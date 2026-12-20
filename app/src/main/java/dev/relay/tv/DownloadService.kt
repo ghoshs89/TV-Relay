@@ -133,7 +133,7 @@ class DownloadService : Service() {
                     throw e
                 } catch (e: SmbFailure) {
                     val message = when (e.category) {
-                        SmbError.OFFLINE -> "Network folder offline. Reconnect and resume."
+                        SmbError.OFFLINE -> DownloadPlaces.SMB_OFFLINE
                         SmbError.AUTH -> "Network sign-in failed. Check the account."
                         SmbError.DENIED -> "Network folder permission denied."
                         SmbError.SPACE -> "Network folder out of space or over quota."
@@ -322,7 +322,7 @@ class DownloadService : Service() {
             if (it.file.isEmpty()) it.copy(file = DownloadNames.forDownload(it)) else it
         } ?: return
         fun save(sink: TransferSink) = writeDownload(app, transfer, stopFlag, d, urls, headers, identity, sink, ::still)
-        if (local != null) save(local) else SmbDownloadSink.use(app.store.smbCredentials, d, ::save)
+        if (local != null) save(local) else SmbDownloadSink.use(app.store.smbCredentials, d, create = d.partialUri == null, block = ::save)
     }
 
     private fun writeDownload(
@@ -354,7 +354,10 @@ class DownloadService : Service() {
             val pending = changeRunning(id, durable = true) { it.copy(finalizingBytes = bytes) } ?: return
             if (pending.state != Download.RUNNING) return
             val moved = if (sink is SmbDownloadSink) {
-                sink.finish(partial, bytes)
+                sink.finish(partial, bytes, pending.uri) { candidate ->
+                    val saved = changeRunning(id, durable = true) { it.copy(uri = candidate) }
+                    if (saved?.uri != candidate || !still()) throw SmbFailure(SmbError.CONFLICT)
+                }
             } else {
                 check(sink is DownloadSink)
                 val partLen = sink.lengthOrNull(partial)

@@ -107,6 +107,16 @@ object DownloadCenter {
     @Volatile var foreground = false
 
     fun init(ctx: Context) {
+        if (appCtx == null) {
+            runCatching {
+                ctx.applicationContext.getSystemService(ConnectivityManager::class.java)
+                    ?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: android.net.Network) {
+                            if (synchronized(lock) { items.any { it.error == DownloadPlaces.SMB_OFFLINE } }) recover()
+                        }
+                    })
+            }
+        }
         appCtx = ctx.applicationContext
         synchronized(lock) {
             file = File(ctx.filesDir, "downloads.json")
@@ -275,7 +285,7 @@ object DownloadCenter {
 
     fun resumeWaiting(ctx: Context) {
         for (d in list()) {
-            if (d.state == Download.PAUSED && d.error in setOf(DownloadPlaces.NOT_CONNECTED, DownloadPlaces.NO_DRIVE) &&
+            if (d.state == Download.PAUSED && DownloadPlaces.waiting(d.error) &&
                 target(ctx, d.dir.ifEmpty { RelayApp.instance.store.settings.downloadDir })
                     ?.let { DownloadDestination.smb(it) != null || DownloadSink(ctx, it).present() } == true
             ) {
@@ -323,6 +333,7 @@ object DownloadCenter {
         if (d.accountId.isEmpty() || d.dir.isEmpty()) return
         val ctx = appCtx ?: return
         if (DownloadDestination.smb(d.dir) != null) {
+            if (d.uri == null && d.partialUri == null) return
             // A slow share must not block queue persistence. Each generation owns a new random leaf.
             RelayApp.instance.appScope.launch(Dispatchers.IO) {
                 runCatching {
@@ -413,10 +424,9 @@ object DownloadCenter {
                 ctx.contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission && it.isWritePermission }
             ) null else DownloadPlace(path, "Previously selected folder", -1L)
         }
-        val network = DownloadDestination.smb(setting)?.takeIf {
-            it.id in RelayApp.instance.store.smbCredentials.ids()
-        }?.let { DownloadPlace(it.path, "Network folder", -1L) }
-        return volumes + listOfNotNull(picked, network)
+        val networks = RelayApp.instance.store.smbCredentials.listSummaries()
+            .filter { it.validated }.map { DownloadPlace("smb:${it.id}", it.label, -1L) }
+        return volumes + listOfNotNull(picked) + networks
     }
 
     /** The places this device may save to: on a TV only drives and folders, never its own storage. */

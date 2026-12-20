@@ -61,10 +61,15 @@ object AppLog {
     fun w(tag: String, msg: String, t: Throwable? = null) = log(Log.WARN, 'W', tag, msg, t)
     fun e(tag: String, msg: String, t: Throwable? = null) = log(Log.ERROR, 'E', tag, msg, t)
 
-    private fun log(priority: Int, level: Char, tag: String, msg: String, t: Throwable?) {
-        val detail = if (tag.startsWith("SMB", ignoreCase = true) || t?.javaClass?.name?.startsWith("com.hierynomus.") == true)
-            "SMB operation" else if (t != null) "$msg | ${t.javaClass.simpleName}: ${t.message}" else msg
-        val clean = redact(detail)
+    internal fun safeThrowable(tag: String, error: Throwable?): Throwable? {
+        if (tag.startsWith("SMB", ignoreCase = true) || generateSequence(error) { it.cause }.take(12)
+                .any { it.javaClass.name.startsWith("com.hierynomus.") || it is dev.relay.tv.data.smb.SmbFailure }) return null
+        return error
+    }
+
+    private fun log(priority: Int, level: Char, tag: String, msg: String, error: Throwable?) {
+        val t = safeThrowable(tag, error)
+        val clean = redact(if (t != null) "$msg | ${t.javaClass.simpleName}: ${t.message}" else msg)
         Log.println(priority, "Relay/$tag", clean)
         val stamp = synchronized(timeFmt) { timeFmt.format(Date()) }
         val line = "$stamp $level/$tag: $clean"
@@ -73,7 +78,7 @@ object AppLog {
             ring.addLast(line)
         }
         if (level == 'D' && !saving) return
-        val stack = if (t != null && level != 'I' && detail != "SMB operation") {
+        val stack = if (t != null && level != 'I') {
             // Relay's own frames are the useful ones; keep a few framework frames for context.
             val frames = t.stackTrace
             val own = frames.filter { it.className.startsWith("dev.relay") }.take(8)
