@@ -108,10 +108,10 @@ class Suggestions(private val app: RelayApp) {
     /** Keeps [next] as [pid]'s last rows, in memory and on disk (removed when there are none). */
     private fun keepLastGood(pid: String, next: State) {
         lastGood = lastGood + (slot(pid) to next)
-        val text = WatchNextCache.encode(next, provider())
+        val account = provider()
         // One writer, in order, newest wins: two quick saves no longer share one ".tmp" file, and an older save
         // can't land after a newer one and bring back stale rows on the next start.
-        cacheWriter.submit(cacheFile(pid), text)
+        cacheWriter.submitLazy(cacheFile(pid)) { WatchNextCache.encode(next, account) }
     }
 
     private val cacheWriter = dev.relay.tv.data.LatestFileWriter { e -> AppLog.w("Suggestions", "Couldn't save Watch next rows", e) }

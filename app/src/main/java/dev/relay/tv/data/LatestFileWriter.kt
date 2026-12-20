@@ -16,11 +16,15 @@ class LatestFileWriter(
     private val generations = HashMap<String, Long>()
     private var counter = 0L
 
-    fun submit(file: File, text: String?) {
+    fun submit(file: File, text: String?) = submitLazy(file) { text }
+
+    fun submitLazy(file: File, encode: () -> String?) {
         val gen = synchronized(generations) { (++counter).also { generations[file.path] = it } }
         executor.execute {
             if (synchronized(generations) { generations[file.path] } != gen) return@execute
             try {
+                val text = encode()
+                if (synchronized(generations) { generations[file.path] } != gen) return@execute
                 if (text == null) {
                     file.delete()
                 } else {

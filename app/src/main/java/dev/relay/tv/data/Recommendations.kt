@@ -25,6 +25,13 @@ object Recommendations {
         }
     }
 
+    // Only reorder the current candidates. Removed, restricted and dismissed titles stay removed.
+    internal fun retainOrder(picks: List<Pick>, order: List<String>): List<Pick> {
+        if (order.isEmpty()) return picks
+        val indices = order.withIndex().associate { it.value to it.index }
+        return picks.sortedBy { indices[it.title.key] ?: Int.MAX_VALUE }
+    }
+
     const val MAX_SEEDS = 5
     const val ROW = 20
 

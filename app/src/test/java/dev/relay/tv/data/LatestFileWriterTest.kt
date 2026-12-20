@@ -10,6 +10,19 @@ import java.util.concurrent.Executor
 
 /** Watch next rows are saved in order, newest wins, with no shared temporary file. */
 class LatestFileWriterTest {
+    @Test fun encodingWaitsForWriterAndSkipsSupersededRows() {
+        val worker = Manual()
+        val writer = LatestFileWriter(worker)
+        val file = tmp.newFile()
+        var encoded = 0
+        writer.submitLazy(file) { encoded++; "old" }
+        writer.submitLazy(file) { encoded++; "new" }
+        assertEquals(0, encoded)
+        worker.runAll()
+        assertEquals(1, encoded)
+        assertEquals("new", file.readText())
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     /** Runs queued work only when asked: the test decides when the writer's turn comes. */

@@ -531,7 +531,7 @@ fun HomeTab() {
         ContinueItem.build(eligibleHistory, next, dismissed)
     }
     val continueWatching = combined.take(20)
-    val recs = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
+    val ranked = watchNext?.rows ?: dev.relay.tv.data.Recommendations.Rows.EMPTY
     val kidsByAge = watchNext?.kidsByAge.orEmpty()
 
     // The hero follows the focused card; before anything has focus it shows the first thing worth watching.
@@ -539,6 +539,14 @@ fun HomeTab() {
     val generation = suggestions.providerGeneration()
     var hero by remember(pid, generation) { mutableStateOf<HeroFocus?>(null) }
     val heroKey = homeMemory.currentFocusKey ?: homeMemory.lastKey
+    val browsingPicks = heroKey?.substringBefore(':') in listOf("rec", HomeLayout.BECAUSE_1, HomeLayout.BECAUSE_2)
+    val displayed = remember(pid, generation) { arrayOf(emptyList<String>()) }
+    val recs = remember(ranked, browsingPicks, generation, pid) {
+        if (!browsingPicks) ranked else ranked.copy(
+            forYou = dev.relay.tv.data.Recommendations.retainOrder(ranked.forYou, displayed[0]),
+        )
+    }
+    androidx.compose.runtime.SideEffect { displayed[0] = recs.forYou.map { it.title.key } }
     fun recommendationRail(row: String) = app.ui.railState("home:$pid:$row")
     val firstHero = remember(continueWatching, upNext, recs, kidsByAge, catalog.libraryVersion) {
         continueWatching.firstOrNull()?.let { heroOf(app, it.entry) }
@@ -875,7 +883,10 @@ fun HomeTab() {
             is HeroFocus.Live -> restrictions.allowsChannel(it.channel.id)
         }
     }
-    if (tv) HomeHero(visibleHero ?: firstHero, heroHeight, compact = false, cinematic = true)
+    val target = visibleHero ?: firstHero
+    val shared = remember(target, pid, generation) { if (tv) HeroArt((target as? HeroFocus.Title)?.ref?.key) else null }
+    CompositionLocalProvider(LocalHeroArt provides shared) {
+    if (tv) HomeHero(target, heroHeight, compact = false, cinematic = true)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().tvRowListKeyNav(tv, app.ui.homeList).fadeEdges(
@@ -1104,6 +1115,7 @@ fun HomeTab() {
                 }
             }
         }
+    }
     }
     }
     }

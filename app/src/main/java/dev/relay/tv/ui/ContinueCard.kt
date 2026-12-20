@@ -110,9 +110,10 @@ internal fun ContinueCardContent(
         else ImageRequest.Builder(ctx).data(sizedUrl).size((hPx * 2 / 3).coerceAtLeast(1), hPx).crossfade(false).build()
     }
 
+    val visibility = rememberRowArtwork(tv)
     Focusable(
         play,
-        Modifier.width(cardWidthDp.dp),
+        Modifier.width(cardWidthDp.dp).then(visibility.modifier),
         key = focusKey,
         onLongClick = options,
         onFocused = onFocused,
@@ -127,7 +128,7 @@ internal fun ContinueCardContent(
                     .aspectRatio(16f / 9f)
                     .testTag("continue_card_art"),
             ) {
-                if (portraitFallback && request != null && portraitRequest != null) {
+                if (visibility.visible && portraitFallback && request != null && portraitRequest != null) {
                     AsyncImage(
                         model = request,
                         contentDescription = null,
@@ -140,7 +141,7 @@ internal fun ContinueCardContent(
                         modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
                         contentScale = ContentScale.Fit,
                     )
-                } else if (request != null) {
+                } else if (visibility.visible && request != null) {
                     AsyncImage(
                         model = request,
                         contentDescription = null,

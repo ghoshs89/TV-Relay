@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.painter.Painter
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.relay.tv.RelayApp
@@ -54,6 +55,15 @@ import dev.relay.tv.data.Tmdb
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+// Only the focused TV card borrows these already decoded painters. A new target owns a new
+// slot, so an old crossfade or slow response cannot publish into the next card.
+internal class HeroArt(val key: String?) {
+    var backdrop by mutableStateOf<Pair<Tmdb.Info, Painter>?>(null)
+    var logo by mutableStateOf<Painter?>(null)
+}
+
+internal val LocalHeroArt = androidx.compose.runtime.compositionLocalOf<HeroArt?> { null }
 
 /** What the hero at the top of Home describes: the card that has focus. */
 sealed interface HeroFocus {
@@ -114,6 +124,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
         app.ratings.lookup(ratingsKey, (if (r.tv) "s:" else "m:") + r.id, r.tv, info?.id ?: r.tmdbId, r.name, r.year)
     }
     // The device test reads which title the hero describes from this tag.
+    val shared = LocalHeroArt.current
     val heroTag = "hero:" + ((focus as? HeroFocus.Title)?.ref?.id ?: "none")
     BoxWithConstraints(Modifier.fillMaxWidth().height(height).testTag(heroTag)) {
         val portrait = maxWidth < 520.dp
@@ -172,6 +183,10 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 alignment = cropAlignment,
+                                onSuccess = { result ->
+                                    val loaded = info
+                                    if (loaded != null && loaded.backdrop == url) shared?.backdrop = loaded to result.painter
+                                },
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(if (portrait || cinematic) 1f else 0.72f)
@@ -220,6 +235,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
     val parts = remember(f.name) { TitleParts.parse(f.name) }
     val logoHeight = if (cinematic) minOf(height * 0.44f, 92.dp)
     else (height * 0.23f).coerceAtMost(if (featured && height < 310.dp) 34.dp else 72.dp)
+    val shared = LocalHeroArt.current
     val logo = info?.logo
     var logoLoaded by remember(logo) { mutableStateOf(false) }
     var logoFailed by remember(logo) { mutableStateOf(false) }
@@ -239,7 +255,7 @@ private fun TitleText(f: HeroFocus.Title, info: Tmdb.Info?, compact: Boolean, fe
                 contentScale = ContentScale.Fit,
                 alignment = if (featured) Alignment.Center else Alignment.CenterStart,
                 modifier = Modifier.heightIn(max = logoHeight).widthIn(max = 320.dp),
-                onSuccess = { logoLoaded = true },
+                onSuccess = { logoLoaded = true; shared?.logo = it.painter },
                 onError = { logoFailed = true },
             )
         }

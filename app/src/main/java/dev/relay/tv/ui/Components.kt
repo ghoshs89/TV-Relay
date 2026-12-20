@@ -1014,6 +1014,8 @@ fun PosterCard(
     val tag = parts?.tag
     val cinematicHome = LocalCinematicHome.current
     var hasFocus by remember { mutableStateOf(false) }
+    val shared = if (cinematicHome && hasFocus) LocalHeroArt.current else null
+    var borrowed by remember(wide) { mutableStateOf<HeroArt?>(null) }
     var wideArt by remember(wide) { mutableStateOf<dev.relay.tv.data.Tmdb.Info?>(null) }
     var expanded by remember(wide) { mutableStateOf(false) }
     var expansionInput by remember(wide) { mutableIntStateOf(0) }
@@ -1025,15 +1027,25 @@ fun PosterCard(
     val wideHPx = with(density) { cardHeight.roundToPx() }.coerceIn(120, 540)
     val wideWPx = wideHPx * 16 / 9
     if (wide != null) {
-        LaunchedEffect(hasFocus, wide, inputVersion) {
+        LaunchedEffect(hasFocus, wide, inputVersion, shared) {
             if (!hasFocus) {
                 expanded = false
                 return@LaunchedEffect
             }
             suspend fun widen() {
                 delay(WIDE_DWELL_MS)
+                if (cinematicHome) {
+                    if (shared == null || shared.key != wide.key) return
+                    val loaded = androidx.compose.runtime.snapshotFlow { shared.backdrop }.first { it != null } ?: return
+                    if (hasFocus && inputVersion == NavigationInput.version) {
+                        borrowed = shared
+                        wideArt = loaded.first
+                        expansionInput = inputVersion
+                        expanded = true
+                    }
+                    return
+                }
                 val tmdb = RelayApp.instance.tmdb
-                // The hero is looking the same title up; give it one more moment if it hasn't answered yet.
                 repeat(2) { attempt ->
                     val info = tmdb.cached(wide.tv, wide.tmdbId, wide.name, wide.year)
                         ?: tmdb.cachedOrDisk(wide.tv, wide.tmdbId, wide.name, wide.year)
@@ -1064,6 +1076,13 @@ fun PosterCard(
         }
     }
     val showWide = expanded && hasFocus && (!cinematicHome || expansionInput == inputVersion)
+    LaunchedEffect(showWide) {
+        if (!showWide && borrowed != null) {
+            delay(260)
+            borrowed = null
+            wideArt = null
+        }
+    }
     val shownWidth by androidx.compose.animation.core.animateDpAsState(
         if (showWide) wideWidth else width,
         androidx.compose.animation.core.tween(260),
@@ -1089,8 +1108,9 @@ fun PosterCard(
             }
         }
     }
+    val visibility = rememberRowArtwork(cinematicHome)
     Column(
-        modifier
+        modifier.then(visibility.modifier)
             .width(shownWidth)
             .then(
                 if (wide == null) Modifier
@@ -1117,7 +1137,7 @@ fun PosterCard(
                         maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (!image.isNullOrBlank()) {
+                if (!image.isNullOrBlank() && visibility.visible) {
                     val w = with(density) { (width * 1.05f).roundToPx().coerceIn(160, 960) }
                     val req = remember(image, aspect, w) {
                         val h = (w / aspect).toInt()
@@ -1148,6 +1168,7 @@ fun PosterCard(
                                 cardHeight,
                                 wideWPx,
                                 wideHPx,
+                                borrowed,
                                 Modifier.requiredWidth(wideWidth).fillMaxHeight().graphicsLayer { alpha = a },
                             )
                         }
@@ -1213,6 +1234,18 @@ fun PosterCard(
     }
 }
 
+// Lazy precomposition must not queue unseen thumbnails ahead of the focused artwork.
+internal class RowArtwork(defer: Boolean) {
+    var visible by mutableStateOf(!defer)
+        private set
+    val modifier = if (!defer) Modifier else Modifier.onGloballyPositioned {
+        visible = it.isAttached && !it.boundsInWindow().isEmpty
+    }
+}
+
+@Composable
+internal fun rememberRowArtwork(home: Boolean) = remember(home) { RowArtwork(home) }
+
 /** The widened poster: the landscape picture, a fade at the bottom, and the logo or the title on it. */
 @Composable
 private fun WideArt(
@@ -1221,6 +1254,7 @@ private fun WideArt(
     height: Dp,
     wPx: Int,
     hPx: Int,
+    borrowed: HeroArt?,
     modifier: Modifier,
 ) {
     val ctx = LocalContext.current
@@ -1228,10 +1262,18 @@ private fun WideArt(
         ImageRequest.Builder(ctx).data(dev.relay.tv.data.TmdbImages.poster(info.backdrop, wPx)).size(wPx, hPx).crossfade(false).build()
     }
     Box(modifier) {
-        AsyncImage(backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        val picture = borrowed?.backdrop?.second
+        if (picture != null) androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else AsyncImage(backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.scrimStrong)))
         val logo = info.logo
-        if (logo != null) {
+        val logoPainter = borrowed?.logo
+        if (logoPainter != null) {
+            androidx.compose.foundation.Image(
+                logoPainter, title, Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.55f).height(height * 0.28f),
+                alignment = Alignment.BottomStart,
+            )
+        } else if (logo != null && borrowed == null) {
             val req = remember(logo) { ImageRequest.Builder(ctx).data(logo).size(400, 160).crossfade(false).build() }
             AsyncImage(
                 req, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,

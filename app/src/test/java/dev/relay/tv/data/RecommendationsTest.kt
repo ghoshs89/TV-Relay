@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecommendationsTest {
+    @Test fun rankingCanWaitButRemovalsCannot() {
+        val ranked = listOf(3, 1, 4).map { Recommendations.Pick(m(it, "movie $it"), "new", 1.0) }
+        val retained = Recommendations.retainOrder(ranked, listOf("movie:1", "movie:2", "movie:3"))
+        assertEquals(listOf(1, 3, 4), retained.map { it.title.id })
+        assertEquals(ranked, Recommendations.retainOrder(ranked, emptyList()))
+    }
+
     private fun m(id: Int, name: String, tmdb: String? = null, cat: String = "1", kind: String? = "action", lang: String? = "en", rating: Double = 7.0, year: String? = "2020") =
         TitleRef(false, id, name, year, tmdb, cat, rating, 0, lang, kind)
 
