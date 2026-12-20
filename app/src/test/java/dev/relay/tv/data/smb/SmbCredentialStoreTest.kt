@@ -73,6 +73,32 @@ class SmbCredentialStoreTest {
         assertNull(AppLog.safeThrowable("Player", Exception(com.hierynomus.mssmb2.SMBApiException(1, null, target.host, null))))
     }
 
+    @Test fun backupImportPreservesExistingValidatedDestinationAndNeverAutoSelects() {
+        val local = SmbCredentialStore(temp.newFolder(), {}) { SecretKeySpec(ByteArray(32), "AES") }
+        val original = local.save(target)
+        val text = Backups.encode(BackupFile(profiles = listOf(Profile("p", "Adult")), settings = Settings(downloadDir = "smb:$original")))
+        assertTrue(Backups.decode(text).settings.downloadDir.isEmpty())
+        val pass = "password-123".toCharArray()
+        val encrypted = BackupProtection.encrypt(text, SourceCredentials(), pass, listOf(target.copy(label = "Other")))
+        assertThrows(BackupException::class.java) { BackupProtection.decrypt(encrypted, "wrong".toCharArray()) }
+        val incoming = local.restore(BackupProtection.decrypt(encrypted, pass).smb).single()
+        assertNull(local.validated(incoming))
+        assertEquals(target, local.validated(original))
+        assertEquals("Other", local.load(incoming).label)
+        val old = Jsons.json.decodeFromString(ProtectedBackup.serializer(), """{"backup":"old","credentials":{}}""")
+        assertTrue(old.smb.isEmpty())
+    }
+
+    @Test fun errorDetailsNeverPassThroughNestedSmbFailures() {
+        val cause = com.hierynomus.mssmb2.SMBApiException(0xc0000022L, null, target.password, null)
+        val wrapped = java.io.IOException(target.host, cause)
+        assertNull(AppLog.safeThrowable("Downloads", wrapped))
+        val failure = assertThrows(SmbFailure::class.java) { smbOperation { throw wrapped } }
+        assertEquals(SmbError.DENIED, failure.category)
+        assertNull(failure.cause)
+        assertFalse(failure.stackTraceToString().contains(target.password))
+    }
+
     @Test fun logsRemoveWholeSensitiveLinesIncludingSpaces() {
         val details = listOf("smb://local-user:Secret123@files.lan/PrivateShare/TV Media",
             "\\\\files.lan\\PrivateShare\\TV Media", "SMB host=files.lan user=local-user password=Secret123",

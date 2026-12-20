@@ -125,9 +125,9 @@ internal class SmbReadWindow(private val connect: () -> SmbReader) : Closeable {
 }
 
 @OptIn(UnstableApi::class)
-internal class SmbDataSource(private val access: SmbPlayback) : BaseDataSource(true) {
+internal class SmbDataSource(private val openReader: (String) -> SmbReader) : BaseDataSource(true) {
     private var current: Uri? = null
-    private val window = SmbReadWindow { access.open(requireNotNull(current).toString()) }
+    private val window = SmbReadWindow { openReader(requireNotNull(current).toString()) }
     override fun getUri(): Uri? = current
 
     override fun open(dataSpec: DataSpec): Long {
@@ -166,7 +166,7 @@ internal class SmbRoutingSource(private val web: DataSource, private val access:
     }
     override fun open(dataSpec: DataSpec): Long {
         val source = when (dataSpec.uri.scheme?.lowercase()) {
-            "relay-smb" -> SmbDataSource(access ?: throw SmbFailure(SmbError.SECURITY)).also { source ->
+            "relay-smb" -> SmbDataSource((access ?: throw SmbFailure(SmbError.SECURITY))::open).also { source ->
                 listeners.forEach(source::addTransferListener)
             }
             "smb" -> throw SmbFailure(SmbError.SECURITY)

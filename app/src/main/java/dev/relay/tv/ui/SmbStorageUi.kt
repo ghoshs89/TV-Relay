@@ -35,6 +35,7 @@ internal data class SmbDraft(
 }
 
 internal fun smbExplanation(error: Throwable): String = when (classifySmb(error)) {
+    SmbError.UNSUPPORTED_CRYPTO -> "This device lacks a required SMB security algorithm. SMB3 signing needs AES-CMAC. Check for an Android update."
     SmbError.AUTH -> "Sign-in failed. Check the username, password and domain."
     SmbError.DENIED -> "Permission denied. Check the folder’s read, write and delete permissions."
     SmbError.SECURITY -> "Check the LAN address and share permissions. If the server requires encryption, turn on SMB3 encryption."
@@ -181,7 +182,7 @@ internal fun SmbEditor(
                     val result = withContext(Dispatchers.IO) { SmbClient.test(t) }
                     val s = result.security
                     val dialect = s.dialect.name.removePrefix("SMB_").replace('_', '.')
-                    message = "SMB $dialect · " + (if (s.encrypted) "Encrypted" else "Signed · encryption off") +
+                    message = "SMB $dialect · " + (if (s.encrypted) "Encrypted · authenticated" else "Signed · encryption off") +
                         " · " + sizeWords(result.freeBytes) + " free"
                 }
             }, fill = true)

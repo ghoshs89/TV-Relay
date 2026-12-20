@@ -42,6 +42,12 @@ class SmbClientTest {
         assertEquals(SmbError.SECURITY, error.category)
     }
 
+    @Test fun missingPlatformAlgorithmHasAnActionableCategory() {
+        val error = IllegalStateException(java.security.NoSuchAlgorithmException("AesCmac"))
+        assertEquals(SmbError.UNSUPPORTED_CRYPTO, classifySmb(error))
+        assertTrue(dev.relay.tv.ui.smbExplanation(error).contains("AES-CMAC"))
+    }
+
     @Test fun classificationDoesNotExposeServerMessages() {
         assertEquals(SmbError.OFFLINE, classifySmb(java.net.ConnectException()))
         for ((code, expected) in mapOf(0xc000006dL to SmbError.AUTH, 0xc0000022L to SmbError.DENIED,

@@ -13,6 +13,7 @@ class SmbDownloadSinkTest {
     private class Share : SmbFiles {
         val entries = mutableMapOf<String, Entry>()
         var created = 0L
+        var dropWrite = false
         var failRename = false
         var loseReply = false
         var flushes = 0
@@ -38,6 +39,7 @@ class SmbDownloadSinkTest {
                 }
                 override fun truncate() { entry.data = byteArrayOf() }
                 override fun write(position: Long, bytes: ByteArray, offset: Int, count: Int) {
+                    if (dropWrite) throw SmbFailure(SmbError.OFFLINE)
                     check(position == entry.data.size.toLong() && count <= 65536)
                     entry.data += bytes.copyOfRange(offset, offset + count)
                 }
@@ -81,6 +83,38 @@ class SmbDownloadSinkTest {
         assertEquals(dest, DownloadDestination.resolve(allowed, dest.path))
         for (value in listOf("/internal", "smb://nas/Movies", dest.path + "/x", "smb:" + UUID.randomUUID()))
             assertNull(DownloadDestination.resolve(allowed, value))
+    }
+
+    @Test fun brokenWriterResumesAndReadsOnlyTheCommittedServerFile() {
+        val handle = partial()
+        val part = connect().part(handle)
+        share.dropWrite = true
+        part.length()
+        val error = assertThrows(SmbFailure::class.java) { part.append().use { it.write(0) } }
+        assertEquals(SmbError.OFFLINE, error.category)
+        share.dropWrite = false
+        val reopened = connect().part(handle)
+        assertEquals(3, reopened.length())
+        reopened.append().use { it.write("def".toByteArray()) }
+        val final = connect().finish(handle, 6)
+        val done = download.copy(uri = final, accountId = "owner", bytes = 6, state = Download.DONE)
+        fun reader() = SmbDownloadSink(dest, done, share).reader()
+        dev.relay.tv.player.SmbReadWindow(::reader).use { window ->
+            assertEquals(4, window.open(2, -1))
+            val out = ByteArray(4)
+            assertEquals(4, window.read(out, 0, 4))
+            assertArrayEquals("cdef".toByteArray(), out)
+        }
+        share.entries[done.file] = Entry(900, "abcdef".toByteArray())
+        assertThrows(SmbFailure::class.java) { reader() }
+        assertEquals(0, share.writers)
+    }
+
+    @Test fun upgradeKeepsLegacyUsbDownloadPlayable() {
+        val raw = """{"key":"movie:1","kind":"movie","title":"Film","streamId":"1","ext":"mp4","state":"DONE","dir":"/usb","uri":"file:///usb/Relay/Film.mp4"}"""
+        val d = Jsons.json.decodeFromString(Download.serializer(), raw)
+        assertEquals("file:///usb/Relay/Film.mp4", dev.relay.tv.player.SmbPlayback.playbackUri(d))
+        assertNull(DownloadDestination.smb(d.dir))
     }
 
     @Test fun reconnectUsesRemoteLengthAndSavedValidatorForRealHttpRange() {

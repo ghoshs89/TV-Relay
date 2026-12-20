@@ -47,7 +47,7 @@ internal data class SmbTarget(
 internal fun safeSegment(s: String) = s.isNotBlank() && s.length <= 255 && s == s.trim() && !s.endsWith('.') &&
     s.none { it.isISOControl() || it in "/\\:*?\"<>|" }
 
-internal enum class SmbError { OFFLINE, AUTH, DENIED, SPACE, SECURITY, CONFLICT, IO }
+internal enum class SmbError { OFFLINE, AUTH, DENIED, SPACE, SECURITY, UNSUPPORTED_CRYPTO, CONFLICT, IO }
 
 internal class SmbFailure(val category: SmbError) : IOException("SMB ${category.name}")
 
@@ -55,6 +55,7 @@ internal fun classifySmb(error: Throwable): SmbError {
     for (e in generateSequence(error) { it.cause }.take(12)) {
         when (e) {
             is SmbFailure -> return e.category
+            is java.security.NoSuchAlgorithmException -> return SmbError.UNSUPPORTED_CRYPTO
             is SMB2GuestSigningRequiredException -> return SmbError.AUTH
             is SMBApiException -> return when (e.statusCode) {
                 0xc0000064L, 0xc000006aL, 0xc000006dL, 0xc000006eL, 0xc0000071L, 0xc0000072L,
@@ -183,6 +184,7 @@ internal object SmbClient {
         val share = resources.keep(securityStep(target) { session.connectShare(target.share) })
         if (share !is DiskShare) throw SmbFailure(SmbError.DENIED)
         lockFolder(resources, share, target.subfolder)
+        dev.relay.tv.data.AppLog.i("SMB", "dialect=$dialect signingRequired=${security.signingRequired} encrypted=${security.encrypted}")
         share to security
     }
 

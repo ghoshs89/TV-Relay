@@ -132,8 +132,10 @@ class DownloadService : Service() {
                 } catch (e: InterruptedException) {
                     throw e
                 } catch (e: SmbFailure) {
+                    AppLog.w("SMB", "Download stopped · category=${e.category}")
                     val message = when (e.category) {
                         SmbError.OFFLINE -> DownloadPlaces.SMB_OFFLINE
+                        SmbError.UNSUPPORTED_CRYPTO -> "This device lacks a required SMB security algorithm. Check for an Android update."
                         SmbError.AUTH -> "Network sign-in failed. Check the account."
                         SmbError.DENIED -> "Network folder permission denied."
                         SmbError.SPACE -> "Network folder out of space or over quota."
