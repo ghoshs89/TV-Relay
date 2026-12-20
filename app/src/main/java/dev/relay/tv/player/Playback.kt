@@ -67,7 +67,7 @@ object Playback {
                 if (launchId != launchVersion || pid != ok.profileId || DownloadCenter.accountId() != account || owner?.isDestroyed == true || owner?.isFinishing == true) return
                 val withFiles = ok.items.mapIndexed { index, item ->
                     val download = if (item.urls.isEmpty()) downloads[item.key] else null
-                    if (download == null || (index == ok.index && !available)) item
+                    if (download == null || download.uri?.startsWith("smb:") == true || (index == ok.index && !available)) item
                     else item.copy(
                         urls = listOf(requireNotNull(download.uri)) + app.api.streamUrls(item.kind, item.streamId, item.ext),
                         externalUrls = 1, sourceLabel = "Downloaded", downloadId = download.localId,

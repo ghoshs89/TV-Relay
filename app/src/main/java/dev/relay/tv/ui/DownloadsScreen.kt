@@ -248,6 +248,13 @@ internal fun DownloadActions(snapshot: Download, onDismiss: () -> Unit) {
         LaunchedEffect(d.localId, d.dir, drive) {
             location = withContext(Dispatchers.IO) {
                 val path = d.dir.ifEmpty { app.store.settings.downloadDir }
+                if (dev.relay.tv.data.DownloadDestination.smb(path) != null) {
+                    return@withContext runCatching {
+                        dev.relay.tv.data.smb.SmbDownloadSink.use(app.store.smbCredentials, d) {
+                            "Network folder · " + sizeWords(it.freeBytes()) + " free"
+                        }
+                    }.getOrDefault("Network folder unavailable. Check the connection.")
+                }
                 val tree = dev.relay.tv.data.DownloadSinks.isTree(path)
                 val label = if (tree) dev.relay.tv.data.DownloadSinks.treeLabel(ctx, path) else path
                 val sink = dev.relay.tv.data.DownloadSink(ctx, path)

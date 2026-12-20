@@ -72,6 +72,8 @@ internal fun classifySmb(error: Throwable): SmbError {
 
 internal inline fun <T> smbOperation(block: () -> T): T = try {
     block()
+} catch (e: InterruptedException) {
+    throw e
 } catch (e: java.util.concurrent.CancellationException) {
     throw e
 } catch (e: Exception) {
@@ -148,12 +150,31 @@ internal object SmbClient {
                         checkSecurity(security, target.requireEncryption)
                         session.connectShare(target.share).use { share ->
                             if (share !is DiskShare) throw SmbFailure(SmbError.DENIED)
-                            block(share, security)
+                            withinFolder(share, target) { block(share, security) }
                         }
                     }
                 } finally { auth.password.fill('\u0000') }
             }
         }
+    }
+
+    // Open each component without following reparse points and deny delete sharing until the
+    // operation completes. A junction must not redirect a probe, rename or removal to another folder.
+    private fun <T> withinFolder(disk: DiskShare, target: SmbTarget, block: () -> T): T {
+        if (target.subfolder.isEmpty()) return block()
+        val segments = target.subfolder.split('/')
+        if (segments.size > 32) throw SmbFailure(SmbError.SECURITY)
+        fun enter(index: Int): T {
+            if (index == segments.size) return block()
+            val path = segments.take(index + 1).joinToString("\\")
+            return disk.openDirectory(path, setOf(AccessMask.FILE_READ_ATTRIBUTES), null,
+                setOf(SMB2ShareAccess.FILE_SHARE_READ, SMB2ShareAccess.FILE_SHARE_WRITE),
+                SMB2CreateDisposition.FILE_OPEN, setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)).use {
+                if (it.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
+                enter(index + 1)
+            }
+        }
+        return enter(0)
     }
 
     fun test(target: SmbTarget): Security = use(target) { disk, security ->
@@ -170,6 +191,7 @@ internal object SmbClient {
                 if (file.read(read, 0L) != read.size || !bytes.contentEquals(read)) throw SmbFailure(SmbError.IO)
             } finally { file.deleteOnClose() }
         }
+        if (disk.fileExists(name) || disk.fileExists("$name.part")) throw SmbFailure(SmbError.IO)
         security
     }
 }

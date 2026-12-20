@@ -9,8 +9,23 @@ import android.provider.DocumentsContract.Document
 import java.io.File
 import java.io.IOException
 
+internal interface TransferSink {
+    fun present(): Boolean
+    fun freeBytes(): Long
+    fun createPart(download: Download): String
+    fun part(handle: String): PartFile
+    fun delete(handle: String)
+}
+
 /** Creates new files and opens them by the handle returned at creation. */
-class DownloadSink(private val ctx: Context, private val place: String) {
+class DownloadSink(private val ctx: Context, private val place: String) : TransferSink {
+    init { require(!place.startsWith("smb:")) }
+    override fun createPart(download: Download): String {
+        val name = "relay-${download.localId}-${java.util.UUID.randomUUID()}.part"
+        val dir = download.file.substringBeforeLast('/', "")
+        return create(if (dir.isEmpty()) name else "$dir/$name", partial = true)
+    }
+
     private val tree get() = DownloadSinks.isTree(place)
     private val resolver get() = ctx.contentResolver
     private fun root(): Uri {
@@ -53,7 +68,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
         return uri
     }
 
-    fun present(): Boolean = runCatching {
+    override fun present(): Boolean = runCatching {
         if (tree) {
             ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == place && it.isWritePermission } &&
                 resolver.query(root(), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)
@@ -66,7 +81,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
         }
     }.getOrDefault(false)
 
-    fun freeBytes(): Long = if (tree) Long.MAX_VALUE else DownloadCenter.freeBytes(File(place))
+    override fun freeBytes(): Long = if (tree) Long.MAX_VALUE else DownloadCenter.freeBytes(File(place))
 
     fun create(relative: String, partial: Boolean): String {
         val names = relative.split('/')
@@ -171,7 +186,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
             ?: throw IOException("Could not write to the download document")
         else java.io.FileOutputStream(file(handle), append)
 
-    fun part(handle: String): PartFile = object : PartFile {
+    override fun part(handle: String): PartFile = object : PartFile {
         override fun length() = length(handle)
         override fun delete() = output(handle, false).use {}
         override fun append() = try {
@@ -209,7 +224,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
         }
     }
 
-    fun delete(handle: String) {
+    override fun delete(handle: String) {
         if (tree) DocumentsContract.deleteDocument(resolver, document(handle)) else file(handle).delete()
     }
 }

@@ -58,7 +58,7 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
                 val child = name?.let { dir?.child(it, create = true) }
                 val active = child ?: dir
                 val error = when {
-                    requested != null && (resolve(requested) == null || !DownloadSink(ctx, requested).present()) ->
+                    requested != null && (resolve(requested) == null || (DownloadDestination.smb(requested) == null && !DownloadSink(ctx, requested).present())) ->
                         "This folder is unavailable. Reconnect the drive and refresh storage."
                     name != null && child == null -> "Couldn’t create that folder. Check the name and drive permissions."
                     currentPath.isNotEmpty() && dir == null -> "Drive disconnected or folder no longer writable."
@@ -118,7 +118,7 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
             result.roots.forEachIndexed { index, root ->
                 val free = if (root.freeBytes >= 0) " · ${sizeWords(root.freeBytes)} free" else ""
                 PillButton(root.label + free, {
-                    if (root.isFolderPick) { selection = root.path; refresh++ } else navigate(root.path)
+                    if (root.isFolderPick || root.isSmb) { selection = root.path; refresh++ } else navigate(root.path)
                 }, key = "storage:drive:$index", fill = true)
             }
         }

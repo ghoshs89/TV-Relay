@@ -20,6 +20,11 @@ import dev.relay.tv.data.DownloadGate
 import dev.relay.tv.data.DownloadNames
 import dev.relay.tv.data.DownloadPlaces
 import dev.relay.tv.data.DownloadSink
+import dev.relay.tv.data.DownloadDestination
+import dev.relay.tv.data.TransferSink
+import dev.relay.tv.data.smb.SmbDownloadSink
+import dev.relay.tv.data.smb.SmbError
+import dev.relay.tv.data.smb.SmbFailure
 import dev.relay.tv.data.DownloadRetry
 import dev.relay.tv.data.ProviderExtLookup
 import dev.relay.tv.data.Downloader
@@ -126,6 +131,19 @@ class DownloadService : Service() {
                     process(app, transfer, stopFlag)
                 } catch (e: InterruptedException) {
                     throw e
+                } catch (e: SmbFailure) {
+                    val message = when (e.category) {
+                        SmbError.OFFLINE -> "Network folder offline. Reconnect and resume."
+                        SmbError.AUTH -> "Network sign-in failed. Check the account."
+                        SmbError.DENIED -> "Network folder permission denied."
+                        SmbError.SPACE -> "Network folder out of space or over quota."
+                        SmbError.SECURITY -> "Check and validate the network folder before use."
+                        SmbError.CONFLICT -> "Network file changed or in use. Check the folder and retry."
+                        SmbError.IO -> "Network folder unavailable. Check the connection and retry."
+                    }
+                    changeRunning(d.localId) {
+                        it.copy(state = if (e.category == SmbError.OFFLINE) Download.PAUSED else Download.FAILED, error = message)
+                    }
                 } catch (e: Exception) {
                     AppLog.w("Downloads", "Could not finish a download: ${e.javaClass.simpleName}")
                     changeRunning(d.localId) { it.copy(state = Download.FAILED, error = "Could not save the download") }
@@ -172,12 +190,9 @@ class DownloadService : Service() {
         } ?: return
         fun still() = allowed() && DownloadCenter.running(id)
         if (!still()) return
-        val sink = DownloadSink(ctx, place)
-        fun disconnected() {
+        val local = if (DownloadDestination.smb(place) == null) DownloadSink(ctx, place) else null
+        if (local != null && !local.present()) {
             changeRunning(id) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
-        }
-        if (!sink.present()) {
-            disconnected()
             return
         }
         var urls: List<String> = emptyList()
@@ -306,9 +321,23 @@ class DownloadService : Service() {
         d = changeRunning(id, durable = true) {
             if (it.file.isEmpty()) it.copy(file = DownloadNames.forDownload(it)) else it
         } ?: return
-        val workingName = "relay-$id-${java.util.UUID.randomUUID()}.part"
-        val partialRel = d.file.substringBeforeLast('/', "").let { if (it.isEmpty()) workingName else "$it/$workingName" }
-        val partial = d.partialUri ?: sink.create(partialRel, partial = true).also { handle ->
+        fun save(sink: TransferSink) = writeDownload(app, transfer, stopFlag, d, urls, headers, identity, sink, ::still)
+        if (local != null) save(local) else SmbDownloadSink.use(app.store.smbCredentials, d, ::save)
+    }
+
+    private fun writeDownload(
+        app: RelayApp, transfer: DownloadCenter.Transfer, stopFlag: java.util.concurrent.atomic.AtomicBoolean,
+        initial: Download, urls: List<String>, headers: Map<String, String>, identity: String?,
+        sink: TransferSink, still: () -> Boolean,
+    ) {
+        if (!still()) return
+        var d = initial
+        val id = d.localId
+        fun disconnected() {
+            changeRunning(id) { it.copy(state = Download.PAUSED, error = DownloadPlaces.NOT_CONNECTED) }
+        }
+        if (sink is SmbDownloadSink && d.finalizingBytes > 0 && d.partialUri == null) throw SmbFailure(SmbError.CONFLICT)
+        val partial = d.partialUri ?: sink.createPart(d).also { handle ->
             try {
                 val saved = changeRunning(id, durable = true) { it.copy(partialUri = handle) }
                 if (saved?.partialUri != handle) {
@@ -324,12 +353,17 @@ class DownloadService : Service() {
             if (!still()) return
             val pending = changeRunning(id, durable = true) { it.copy(finalizingBytes = bytes) } ?: return
             if (pending.state != Download.RUNNING) return
-            val partLen = sink.lengthOrNull(partial)
-            if (partLen != null && partLen != bytes) {
-                changeRunning(id, durable = true) { it.copy(state = Download.FAILED, error = "The partial download changed", finalizingBytes = 0) }
-                return
+            val moved = if (sink is SmbDownloadSink) {
+                sink.finish(partial, bytes)
+            } else {
+                check(sink is DownloadSink)
+                val partLen = sink.lengthOrNull(partial)
+                if (partLen != null && partLen != bytes) {
+                    changeRunning(id, durable = true) { it.copy(state = Download.FAILED, error = "The partial download changed", finalizingBytes = 0) }
+                    return
+                }
+                if (pending.uri == null) sink.move(partial, pending.file) else null
             }
-            val moved = if (pending.uri == null) sink.move(partial, pending.file) else null
             if (moved != null) {
                 val done = changeRunning(id, durable = true) {
                     it.copy(state = Download.DONE, uri = moved, partialUri = null, bytes = bytes, total = bytes, error = null, finalizingBytes = 0)
@@ -339,6 +373,7 @@ class DownloadService : Service() {
                 }
                 return
             }
+            check(sink is DownloadSink) // Only local storage providers may need a copy.
             val free = sink.freeBytes()
             if (free < bytes + Downloader.SPARE_BYTES) {
                 changeRunning(id, durable = true) {
@@ -355,7 +390,7 @@ class DownloadService : Service() {
             }
             if (!still()) return
             try {
-                val copied = sink.copy(partial, target, ::still)
+                val copied = sink.copy(partial, target, still)
                 val targetLen = sink.lengthOrNull(target)
                 if (copied != bytes || (targetLen != null && targetLen != bytes)) {
                     throw java.io.IOException("Downloaded file size changed during copy")
@@ -416,6 +451,9 @@ class DownloadService : Service() {
                             it.copy(representation = urlId, validator = validator, total = total)
                         } ?: d
                     },
+                    checkpoint = if (sink is SmbDownloadSink) { have, total ->
+                        d = changeRunning(id, durable = true) { it.copy(bytes = have, total = total) } ?: d
+                    } else null,
                     progress = { have, total ->
                         d = DownloadCenter.update(id, force = false) { it.copy(bytes = have, total = total) } ?: d
                         updateNotification(d, null)

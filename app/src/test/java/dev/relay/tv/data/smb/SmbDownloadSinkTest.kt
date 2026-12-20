@@ -1,0 +1,151 @@
+package dev.relay.tv.data.smb
+
+import dev.relay.tv.data.*
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class SmbDownloadSinkTest {
+    private class Entry(val id: Long, var data: ByteArray = byteArrayOf())
+    private class Share : SmbFiles {
+        val entries = mutableMapOf<String, Entry>()
+        var created = 0L
+        var failRename = false
+        var loseReply = false
+        var flushes = 0
+        var writers = 0
+        override fun freeBytes() = Long.MAX_VALUE
+        override fun open(name: String, create: Boolean): RemoteFile? {
+            check(safeSegment(name))
+            if (create) {
+                check(name !in entries)
+                entries[name] = Entry(++created)
+            }
+            val entry = entries[name] ?: return null
+            val oldName = name
+            writers++
+            return object : RemoteFile {
+                override val index = entry.id
+                override val length = entry.data.size.toLong()
+                override fun truncate() { entry.data = byteArrayOf() }
+                override fun write(position: Long, bytes: ByteArray, offset: Int, count: Int) {
+                    check(position == entry.data.size.toLong() && count <= 65536)
+                    entry.data += bytes.copyOfRange(offset, offset + count)
+                }
+                override fun flush() { flushes++ }
+                override fun close() { writers-- }
+                override fun remove() { entries.remove(oldName) }
+                override fun rename(name: String) {
+                    check(writers == 1 && flushes > 0)
+                    if (failRename || name in entries) throw SmbFailure(SmbError.CONFLICT)
+                    entries[name] = entries.remove(oldName)!!
+                    if (loseReply) throw SmbFailure(SmbError.OFFLINE)
+                }
+            }
+        }
+    }
+
+    private val owner = UUID.randomUUID().toString()
+    private val dest = DownloadDestination.Smb(UUID.randomUUID().toString())
+    private val share = Share()
+    private fun connect() = SmbDownloadSink(dest, owner, share)
+    private val download = Download("movie:1", "movie", "Film", streamId = "1", ext = "mkv",
+        dir = dest.path, localId = owner, file = "Relay/Movies/Test.mkv")
+
+    private fun partial(bytes: ByteArray = "abc".toByteArray()): String {
+        val handle = connect().createPart(download)
+        val part = connect().part(handle)
+        assertEquals(0L, part.length())
+        part.append().use { it.write(bytes) }
+        return handle
+    }
+
+    @Test fun onlyRegisteredOpaqueDestinationsAndRemovableDrivesOnTv() {
+        val network = DownloadPlace(dest.path, "Network", -1)
+        val usb = DownloadPlace("/usb", "USB", 100, true)
+        val allowed = DownloadPlaces.allowed(true, listOf(DownloadPlace("/internal", "Device", 100), usb, network))
+        assertEquals(listOf(usb, network), allowed)
+        assertEquals(dest, DownloadDestination.resolve(allowed, dest.path))
+        for (value in listOf("/internal", "smb://nas/Movies", dest.path + "/x", "smb:" + UUID.randomUUID()))
+            assertNull(DownloadDestination.resolve(allowed, value))
+    }
+
+    @Test fun reconnectUsesRemoteLengthAndSavedValidatorForRealHttpRange() {
+        val d = download.copy(partialUri = partial(), bytes = 1, total = 6,
+            validator = "\"demo\"", representation = "identity")
+        val restored = Jsons.json.decodeFromString(Download.serializer(), Jsons.json.encodeToString(Download.serializer(), d))
+        val sink = connect()
+        val handle = restored.partialUri!!
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 3-5/6")
+                .setHeader("ETag", "\"demo\"").setBody("def"))
+            val result = Downloader(OkHttpClient()).fetch(server.url("/film").toString(), emptyMap(),
+                sink.part(handle), sink::freeBytes, { null }, restored.representation, restored.validator,
+                restored.total, identity = "identity", progress = { _, _ -> })
+            assertTrue(result is Downloader.Outcome.Done)
+            val request = server.takeRequest()
+            assertEquals("bytes=3-", request.getHeader("Range"))
+            assertEquals(d.validator, request.getHeader("If-Range"))
+        }
+        val final = sink.finish(handle, 6)
+        assertArrayEquals("abcdef".toByteArray(), share.entries.values.single().data)
+        assertEquals(0, share.writers)
+        sink.delete(final)
+        assertTrue(share.entries.isEmpty())
+    }
+
+    @Test fun refusesRaceBetweenRangeAndAppendAndChangedLengthBeforeRename() {
+        val handle = partial(ByteArray(140000))
+        val part = connect().part(handle)
+        assertEquals(140000L, part.length())
+        share.entries.values.single().data = byteArrayOf(0)
+        assertThrows(SmbFailure::class.java) { part.append() }
+        assertThrows(SmbFailure::class.java) { connect().finish(handle, 140000) }
+        assertEquals(0, share.writers)
+    }
+
+    @Test fun renameFailureDoesNotCopyAndLostReplyReconciles() {
+        val handle = partial()
+        share.failRename = true
+        assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
+        assertTrue(share.entries.keys.single().endsWith(".part"))
+        share.failRename = false
+        share.loseReply = true
+        assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
+        assertTrue(share.entries.keys.single().endsWith(".mkv"))
+        connect().finish(handle, 3)
+        assertEquals(1, share.created)
+        connect().delete(handle) // cancellation racing a successful rename
+        assertTrue(share.entries.isEmpty())
+    }
+
+    @Test fun doesNotOverwriteOrAdoptExistingFinal() {
+        val handle = partial()
+        val name = share.entries.keys.single()
+        share.entries[name.removeSuffix(".part")] = Entry(42, "xyz".toByteArray())
+        assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
+        connect().delete(handle)
+        assertThrows(SmbFailure::class.java) { connect().finish(handle, 3) }
+        assertThrows(SmbFailure::class.java) { connect().delete(handle) }
+        assertEquals(42, share.entries.values.single().id)
+    }
+
+    @Test fun deletionRequiresMatchingFolderOwnerNameAndFileIndex() {
+        assertThrows(SmbFailure::class.java) { connect().createPart(download.copy(file = "../file.mkv")) }
+        val target = SmbTarget("nas", "share", "login", "password", subfolder = "A/B")
+        assertEquals("A\\B\\file", target.path("file"))
+        for (bad in listOf("../x", "/x", "a//b", "a\\b", "a:stream", "x."))
+            assertThrows(IllegalArgumentException::class.java) { target.path(bad) }
+        val handle = partial()
+        for (bad in listOf(handle.replace(owner, UUID.randomUUID().toString()), handle.replace(dest.id, owner),
+            handle.replace("/relay-", "/../relay-"), handle.replace(".mkv", ".mkv/other"), "$handle.invalid"))
+            assertThrows(SmbFailure::class.java) { connect().delete(bad) }
+        val name = share.entries.keys.single()
+        share.entries[name] = Entry(90)
+        assertThrows(SmbFailure::class.java) { connect().delete(handle) }
+        assertEquals(90, share.entries.values.single().id)
+    }
+}

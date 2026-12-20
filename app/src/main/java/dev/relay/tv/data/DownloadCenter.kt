@@ -17,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import dev.relay.tv.RelayApp
+import dev.relay.tv.data.smb.SmbDownloadSink
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 
@@ -146,6 +147,7 @@ object DownloadCenter {
     suspend fun available(download: Download): Boolean {
         val ctx = appCtx ?: return false
         val uri = download.uri ?: return false
+        if (uri.startsWith("smb:")) return false // Requires a seekable network playback source.
         val task = synchronized(lock) {
             pendingProbes[download.localId] ?: RelayApp.instance.appScope.async(probes) {
                 runCatching { DownloadSink(ctx, download.dir).length(uri) > 0 }.getOrDefault(false)
@@ -275,7 +277,7 @@ object DownloadCenter {
         for (d in list()) {
             if (d.state == Download.PAUSED && d.error in setOf(DownloadPlaces.NOT_CONNECTED, DownloadPlaces.NO_DRIVE) &&
                 target(ctx, d.dir.ifEmpty { RelayApp.instance.store.settings.downloadDir })
-                    ?.let { DownloadSink(ctx, it).present() } == true
+                    ?.let { DownloadDestination.smb(it) != null || DownloadSink(ctx, it).present() } == true
             ) {
                 update(d.localId) { if (it.state == Download.PAUSED && it.error == d.error) it.copy(state = Download.QUEUED, error = null) else it }
             }
@@ -320,6 +322,17 @@ object DownloadCenter {
     private fun deleteOwned(d: Download) {
         if (d.accountId.isEmpty() || d.dir.isEmpty()) return
         val ctx = appCtx ?: return
+        if (DownloadDestination.smb(d.dir) != null) {
+            // A slow share must not block queue persistence. Each generation owns a new random leaf.
+            RelayApp.instance.appScope.launch(Dispatchers.IO) {
+                runCatching {
+                    SmbDownloadSink.use(RelayApp.instance.store.smbCredentials, d) { sink ->
+                        listOfNotNull(d.partialUri, d.uri).distinct().forEach(sink::delete)
+                    }
+                }.onFailure { AppLog.w("Downloads", "Network file cleanup could not be confirmed") }
+            }
+            return
+        }
         io.execute {
             if (target(ctx, d.dir) != d.dir) return@execute
             val sink = DownloadSink(ctx, d.dir)
@@ -400,7 +413,10 @@ object DownloadCenter {
                 ctx.contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission && it.isWritePermission }
             ) null else DownloadPlace(path, "Previously selected folder", -1L)
         }
-        return volumes + listOfNotNull(picked)
+        val network = DownloadDestination.smb(setting)?.takeIf {
+            it.id in RelayApp.instance.store.smbCredentials.ids()
+        }?.let { DownloadPlace(it.path, "Network folder", -1L) }
+        return volumes + listOfNotNull(picked, network)
     }
 
     /** The places this device may save to: on a TV only drives and folders, never its own storage. */

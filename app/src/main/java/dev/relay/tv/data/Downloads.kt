@@ -155,6 +155,7 @@ object DownloadNames {
  * or (for a folder picked with Android's picker) its address, starting with `content:`. [freeBytes] is -1 when unknown.
  */
 data class DownloadPlace(val path: String, val label: String, val freeBytes: Long, val removable: Boolean = false) {
+    val isSmb get() = DownloadDestination.smb(path) != null
     val isFolderPick: Boolean get() = path.startsWith("content:")
 }
 
@@ -162,12 +163,12 @@ data class DownloadPlace(val path: String, val label: String, val freeBytes: Lon
 object DownloadPlaces {
     /** A TV saves only to external storage (a USB drive, an SD card, or a network folder); a phone may also use its own. */
     fun allowed(isTv: Boolean, places: List<DownloadPlace>): List<DownloadPlace> =
-        if (isTv) places.filter { it.removable || it.isFolderPick } else places
+        if (isTv) places.filter { it.removable || it.isFolderPick || it.isSmb } else places
 
     /** Display only. A missing explicit destination must never silently redirect to another drive. */
     fun pick(allowed: List<DownloadPlace>, setting: String): DownloadPlace? =
         if (setting.isEmpty()) allowed.firstOrNull() else allowed.firstOrNull { it.path == setting ||
-            (!it.isFolderPick && setting.startsWith(it.path + "/")) }
+            (!it.isFolderPick && !it.isSmb && setting.startsWith(it.path + "/")) }
 
     const val NO_DRIVE = "Connect a writable USB drive and refresh storage."
     const val NOT_CONNECTED = "Drive not connected"
@@ -236,6 +237,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
         identity: String = urlIdentity(url),
         onCall: (okhttp3.Call?) -> Unit = {},
         onResponse: (String?, Long) -> Unit = { _, _ -> },
+        checkpoint: ((Long, Long) -> Unit)? = null,
         progress: (Long, Long) -> Unit,
     ): Outcome {
         var have = 0L
@@ -294,6 +296,7 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                 }
                 var written = have
                 var lastReport = 0L
+                var lastFlush = System.nanoTime()
                 var lastSpaceCheck = have
                 part.append().buffered(64 * 1024).use { out ->
                     val buf = ByteArray(64 * 1024)
@@ -314,6 +317,11 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                             val now = System.nanoTime()
                             if (now - lastReport > 400_000_000L) {
                                 lastReport = now
+                                if (checkpoint != null && now - lastFlush >= 5_000_000_000L) {
+                                    out.flush()
+                                    checkpoint(written, total)
+                                    lastFlush = now
+                                }
                                 progress(written, total)
                             }
                         }
@@ -326,6 +334,9 @@ class Downloader(client: OkHttpClient, private val spaceCheckEvery: Long = SPACE
                 }
                 return if (total > 0 && written != total) Outcome.Interrupted(written, total, "Unexpected file size") else Outcome.Done(written)
             }
+        } catch (e: dev.relay.tv.data.smb.SmbFailure) {
+            // The HTTP connection may be healthy. Never retry a broken disk session as a provider failure.
+            throw e
         } catch (e: IOException) {
             val bytes = runCatching { part.length() }.getOrDefault(have)
             return stopNow()?.let { Outcome.Stopped(it, bytes, 0) }
