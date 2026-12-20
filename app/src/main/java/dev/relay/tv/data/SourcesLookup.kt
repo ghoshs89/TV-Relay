@@ -682,16 +682,10 @@ class SourcesLookup(
 
     internal suspend fun fetchSubtitles(
         query: Query,
-        addonUrls: List<String>,
-        disabledAddonIds: Set<String>,
-        addonMetas: Map<String, AddonMeta>,
+        enabled: List<SubtitleProvider>,
         log: (String) -> Unit = {},
     ): SubtitleResults {
         val type = if (query.tv) "series" else "movie"
-        val enabled = addonUrls.distinctBy(AddonClient::addonIdentity).filter {
-            val id = AddonClient.addonIdentity(it)
-            id !in disabledAddonIds && AddonClient.supportsSubtitles(addonMetas[id], type)
-        }
         if (enabled.isEmpty()) return SubtitleResults(emptyList(), "Enable a subtitle source in Settings.")
         val imdb = query.imdbId?.takeIf(AddonClient.IMDB::matches) ?: run {
             val lookup = withTimeoutOrNull(6_000) {
@@ -706,14 +700,14 @@ class SourcesLookup(
         }
         val target = if (query.tv) "$imdb:${query.season}:${query.episode}" else imdb
         val batches = coroutineScope {
-            enabled.map { base ->
+            enabled.map { source ->
                 async {
-                    val id = AddonClient.addonIdentity(base)
+                    val base = source.base
                     val result = withTimeoutOrNull(ADDON_TIMEOUT_MS) {
-                        val meta = addonMetas[id] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.meta
+                        val meta = source.meta ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.meta
                         addons.subtitleBatch(base, meta?.name?.ifBlank { null } ?: "Add-on", type, imdb, query.season, query.episode, meta)
                     } ?: AddonClient.SubtitleBatch(error = "timeout")
-                    log("source=$id title=$target raw=${result.raw} kept=${result.hits.size} status=${result.error ?: "OK"}")
+                    log("source=$source title=$target raw=${result.raw} kept=${result.hits.size} status=${result.error ?: "OK"}")
                     result
                 }
             }.awaitAll()

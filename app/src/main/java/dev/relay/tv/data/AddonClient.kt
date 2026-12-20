@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A client for Stremio-style add-ons, written from the public add-on protocol (a `manifest.json`, then
- * `/stream/{movie|series}/{id}.json`). No code from Stremio or NuvioTV. Relay ships no add-on addresses: the
- * household adds its own (for example AIOStreams or Duck-Tools configured with their TorBox key).
+ * `/stream/{movie|series}/{id}.json`). No code from Stremio or NuvioTV. Stream add-ons are household choices.
+ * The built-in OpenSubtitles endpoint is used only for explicit subtitle searches.
  *
  * Add-on addresses often carry an account key or encrypted configuration in their path, so they are secrets: never
  * logged (AppLog.secrets), never shown in full (only name and host), stripped from backups.

@@ -25,7 +25,7 @@ object SettingsSplit {
         "tmdbKey", "ratingsKey", "torboxKey", "addonUrls", "disabledAddonIds",
         "rotateFeatured", "liveExt", "userAgent", "logUntil", "matchFrameRate",
         "audioOutput", "nightMode", "volumeBoostDb", "dolbyVision", "tunneling", "frameRateMode", "showStreamInfo", "audioDelayMs",
-        "subSize", "subYellow", "subBox", "neutralTheme", "startOnLastChannel", "keyboard",
+        "subSize", "subYellow", "subBox", "openSubtitlesV3", "neutralTheme", "startOnLastChannel", "keyboard",
         "timeshift", "timeshiftMinutes", "startScreen", "sleepMinutes", "shareUsageStats", "includePrereleases",
         "downloadDir", "downloadPauseWhileWatching", "downloadWifiOnly", "downloadDeleteWatched",
         "cacheProfile", "timeshiftMaxMb", "sourceMaxHeight", "sourcePrefer",

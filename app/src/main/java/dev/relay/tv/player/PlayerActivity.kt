@@ -74,6 +74,7 @@ import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.SubtitleSearch
+import dev.relay.tv.data.SubtitleProvider
 import dev.relay.tv.data.DeviceTier
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
@@ -2495,13 +2496,12 @@ class PlayerActivity : ComponentActivity() {
         if (req.profileId != app.session.profileId) return false
         if (app.session.profile?.kids != false) return false
         if (!app.catalog.restrictions(app.session.restrict(app.store.settings)).allows(item)) return false
-        val s = app.store.settings
-        val metas = app.store.addonMeta()
-        return s.addonUrls.any { base ->
-            val id = AddonClient.addonIdentity(base)
-            id !in s.disabledAddonIds && AddonClient.supportsSubtitles(metas[id], if (item.kind == "episode") "series" else "movie")
-        }
+        return subtitleProviders(item).isNotEmpty()
     }
+
+    private fun subtitleProviders(item: PlayItem) = SubtitleProvider.enabled(
+        app.store.settings, app.store.addonMeta(), app.session.profile?.kids == false, item.kind,
+    )
 
     private fun openOptions() {
         audioOptions = AudioTracks.options(player.currentTracks)
@@ -2603,8 +2603,7 @@ class PlayerActivity : ComponentActivity() {
                     else dev.relay.tv.data.SourceQueries.forTitle(app, tv, parts.title, parts.year,
                         series?.tmdbId ?: movie?.tmdbId, season, number)
                 if (currentItem() !== item || !canSearchExternalSubtitles(item)) return@launch
-                val s = app.store.settings
-                val results = app.sourcesLookup.fetchSubtitles(query, s.addonUrls, s.disabledAddonIds, app.store.addonMeta()) {
+                val results = app.sourcesLookup.fetchSubtitles(query, subtitleProviders(item)) {
                     AppLog.i("Subtitles", it)
                 }
                 val preferred = trackPrefs.textOrder() + trackPrefs.audioOrder()

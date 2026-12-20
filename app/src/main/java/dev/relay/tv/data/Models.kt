@@ -254,6 +254,7 @@ data class Settings(
     val sourcePlayPolicy: String = "smart",
     val sourceMaxHeight: Int = 0,
     val sourcePrefer: String = "quality",
+    val openSubtitlesV3: Boolean = true,
 )
 
 @Serializable

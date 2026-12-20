@@ -487,6 +487,13 @@ fun SettingsTab() {
                     }
                     item { Section("Subtitles") }
                     item {
+                        Setting("OpenSubtitles v3", if (s.openSubtitlesV3)
+                            "On · Sends the IMDb ID and episode numbers only when you search for subtitles"
+                            else "Off · Search installed subtitle add-ons only", kidsLocked) {
+                            store.settings = s.copy(openSubtitlesV3 = !s.openSubtitlesV3)
+                        }
+                    }
+                    item {
                         Setting("Size", SUB_SIZES[s.subSize.coerceIn(0, 3)], false) {
                             store.settings = s.copy(subSize = (s.subSize + 1) % 4)
                         }
