@@ -142,12 +142,16 @@ internal object SmbClient {
         throw e
     }
 
-    /** Blocking, scoped to one operation. A new connection always repeats name and policy checks. */
-    fun <T> use(target: SmbTarget, block: (DiskShare, Security) -> T): T = smbOperation {
-        val addresses = InetAddress.getAllByName(target.host)
+    fun resolveLan(host: String): InetAddress = smbOperation {
+        val addresses = InetAddress.getAllByName(host)
         val subnets = LanHttp.homeSubnets()
         if (addresses.isEmpty() || !addresses.all { allowed(it, subnets) }) throw SmbFailure(SmbError.SECURITY)
-        val ip = addresses.first()
+        addresses.first()
+    }
+
+    /** Blocking, scoped to one operation. A new connection always repeats name and policy checks. */
+    fun <T> use(target: SmbTarget, block: (DiskShare, Security) -> T): T = smbOperation {
+        val ip = resolveLan(target.host)
         SMBClient(config(ip, target.requireEncryption)).use { client ->
             client.connect(ip.hostAddress!!).use { connection ->
                 val dialect = connection.negotiatedProtocol.dialect

@@ -39,6 +39,7 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
     }
     var network by remember(profile) { mutableStateOf<String?>(null) }
     var phone by remember(profile) { mutableStateOf(false) }
+    var received by remember(profile) { mutableStateOf<dev.relay.tv.data.smb.SmbTarget?>(null) }
     var path by remember(profile) { mutableStateOf("") }
     var listing by remember { mutableStateOf<FolderListing?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -84,14 +85,15 @@ internal fun DownloadStorageDialog(onDismiss: () -> Unit, onSelected: () -> Unit
         }
     }
     if (phone) {
-        TvDialog({ phone = false }) {
-            Text("Open network folder setup in Relay on your phone.", color = Palette.text)
-            PillButton("Back", { phone = false })
+        ReceiveSmbDialog({ phone = false }) {
+            phone = false
+            received = it
+            network = ""
         }
         return
     }
     network?.let { id ->
-        SmbEditor(id.ifEmpty { null }, onDismiss = { network = null; refresh++ },
+        SmbEditor(id.ifEmpty { null }, received = received, onDismiss = { received = null; network = null; refresh++ },
             onUse = { onDismiss(); onSelected() }, onPhone = { phone = true })
         return
     }

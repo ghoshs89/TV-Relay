@@ -51,18 +51,24 @@ object SyncSeal {
         return out
     }
 
+    private class Scratch(size: Int) : ByteArrayOutputStream(size) {
+        fun wipe() = buf.fill(0)
+    }
+
     /** [plain] compressed and encrypted. [nonce] is only given by tests that check a fixed result. */
     fun seal(plain: ByteArray, key: ByteArray, nonce: ByteArray = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }): ByteArray {
         require(key.size == KEY_BYTES) { "The key must be 32 bytes" }
         require(nonce.size == NONCE_BYTES) { "The nonce must be 12 bytes" }
-        val zipped = ByteArrayOutputStream(plain.size / 4 + 64).also { bos ->
-            GZIPOutputStream(bos).use { it.write(plain) }
-        }.toByteArray()
+        val compressed = Scratch(plain.size / 4 + 64)
         val header = MAGIC + byteArrayOf(VERSION) + nonce
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
         cipher.updateAAD(header)
-        return header + cipher.doFinal(zipped)
+        return try {
+            GZIPOutputStream(compressed).use { it.write(plain) }
+            val zipped = compressed.toByteArray()
+            try { header + cipher.doFinal(zipped) } finally { zipped.fill(0) }
+        } finally { compressed.wipe() }
     }
 
     /** The document inside [blob]. Throws [SealException]; never returns a partial result. */
@@ -82,10 +88,10 @@ object SyncSeal {
         } catch (e: GeneralSecurityException) {
             throw SealException("The sync file can't be opened with this screen's key. It may have been made with another key, or damaged.", wrongKey = true)
         }
+        val out = Scratch(zipped.size * 4)
+        val buf = ByteArray(16 * 1024)
         return try {
             GZIPInputStream(ByteArrayInputStream(zipped)).use { input ->
-                val out = ByteArrayOutputStream(zipped.size * 4)
-                val buf = ByteArray(16 * 1024)
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
@@ -98,6 +104,10 @@ object SyncSeal {
             throw e
         } catch (e: Exception) {
             throw SealException("The sync file is damaged (could not be unpacked).")
+        } finally {
+            buf.fill(0)
+            out.wipe()
+            zipped.fill(0)
         }
     }
 }

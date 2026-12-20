@@ -172,6 +172,8 @@ fun SettingsTab() {
     // the device has a picker.
     var driveTick by remember { mutableIntStateOf(0) }
     var storageOpen by remember { mutableStateOf(false) }
+    var sendSmb by remember(current?.id) { mutableStateOf(false) }
+    if (sendSmb && current?.kids == false) SendSmbDialog { sendSmb = false }
     if (storageOpen) DownloadStorageDialog({ storageOpen = false }) { driveTick++ }
     val canPickFolder = remember {
         !app.isTv() && ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), 0) != null
@@ -602,6 +604,11 @@ fun SettingsTab() {
                                 val next = list[(list.indexOf(chosen) + 1) % list.size]
                                 store.settings = s.copy(downloadDir = next.path)
                             } else driveTick++
+                        }
+                    }
+                    if (!isTv && current?.kids == false) item {
+                        Setting("Set up a TV network folder", "Send SMB credentials using a matching code", kidsLocked) {
+                            gate.run("Parent PIN to set up a network folder") { sendSmb = true }
                         }
                     }
                     if (canPickFolder) {
