@@ -273,6 +273,9 @@ data class AddonMeta(
     val lastCheckedAt: Long = 0L,
     val lastOkAt: Long = 0L,
     val lastError: String = "",
+    val subtitleTypes: List<String>? = null,
+    val subtitlePrefixes: List<String>? = null,
+    val manifestId: String = "",
 )
 
 /** A programme the viewer wants to be told about when it starts. Times are as shown in the guide. */

@@ -678,37 +678,54 @@ class SourcesLookup(
         return matched.copy(resolvedImdbId = imdb) to r
     }
 
-    /** Fetches external subtitles from enabled subtitle-capable add-ons, resolving IMDb ID even if no stream add-on is configured. */
-    suspend fun fetchSubtitles(
+    internal data class SubtitleResults(val hits: List<AddonClient.ExternalSubtitle>, val message: String? = null)
+
+    internal suspend fun fetchSubtitles(
         query: Query,
         addonUrls: List<String>,
         disabledAddonIds: Set<String>,
         addonMetas: Map<String, AddonMeta>,
-    ): List<AddonClient.ExternalSubtitle> {
-        val enabled = addonUrls.filter { AddonClient.addonIdentity(it) !in disabledAddonIds }
-        if (enabled.isEmpty()) return emptyList()
-        val imdb = query.imdbId ?: cinemeta?.let {
-            withTimeoutOrNull(6_000) { it.imdbId(query.tv, listOf(query.title) + query.altTitles, query.year) }
-        } ?: return emptyList()
+        log: (String) -> Unit = {},
+    ): SubtitleResults {
         val type = if (query.tv) "series" else "movie"
-        val results = coroutineScope {
+        val enabled = addonUrls.distinctBy(AddonClient::addonIdentity).filter {
+            val id = AddonClient.addonIdentity(it)
+            id !in disabledAddonIds && AddonClient.supportsSubtitles(addonMetas[id], type)
+        }
+        if (enabled.isEmpty()) return SubtitleResults(emptyList(), "Enable a subtitle source in Settings.")
+        val imdb = query.imdbId?.takeIf(AddonClient.IMDB::matches) ?: run {
+            val lookup = withTimeoutOrNull(6_000) {
+                cinemeta?.lookup(query.tv, listOf(query.title) + query.altTitles, query.year)
+            }
+            if (lookup !is Cinemeta.Outcome.Found) {
+                val missing = lookup == Cinemeta.Outcome.NotFound
+                log("IMDb identification " + if (missing) "unmatched" else "unavailable")
+                return SubtitleResults(emptyList(), if (missing) "No matching IMDb title." else "Title lookup unavailable. Try again.")
+            }
+            lookup.id
+        }
+        val target = if (query.tv) "$imdb:${query.season}:${query.episode}" else imdb
+        val batches = coroutineScope {
             enabled.map { base ->
                 async {
                     val id = AddonClient.addonIdentity(base)
-                    val meta = addonMetas[id] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.meta
-                    if (meta != null && meta.resources.isNotEmpty() && "subtitles" !in meta.resources) {
-                        return@async emptyList()
-                    }
-                    val name = meta?.name?.takeIf { it.isNotBlank() }
-                        ?: synchronized(cacheLock) { addonNames[base] }
-                        ?: "Add-on"
-                    withTimeoutOrNull(ADDON_TIMEOUT_MS) {
-                        addons.fetchSubtitles(base, name, type, imdb, query.season, query.episode, meta)
-                    }.orEmpty()
+                    val result = withTimeoutOrNull(ADDON_TIMEOUT_MS) {
+                        val meta = addonMetas[id] ?: (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.meta
+                        addons.subtitleBatch(base, meta?.name?.ifBlank { null } ?: "Add-on", type, imdb, query.season, query.episode, meta)
+                    } ?: AddonClient.SubtitleBatch(error = "timeout")
+                    log("source=$id title=$target raw=${result.raw} kept=${result.hits.size} status=${result.error ?: "OK"}")
+                    result
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
-        return results.distinctBy { it.url }
+        val hits = batches.flatMap { it.hits }.distinctBy { it.url }
+        val message = when {
+            hits.isNotEmpty() -> null
+            batches.all { it.error == "unsupported" } -> "No enabled source supports this title."
+            batches.any { it.error != null && it.error != "unsupported" } -> "Subtitle source unavailable. Try again."
+            else -> "No external subtitles found for this title."
+        }
+        return SubtitleResults(hits, message)
     }
 
     private suspend fun fetchSingleAddonStreams(base: String, addonId: String, query: Query, imdbId: String): List<Source> {

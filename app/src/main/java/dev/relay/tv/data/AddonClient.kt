@@ -57,6 +57,8 @@ class AddonClient(client: OkHttpClient) {
         val idPrefixes: List<String> = emptyList(),
         val configurable: Boolean = false,
         val configurationRequired: Boolean = false,
+        val subtitleTypes: List<String>? = null,
+        val subtitlePrefixes: List<String>? = null,
     )
 
     @Serializable
@@ -116,6 +118,9 @@ class AddonClient(client: OkHttpClient) {
                         description = m.description,
                         logo = m.logo,
                         resources = m.resources,
+                        manifestId = m.id,
+                        subtitleTypes = m.subtitleTypes,
+                        subtitlePrefixes = m.subtitlePrefixes,
                         types = m.types,
                         idPrefixes = m.idPrefixes,
                         configurable = m.configurable,
@@ -170,20 +175,34 @@ class AddonClient(client: OkHttpClient) {
         season: Int? = null,
         episode: Int? = null,
         meta: AddonMeta? = null,
-    ): List<ExternalSubtitle> = withContext(Dispatchers.IO) {
-        if (!IMDB.matches(imdbId)) return@withContext emptyList()
-        if (meta != null) {
-            if (meta.resources.isNotEmpty() && "subtitles" !in meta.resources) return@withContext emptyList()
-            if (meta.types.isNotEmpty() && type !in meta.types) return@withContext emptyList()
-            if (meta.idPrefixes.isNotEmpty() && meta.idPrefixes.none { imdbId.startsWith(it) }) return@withContext emptyList()
-        }
-        val id = if (type == "series" && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
-        val resp = fetch(streamHttp, "$base/subtitles/$type/$id.json") as? FetchResult.Ok ?: return@withContext emptyList()
-        val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull() ?: return@withContext emptyList()
-        val arr = parsed.at("subtitles").arr() ?: return@withContext emptyList()
+    ): List<ExternalSubtitle> = subtitleBatch(base, addonName, type, imdbId, season, episode, meta).hits
+
+    internal data class SubtitleBatch(
+        val hits: List<ExternalSubtitle> = emptyList(),
+        val raw: Int = 0,
+        val error: String? = null,
+    )
+
+    internal suspend fun subtitleBatch(
+        base: String,
+        addonName: String,
+        type: String,
+        imdbId: String,
+        season: Int? = null,
+        episode: Int? = null,
+        meta: AddonMeta? = null,
+    ): SubtitleBatch = withContext(Dispatchers.IO) {
+        if (!IMDB.matches(imdbId) || (type == "series" && (season == null || episode == null)))
+            return@withContext SubtitleBatch(error = "invalid title ID")
+        if (!supportsSubtitles(meta, type)) return@withContext SubtitleBatch(error = "unsupported")
+        val id = if (type == "series") "$imdbId:$season:$episode" else imdbId
+        val resp = fetch(streamHttp, "$base/subtitles/$type/$id.json")
+        if (resp is FetchResult.Failed) return@withContext SubtitleBatch(error = resp.reason.substringBefore(" ("))
+        val parsed = runCatching { Jsons.json.parseToJsonElement((resp as FetchResult.Ok).body) }.getOrNull()
+        val arr = parsed?.at("subtitles").arr() ?: return@withContext SubtitleBatch(error = "invalid response")
         val addonId = addonIdentity(base)
         val seen = HashSet<String>()
-        arr.mapIndexedNotNull { i, el ->
+        val hits = arr.mapIndexedNotNull { i, el ->
             val o = el as? JsonObject ?: return@mapIndexedNotNull null
             val subUrl = o["url"].str()?.trim() ?: return@mapIndexedNotNull null
             val httpUrl = subUrl.toHttpUrlOrNull() ?: return@mapIndexedNotNull null
@@ -192,9 +211,11 @@ class AddonClient(client: OkHttpClient) {
             if (!seen.add(subUrl)) return@mapIndexedNotNull null
             val rawLang = (o["lang"].str() ?: o["language"].str()).orEmpty().trim()
             val langCode = SubtitleFetcher.normalizeLangCode(rawLang)
-            val subId = o["id"].str() ?: "$addonId:$langCode:$i"
-            val label = (o["name"].str() ?: o["title"].str())?.takeIf { it.isNotBlank() }
-                ?: langCode.ifEmpty { rawLang.ifEmpty { "Subtitle" } }
+            val subId = "$addonId:$i:" + addonIdentity(subUrl)
+            val name = (o["name"].str() ?: o["title"].str() ?: o["release"].str() ?: o["filename"].str())
+                ?: langCode.ifEmpty { rawLang.ifEmpty { "Subtitle" } } + " ${i + 1}"
+            val label = name + (if (o["hearingImpaired"].flag() == true || o["hearing_impaired"].flag() == true) " [HI]" else "") +
+                (if (o["forced"].flag() == true) " [Forced]" else "")
             ExternalSubtitle(
                 id = subId,
                 url = subUrl,
@@ -204,6 +225,7 @@ class AddonClient(client: OkHttpClient) {
                 addonName = addonName,
             )
         }
+        SubtitleBatch(hits, arr.size)
     }
 
     /** Convenience wrapper returning an empty list on failure. */
@@ -276,6 +298,14 @@ class AddonClient(client: OkHttpClient) {
         private const val MAX_BYTES = 2L * 1024 * 1024
         private const val MAX_REDIRECTS = 3
         val IMDB = Regex("^tt\\d{5,10}$")
+        internal fun supportsSubtitles(meta: AddonMeta?, type: String): Boolean {
+            if (meta == null) return true
+            val types = meta.subtitleTypes ?: meta.types
+            val prefixes = meta.subtitlePrefixes ?: meta.idPrefixes
+            return !meta.configurationRequired && (meta.resources.isEmpty() || "subtitles" in meta.resources) &&
+                (types.isEmpty() || type in types) && (prefixes.isEmpty() || "tt" in prefixes)
+        }
+
         const val MAX_ADDONS = 10
 
         const val AIOSTREAMS_CONFIGURE_URL = "https://aiostreams.elfhosted.com/stremio/configure"
@@ -385,6 +415,7 @@ class AddonClient(client: OkHttpClient) {
             val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }
             val streams = resourceNames.any { it == "stream" }
             val subtitles = resourceNames.any { it == "subtitles" }
+            val resource = resources.filterIsInstance<JsonObject>().firstOrNull { it["name"].str() == "subtitles" }
             val metadataOnly = !streams && resourceNames.any { it == "meta" || it == "catalog" }
             val hints = o["behaviorHints"] as? JsonObject
             val configurable = hints?.get("configurable")?.flag() == true
@@ -400,6 +431,8 @@ class AddonClient(client: OkHttpClient) {
                 streams = streams,
                 metadataOnly = metadataOnly,
                 subtitles = subtitles,
+                subtitleTypes = resource?.get("types").arr()?.mapNotNull { it.str() },
+                subtitlePrefixes = resource?.get("idPrefixes").arr()?.mapNotNull { it.str() },
                 version = version,
                 description = description,
                 logo = logo,

@@ -73,6 +73,7 @@ import androidx.media3.ui.PlayerView
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AddonClient
 import dev.relay.tv.data.AppLog
+import dev.relay.tv.data.SubtitleSearch
 import dev.relay.tv.data.DeviceTier
 import dev.relay.tv.data.PlayItem
 import dev.relay.tv.data.PlayRequest
@@ -2477,7 +2478,7 @@ class PlayerActivity : ComponentActivity() {
         val metas = app.store.addonMeta()
         return s.addonUrls.any { base ->
             val id = AddonClient.addonIdentity(base)
-            id !in s.disabledAddonIds && metas[id].let { it == null || it.resources.isEmpty() || "subtitles" in it.resources }
+            id !in s.disabledAddonIds && AddonClient.supportsSubtitles(metas[id], if (item.kind == "episode") "series" else "movie")
         }
     }
 
@@ -2562,14 +2563,7 @@ class PlayerActivity : ComponentActivity() {
                 val series = item.seriesId?.let { app.catalog.seriesById[it] }
                 val movie = if (tv) null else item.streamId.toIntOrNull()?.let { app.catalog.movieById[it] }
                 val episode = if (tv && coordinates == null && series != null) {
-                    val episodes = app.suggestions.episodesOf(series.id) ?: try {
-                        app.api.seriesInfo(series.id).seasons.values.flatten()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    episodes.firstOrNull { it.id == item.streamId }
+                    app.suggestions.loadEpisodesFor(series.id, required = item.streamId)?.firstOrNull { it.id == item.streamId }
                 } else null
                 val season = coordinates?.first ?: episode?.season
                 val number = coordinates?.second ?: episode?.number
@@ -2577,40 +2571,34 @@ class PlayerActivity : ComponentActivity() {
                     if (externalSubtitlesForKey == targetKey) externalSubtitlesError = "Couldn't identify episode for subtitles."
                     return@launch
                 }
-                val title = series?.name ?: movie?.name ?: item.title
-                val year = series?.year ?: movie?.year
-                val tmdbId = series?.tmdbId ?: movie?.tmdbId
+                val parts = SubtitleSearch.title(series?.name ?: movie?.name ?: item.title, series?.year ?: movie?.year)
+                val saved = item.downloadId?.let { id ->
+                    dev.relay.tv.data.DownloadCenter.ready(item.key)?.takeIf { it.localId == id }?.let { it.source ?: it.match }
+                }
+                val known = SubtitleSearch.knownId(item, saved)
+                val query = if (known != null) SourcesLookup.Query(tv, parts.title, parts.year, known, season, number)
+                    else dev.relay.tv.data.SourceQueries.forTitle(app, tv, parts.title, parts.year,
+                        series?.tmdbId ?: movie?.tmdbId, season, number)
+                if (currentItem() !== item || !canSearchExternalSubtitles(item)) return@launch
                 val s = app.store.settings
-                val key = s.tmdbKey
-                val info = app.tmdb.cachedOrDisk(tv, tmdbId, title, year)
-                    ?: key.takeIf { it.isNotBlank() }?.let { app.tmdb.lookup(it, tv, tmdbId, title, year) }
-                val imdbId = item.imdbId ?: app.tmdb.imdbId(key, tv, info)
-                val query = SourcesLookup.Query(
-                    tv = tv,
-                    title = title,
-                    year = year,
-                    imdbId = imdbId,
-                    season = season,
-                    episode = number,
-                    altTitles = app.tmdb.titles(key, tv, info),
-                )
-                val results = app.sourcesLookup.fetchSubtitles(query, s.addonUrls, s.disabledAddonIds, app.store.addonMeta())
-                if (externalSubtitlesForKey != targetKey) return@launch
-                val prefLangs = trackPrefs.textOrder() + trackPrefs.audioOrder()
-                val sorted = results.sortedWith(
-                    compareBy<AddonClient.ExternalSubtitle> { sub ->
-                        val idx = prefLangs.indexOfFirst { it.equals(sub.langCode, ignoreCase = true) }
-                        if (idx >= 0) idx else Int.MAX_VALUE
-                    }.thenBy { it.langCode }.thenBy { it.label },
-                )
+                val results = app.sourcesLookup.fetchSubtitles(query, s.addonUrls, s.disabledAddonIds, app.store.addonMeta()) {
+                    AppLog.i("Subtitles", it)
+                }
+                val preferred = trackPrefs.textOrder() + trackPrefs.audioOrder()
+                val release = (item.sourceChoice ?: saved ?: item.bingeMatch)?.fileName ?: item.sourceLabel
+                val sorted = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    SubtitleSearch.ranked(results.hits, preferred, release)
+                }
+                if (externalSubtitlesForKey != targetKey || currentItem() !== item || !canSearchExternalSubtitles(item)) return@launch
                 externalSubtitles = sorted
-                if (sorted.isEmpty()) externalSubtitlesError = "No external subtitles found."
+                externalSubtitlesError = results.message
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                AppLog.w("Subtitles", "Search failed (${failure.javaClass.simpleName})")
                 if (externalSubtitlesForKey == targetKey) externalSubtitlesError = "Couldn't search subtitles."
             } finally {
-                if (externalSubtitlesForKey == targetKey) externalSubtitlesLoading = false
+                if (isActive && externalSubtitlesForKey == targetKey) externalSubtitlesLoading = false
             }
         }
     }

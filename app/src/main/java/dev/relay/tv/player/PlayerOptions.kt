@@ -27,6 +27,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import dev.relay.tv.data.AddonClient
+import dev.relay.tv.data.SubtitleSearch
 import dev.relay.tv.ui.Focusable
 import dev.relay.tv.ui.InitialFocus
 import dev.relay.tv.ui.Palette
@@ -292,7 +293,8 @@ fun PlayerOptionsPanel(
                 if (externalSubtitlesError != null) {
                     Text(externalSubtitlesError, fontSize = Type.small, color = Palette.dim)
                 }
-                externalSubtitles.forEach { sub ->
+                val limit = remember(externalSubtitles) { androidx.compose.runtime.mutableIntStateOf(SubtitleSearch.PAGE) }
+                externalSubtitles.take(limit.intValue).forEach { sub ->
                     val selected = sub.id == activeExternalSubtitleId
                     Focusable({ onPickExternalSubtitle(sub) }, Modifier.fillMaxWidth(), key = "opt:extsub:${sub.id}", shape = RoundedCornerShape(8.dp)) { f ->
                         Row(
@@ -307,6 +309,11 @@ fun PlayerOptionsPanel(
                             }
                         }
                     }
+                }
+                if (limit.intValue < externalSubtitles.size) {
+                    PillButton("Show more (${externalSubtitles.size - limit.intValue} remaining)", {
+                        limit.intValue += SubtitleSearch.PAGE
+                    }, key = "opt:extsub:more", compact = true)
                 }
             }
             // Speed lived in Media3's own settings menu, which Relay's controls no longer show.
