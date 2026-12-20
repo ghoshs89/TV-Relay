@@ -33,7 +33,8 @@ class PlayerTracks(private val app: RelayApp) {
     fun textOrder(): List<String> = TrackPrefs.textOrder(app.store.settings.subtitleLang)
 
     /** Starts [item] with the audio and subtitles remembered for its series, if any. */
-    fun apply(player: Player, item: PlayItem) {
+    fun apply(player: Player, item: PlayItem, externalKey: String? = null) {
+        if (SubtitleAttachment.keepSelection(item.key, externalKey, externalKey != null)) return
         val sid = item.seriesId ?: return
         val pref = app.store.trackPref(sid) ?: return
         applying = true
@@ -46,6 +47,8 @@ class PlayerTracks(private val app: RelayApp) {
         applying = false
         AppLog.d("Player", "Series $sid tracks: audio=${pref.audio} subs=${if (pref.textOff) "off" else pref.text}")
     }
+
+    fun beginSubtitleReload() { userChanged = false }
 
     /** The viewer (not Relay) changed the track selection. */
     fun onSelectionChanged() {

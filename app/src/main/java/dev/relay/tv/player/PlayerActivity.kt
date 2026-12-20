@@ -217,6 +217,14 @@ class PlayerActivity : ComponentActivity() {
     private var activeSubtitleConfig by mutableStateOf<MediaItem.SubtitleConfiguration?>(null)
     private var subtitleSearchJob: Job? = null
     private var subtitleFetchJob: Job? = null
+    private data class SubtitleAttempt(
+        val item: PlayItem, val index: Int, val media: MediaItem, val parameters: TrackSelectionParameters,
+        val previous: AddonClient.ExternalSubtitle?, val config: MediaItem.SubtitleConfiguration?,
+        val id: String, val position: Long,
+    )
+    private var attaching: SubtitleAttempt? = null
+    private var replacingSubtitle = false
+    private val subtitleTimeout = Runnable { restoreSubtitle("track not selected") }
     private var statsOn by mutableStateOf(statsOnThisSession)
     @Volatile private var droppedFrames = 0L
     private val backdropState = mutableStateOf(false)
@@ -1601,6 +1609,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (restoreSubtitle(error.errorCodeName)) return
             playingDownloadId = null
             bingePrefetch.switching(null)
             upNextBingeJob?.cancel()
@@ -1640,6 +1649,12 @@ class PlayerActivity : ComponentActivity() {
                 firstFrameSeen = false
             }
             if (req.live) return
+            if (replacingSubtitle) return
+            if (id != externalSubtitlesForKey) {
+                cancelSubtitleWork()
+                activeExternalSubtitle = null
+                activeSubtitleConfig = null
+            }
             val previousDownloadId = playingDownloadId
             val prevHostAttempt = hostAttempt
             playingDownloadId = null
@@ -1671,7 +1686,7 @@ class PlayerActivity : ComponentActivity() {
                 activeExternalSubtitle = null
                 activeSubtitleConfig = null
             }
-            currentItem()?.let { trackPrefs.apply(player, it) }
+            currentItem()?.let { trackPrefs.apply(player, it, externalSubtitlesForKey.takeIf { activeExternalSubtitle != null }) }
             currentItem()?.let { showOverlay(label(it)) }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stillWatching.onAutoAdvance(SystemClock.elapsedRealtime())) {
                 askStillWatching()
@@ -1689,6 +1704,7 @@ class PlayerActivity : ComponentActivity() {
             if (state == Player.STATE_BUFFERING && tsReadySinceAnchor && player.playWhenReady) tsRebuffered = true
             if (state == Player.STATE_READY) {
                 tsReadySinceAnchor = true
+                confirmSubtitle(player.currentTracks)
                 previousSource = null
                 commitBingeSwitch()
                 playingDownloadId = localDownloadBeingPlayed()
@@ -1755,11 +1771,12 @@ class PlayerActivity : ComponentActivity() {
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = refreshPipParams()
 
         override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
-            trackPrefs.onSelectionChanged()
+            if (!replacingSubtitle && attaching == null) trackPrefs.onSelectionChanged()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            trackPrefs.onTracksChanged(currentItem(), tracks)
+            if (!replacingSubtitle && attaching == null) trackPrefs.onTracksChanged(currentItem(), tracks)
+            else if (!replacingSubtitle) confirmSubtitle(tracks)
             if (optionsOpen) {
                 audioOptions = AudioTracks.options(tracks)
                 subtitleOptions = SubtitleTracks.options(tracks)
@@ -2447,6 +2464,10 @@ class PlayerActivity : ComponentActivity() {
         textLang: String? = null,
         textDisabled: Boolean = false,
     ) {
+        cancelSubtitleWork()
+        activeExternalSubtitle = null
+        activeSubtitleConfig = null
+        externalSubtitlesForKey = null
         req = req.copy(items = req.items.toMutableList().apply { set(index, item) })
         activeHeaderScope = SourceHeaders.scopeFor(item, attempt)
         val b = player.trackSelectionParameters.buildUpon().clearOverrides()
@@ -2528,6 +2549,7 @@ class PlayerActivity : ComponentActivity() {
     private fun pickSubtitle(o: SubtitleTracks.Option) {
         val group = player.currentTracks.groups.getOrNull(o.group) ?: return
         if (group.type != C.TRACK_TYPE_TEXT || o.track !in 0 until group.length) return
+        cancelSubtitleWork()
         activeExternalSubtitle = null
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -2539,6 +2561,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun disableSubtitles() {
+        cancelSubtitleWork()
         activeExternalSubtitle = null
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -2605,17 +2628,19 @@ class PlayerActivity : ComponentActivity() {
 
     private fun pickExternalSubtitle(sub: AddonClient.ExternalSubtitle) {
         val targetItem = currentItem() ?: return
-        val targetKey = targetItem.key
+        if (attaching != null || !canSearchExternalSubtitles(targetItem)) return
         subtitleFetchJob?.cancel()
         subtitleFetchJob = lifecycleScope.launch {
-            val downloaded = subtitleFetcher.fetch(sub.url, cacheDir, sub.langCode)
+            val downloaded = subtitleFetcher.fetch(sub.url, cacheDir, sub.langCode) { AppLog.w("Subtitles", it) }
+            if (currentItem() !== targetItem || !canSearchExternalSubtitles(targetItem)) return@launch
             if (downloaded == null) {
                 Toast.makeText(this@PlayerActivity, "Couldn't load that subtitle", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val item = currentItem() ?: return@launch
-            if (item.key != targetKey) return@launch
+            val media = player.currentMediaItem ?: return@launch
+            val trackId = "relay-${java.util.UUID.randomUUID()}"
             val config = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(downloaded.file))
+                .setId(trackId)
                 .setMimeType(downloaded.mimeType)
                 .setLanguage(downloaded.langCode.ifBlank { sub.langCode }.ifBlank { null })
                 .setLabel(sub.label)
@@ -2623,8 +2648,10 @@ class PlayerActivity : ComponentActivity() {
                 .build()
             val idx = player.currentMediaItemIndex
             val pos = player.currentPosition.coerceAtLeast(0L)
-            val playing = player.playWhenReady
             val audioLang = currentSelectedLanguage(C.TRACK_TYPE_AUDIO)
+            attaching = SubtitleAttempt(targetItem, idx, media, player.trackSelectionParameters,
+                activeExternalSubtitle, activeSubtitleConfig, trackId, pos)
+            trackPrefs.beginSubtitleReload()
             activeExternalSubtitle = sub
             activeSubtitleConfig = config
             subtitlesDisabled = false
@@ -2638,16 +2665,75 @@ class PlayerActivity : ComponentActivity() {
             if (audioLang != null) {
                 b.setPreferredAudioLanguages(*TrackPrefs.preferring(audioLang, trackPrefs.audioOrder()).toTypedArray())
             }
-            player.trackSelectionParameters = b.build()
-            val updatedItems = req.items.mapIndexed { i, it ->
-                mediaItem(it, if (i == idx) hostAttempt else 0, if (i == idx) config else null)
-            }
-            player.setMediaItems(updatedItems, idx, pos)
-            player.playWhenReady = playing
-            player.prepare()
-            AppLog.i("Player", "External subtitle loaded: ${sub.label}")
+            handler.postDelayed(subtitleTimeout, 15_000)
+            reloadSubtitle(idx, media.buildUpon().setSubtitleConfigurations(listOf(config)).build(), pos, b.build())
             closeOptions()
         }
+    }
+
+    private fun cancelSubtitleWork() {
+        handler.removeCallbacks(subtitleTimeout)
+        attaching = null
+        subtitleFetchJob?.cancel()
+        subtitleSearchJob?.cancel()
+        externalSubtitlesLoading = false
+    }
+
+    private fun reloadSubtitle(index: Int, media: MediaItem, position: Long, parameters: TrackSelectionParameters) {
+        val playing = player.playWhenReady
+        val speed = player.playbackParameters
+        replacingSubtitle = true
+        try {
+            player.trackSelectionParameters = parameters
+            SubtitleAttachment.reload(index, media, position, player::addMediaItem, player::removeMediaItem, player::seekTo)
+            player.playbackParameters = speed
+            player.playWhenReady = playing
+            player.prepare()
+        } finally {
+            replacingSubtitle = false
+        }
+    }
+
+    private fun confirmSubtitle(tracks: Tracks) {
+        val pending = attaching ?: return
+        if (replacingSubtitle || currentItem() !== pending.item) return
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                val format = group.getTrackFormat(i)
+                when (SubtitleAttachment.action(pending.id, format.id, group.isTrackSelected(i),
+                    player.playbackState == Player.STATE_READY)) {
+                    SubtitleAttachment.Action.WAIT -> continue
+                    SubtitleAttachment.Action.SELECT -> {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, i))
+                            .build()
+                    }
+                    SubtitleAttachment.Action.CONFIRM -> {
+                        handler.removeCallbacks(subtitleTimeout)
+                        attaching = null
+                        AppLog.i("Subtitles", "External track selected (${format.language})")
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    private fun restoreSubtitle(reason: String): Boolean {
+        val pending = attaching ?: return false
+        attaching = null
+        handler.removeCallbacks(subtitleTimeout)
+        if (currentItem() !== pending.item || player.currentMediaItemIndex != pending.index) return false
+        activeExternalSubtitle = pending.previous
+        activeSubtitleConfig = pending.config
+        subtitlesDisabled = C.TRACK_TYPE_TEXT in pending.parameters.disabledTrackTypes
+        AppLog.w("Subtitles", "Restoring previous track ($reason)")
+        val position = player.currentPosition.takeIf { it > 0 } ?: pending.position
+        reloadSubtitle(pending.index, pending.media, position, pending.parameters)
+        showOverlay("Couldn’t play that subtitle. Restored the previous track.")
+        return true
     }
 
     private fun toggleStats() {

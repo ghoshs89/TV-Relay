@@ -41,29 +41,27 @@ class SubtitleFetcher(client: OkHttpClient) {
         val langCode: String,
     )
 
-    suspend fun fetch(url: String, cacheDir: File, langHint: String = ""): DownloadedSubtitle? = withContext(Dispatchers.IO) {
+    suspend fun fetch(url: String, cacheDir: File, langHint: String = "", diagnostic: (String) -> Unit = {}): DownloadedSubtitle? = withContext(Dispatchers.IO) {
         val parsed = url.trim().toHttpUrlOrNull() ?: return@withContext null
         if (AddonClient.isLoopbackOrLinkLocal(parsed.host)) return@withContext null
         if (parsed.scheme == "http" && !AddonClient.isLanHost(parsed.host)) return@withContext null
 
-        val rawBytes = downloadBounded(parsed) ?: return@withContext null
+        val rawBytes = downloadBounded(parsed, diagnostic) ?: return@withContext null
         if (isZip(rawBytes)) return@withContext null
         val text = decodeToUtf8(rawBytes) ?: return@withContext null
         if (looksLikeHtml(text)) return@withContext null
-        val (mimeType, ext) = sniffFormat(text) ?: return@withContext null
+        val (mimeType, ext) = sniffFormat(text) ?: run {
+            diagnostic("Unrecognized subtitle format")
+            return@withContext null
+        }
 
         val subsDir = File(cacheDir, "subs").apply { mkdirs() }
         val hash = sha256Hex(url.trim())
         val outFile = File(subsDir, "$hash.$ext")
-        val tmpFile = File(subsDir, "$hash.$ext.tmp")
         try {
-            tmpFile.writeText(text, Charsets.UTF_8)
-            if (!tmpFile.renameTo(outFile)) {
-                outFile.writeText(text, Charsets.UTF_8)
-                tmpFile.delete()
-            }
+            replaceText(outFile, text, "${java.util.UUID.randomUUID()}.tmp")
         } catch (_: Exception) {
-            tmpFile.delete()
+            diagnostic("Subtitle cache write failed")
             return@withContext null
         }
         DownloadedSubtitle(
@@ -74,7 +72,7 @@ class SubtitleFetcher(client: OkHttpClient) {
         )
     }
 
-    private fun downloadBounded(startUrl: okhttp3.HttpUrl): ByteArray? {
+    private fun downloadBounded(startUrl: okhttp3.HttpUrl, diagnostic: (String) -> Unit): ByteArray? {
         var current = startUrl
         var hops = 0
         return try {
@@ -96,7 +94,10 @@ class SubtitleFetcher(client: OkHttpClient) {
                         current = next
                         return@use
                     }
-                    if (!r.isSuccessful) return null
+                    if (!r.isSuccessful) {
+                        diagnostic("Subtitle HTTP ${r.code}")
+                        return null
+                    }
                     val body = r.body ?: return null
                     if (body.contentLength() > MAX_BYTES) return null
                     val src = body.source()
