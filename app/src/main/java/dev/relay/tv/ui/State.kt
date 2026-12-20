@@ -17,6 +17,11 @@ import dev.relay.tv.data.Store
 import dev.relay.tv.data.Series
 import dev.relay.tv.data.Settings
 import dev.relay.tv.data.TitleSort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 class Session {
     var profile by mutableStateOf<Profile?>(null)
@@ -352,13 +357,20 @@ internal object NavigationInput {
     var version by mutableIntStateOf(0)
         private set
 
-    private val pending = mutableSetOf<kotlinx.coroutines.Job>()
+    private val pending = mutableSetOf<Job>()
 
-    suspend fun whileCurrent(input: Int, block: suspend () -> Unit) = kotlinx.coroutines.coroutineScope {
-        if (input != version) return@coroutineScope
-        val job = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
-        pending += job
-        try { block() } finally { pending -= job }
+    suspend fun whileCurrent(input: Int, block: suspend () -> Unit) {
+        if (input != version) return
+        try {
+            coroutineScope {
+                val job = checkNotNull(coroutineContext[Job])
+                pending += job
+                try { block() } finally { pending -= job }
+            }
+        } catch (e: CancellationException) {
+            // A direction key abandons this reveal. A disposed screen must still stop collecting.
+            if (!currentCoroutineContext().isActive) throw e
+        }
     }
 
     fun onKeyDown() {

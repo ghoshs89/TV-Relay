@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.widget.Toast
+import dev.relay.tv.MainActivity
 import dev.relay.tv.RelayApp
 import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.Channel
@@ -57,6 +58,7 @@ object Playback {
         }
         val launchId = ++launchVersion
         val owner = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+        (owner as? MainActivity)?.confirmStream = null
         if (!ok.live && ok.items.any { it.urls.isEmpty() && (it.kind == "movie" || it.kind == "episode") }) {
             val account = DownloadCenter.accountId()
             val downloads = DownloadCenter.list().filter { it.done && it.uri != null }.associateBy { it.key }
@@ -83,13 +85,8 @@ object Playback {
                     if (launchId != launchVersion || pid != ok.profileId || DownloadCenter.accountId() != account || owner?.isDestroyed == true || owner?.isFinishing == true) return@launch
                     when {
                         available -> start(true)
-                        owner == null -> Toast.makeText(ctx, "Download unavailable. Reconnect your drive.", Toast.LENGTH_LONG).show()
-                        else -> android.app.AlertDialog.Builder(owner)
-                            .setTitle("Download unavailable")
-                            .setMessage("Reconnect the drive to watch offline, or stream the IPTV copy using your network connection.")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Stream IPTV") { _, _ -> start(false) }
-                            .show()
+                        owner is MainActivity -> owner.confirmStream = { start(false) }
+                        else -> Toast.makeText(ctx, "Download unavailable. Check the drive or folder.", Toast.LENGTH_LONG).show()
                     }
                 }
             }

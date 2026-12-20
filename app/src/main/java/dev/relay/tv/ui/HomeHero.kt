@@ -61,7 +61,22 @@ import java.util.Locale
 internal class HeroArt(val key: String?) {
     var backdrop by mutableStateOf<Pair<Tmdb.Info, Painter>?>(null)
     var logo by mutableStateOf<Painter?>(null)
+
+    fun loaded(info: Tmdb.Info?, rawUrl: String, painter: Painter) {
+        if (info != null && info.backdrop == rawUrl) backdrop = info to painter
+    }
 }
+
+@Composable
+internal fun rememberHeroArt(target: HeroFocus?, pid: String, generation: Long): HeroArt {
+    val titleKey = (target as? HeroFocus.Title)?.ref?.key
+    return remember(titleKey, pid, generation) { HeroArt(titleKey) }
+}
+
+internal fun heroImageSource(url: String, featured: Boolean, portrait: Boolean, pixels: Int): String =
+    if (featured && portrait && pixels > 500 && url.startsWith("https://image.tmdb.org/t/p/") &&
+        Regex("/w(342|500)/") in url
+    ) dev.relay.tv.data.TmdbImages.posterAt(url, "w780") else url
 
 internal val LocalHeroArt = androidx.compose.runtime.compositionLocalOf<HeroArt?> { null }
 
@@ -139,13 +154,7 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                 if (url != null) {
                     val ctx = LocalContext.current
                     val pixels = constraints.maxWidth.coerceIn(480, 1280)
-                    val source = if (url.startsWith("https://image.tmdb.org/t/p/") &&
-                        featured && portrait && pixels > 500 && Regex("/w(342|500)/") in url
-                    ) {
-                        dev.relay.tv.data.TmdbImages.posterAt(url, "w780")
-                    } else {
-                        url
-                    }
+                    val source = heroImageSource(url, featured, portrait, pixels)
                     val req = remember(source, pixels, portrait) {
                         ImageRequest.Builder(ctx).data(source).size(pixels, if (portrait) pixels * 3 / 2 else pixels * 9 / 16).build()
                     }
@@ -184,8 +193,8 @@ fun HomeHero(focus: HeroFocus?, height: Dp, compact: Boolean, featured: Boolean 
                                 contentScale = ContentScale.Crop,
                                 alignment = cropAlignment,
                                 onSuccess = { result ->
-                                    val loaded = info
-                                    if (loaded != null && loaded.backdrop == url) shared?.backdrop = loaded to result.painter
+                                    // Crossfade's key is the raw picture URL, before portrait resizing.
+                                    shared?.loaded(info, url, result.painter)
                                 },
                                 modifier = Modifier
                                     .fillMaxHeight()

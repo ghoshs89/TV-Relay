@@ -884,7 +884,7 @@ fun HomeTab() {
         }
     }
     val target = visibleHero ?: firstHero
-    val shared = remember(target, pid, generation) { if (tv) HeroArt((target as? HeroFocus.Title)?.ref?.key) else null }
+    val shared = if (tv) rememberHeroArt(target, pid, generation) else null
     CompositionLocalProvider(LocalHeroArt provides shared) {
     if (tv) HomeHero(target, heroHeight, compact = false, cinematic = true)
     TvTopRowPivot(enabled = tv, topInset = 6.dp) {

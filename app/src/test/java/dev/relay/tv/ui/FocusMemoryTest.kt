@@ -1,5 +1,11 @@
 package dev.relay.tv.ui
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -35,11 +41,53 @@ class FocusMemoryTest {
             kotlinx.coroutines.yield()
             error("stale reveal")
         }
-        try {
-            memory.revealRemembered("rec:movie:1", input)
-        } catch (_: kotlinx.coroutines.CancellationException) { }
+        memory.revealRemembered("rec:movie:1", input)
         memory.revealRemembered("rec:movie:1", input)
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun offscreenCollectorSurvivesInterruptedReveal() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val returned = CompletableDeferred<Unit>()
+        val completed = mutableListOf<Int>()
+        val collector = launch {
+            flow {
+                emit(1)
+                returned.await()
+                emit(2)
+            }.collectLatest { attempt ->
+                NavigationInput.whileCurrent(NavigationInput.version) {
+                    if (attempt == 1) {
+                        started.complete(Unit)
+                        awaitCancellation()
+                    }
+                    completed += attempt
+                }
+                returned.complete(Unit)
+            }
+        }
+        started.await()
+        NavigationInput.onKeyDown()
+        collector.join()
+        assertEquals(listOf(2), completed)
+    }
+
+    @Test
+    fun disposingScreenStillCancelsRevealCaller() = runTest {
+        val started = CompletableDeferred<Unit>()
+        var continued = false
+        val caller = launch {
+            NavigationInput.whileCurrent(NavigationInput.version) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            continued = true
+        }
+        started.await()
+        caller.cancel()
+        caller.join()
+        assertFalse(continued)
     }
 
     @Test

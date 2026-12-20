@@ -105,6 +105,9 @@ class RelayNavigationModel(private val saved: androidx.lifecycle.SavedStateHandl
 }
 
 class MainActivity : ComponentActivity() {
+    // Keep the pending action scoped to this activity, never to the process or a saved nav entry.
+    internal var confirmStream by mutableStateOf<(() -> Unit)?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
@@ -532,6 +535,21 @@ private fun Entry(
         ) {
             if (!home) FocusRestorer()
             content()
+            val activity = LocalContext.current as? MainActivity
+            if (top && activity != null) activity.confirmStream?.let { stream ->
+                val dismiss = { activity.confirmStream = null }
+                CompositionLocalProvider(LocalFocusMemory provides (if (home) ui.activeFocus() else memory)) {
+                    TvDialog(onDismiss = dismiss) {
+                        val first = remember { FocusRequester() }
+                        InitialFocus(first)
+                        Text("Download unavailable", color = Palette.text, fontSize = Type.heading, fontWeight = FontWeight.Bold)
+                        Text("Check the drive or folder and try again, or stream the provider copy over the network.",
+                            color = Palette.dim, fontSize = Type.body)
+                        PillButton("Cancel", dismiss, key = "offline:cancel", focusRequester = first, fill = true)
+                        PillButton("Stream provider copy", { dismiss(); stream() }, key = "offline:stream", fill = true)
+                    }
+                }
+            }
         }
     }
 }

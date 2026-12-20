@@ -19,7 +19,9 @@ internal object SubtitleAttachment {
     enum class Action { WAIT, SELECT, CONFIRM }
 
     fun action(id: String, trackId: String?, selected: Boolean, ready: Boolean): Action = when {
-        id != trackId -> Action.WAIT
+        // Media3 1.8 MergingMediaPeriod prefixes Format.id with the child index.
+        // Relay attaches exactly one sidecar (child 1), after the main stream (child 0).
+        trackId != id && trackId != "1:$id" -> Action.WAIT
         !selected -> Action.SELECT
         ready -> Action.CONFIRM
         else -> Action.WAIT
