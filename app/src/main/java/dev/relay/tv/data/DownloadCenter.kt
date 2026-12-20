@@ -2,6 +2,7 @@ package dev.relay.tv.data
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +101,8 @@ object DownloadCenter {
 
     /** A switch for tests: lets a TV (an emulator has no USB drive) save to its own storage. Never set by the app. */
     @Volatile var allowOwnStorageForTest = false
+    /** Emulator fixture for the mounted volumes only. The production TV policy still runs. */
+    @Volatile internal var volumesForTest: List<DownloadPlace>? = null
     @Volatile var foreground = false
 
     fun init(ctx: Context) {
@@ -206,7 +209,8 @@ object DownloadCenter {
      */
     fun enqueue(ctx: Context, wanted: List<Download>, retryExisting: Boolean = true): Start {
         val account = accountId() ?: return Start.NO_ACCOUNT
-        if (target(ctx, RelayApp.instance.store.settings.downloadDir) == null) {
+        val destination = target(ctx, RelayApp.instance.store.settings.downloadDir)
+        if (destination == null) {
             AppLog.i("Downloads", "Not queued: no external storage to save to")
             return Start.NO_DRIVE
         }
@@ -246,7 +250,7 @@ object DownloadCenter {
                     }
                     continue
                 }
-                next += d.copy(state = Download.QUEUED, addedAt = System.currentTimeMillis(),
+                next += d.copy(state = Download.QUEUED, dir = destination, addedAt = System.currentTimeMillis(),
                     accountId = account, localId = java.util.UUID.randomUUID().toString())
                 added++
             }
@@ -270,8 +274,8 @@ object DownloadCenter {
     fun resumeWaiting(ctx: Context) {
         for (d in list()) {
             if (d.state == Download.PAUSED && d.error in setOf(DownloadPlaces.NOT_CONNECTED, DownloadPlaces.NO_DRIVE) &&
-                (if (d.dir.isEmpty()) target(ctx, RelayApp.instance.store.settings.downloadDir) != null
-                else DownloadSink(ctx, d.dir).present())
+                target(ctx, d.dir.ifEmpty { RelayApp.instance.store.settings.downloadDir })
+                    ?.let { DownloadSink(ctx, it).present() } == true
             ) {
                 update(d.localId) { if (it.state == Download.PAUSED && it.error == d.error) it.copy(state = Download.QUEUED, error = null) else it }
             }
@@ -367,9 +371,12 @@ object DownloadCenter {
         } catch (e: Exception) {
             emptyList()
         }.ifEmpty { listOf(ctx.filesDir) }
-        val volumes = dirs.mapIndexed { i, d ->
+        val volumes = volumesForTest ?: dirs.mapIndexedNotNull { i, d ->
             val vol = runCatching { sm?.getStorageVolume(d) }.getOrNull()
-            val removable = vol?.isRemovable == true
+            val removable = vol?.isRemovable ?: runCatching { Environment.isExternalStorageRemovable(d) }.getOrDefault(false)
+            if (removable && runCatching { Environment.getExternalStorageState(d) }.getOrNull() != Environment.MEDIA_MOUNTED)
+                return@mapIndexedNotNull null
+            if (!d.isDirectory || !d.canWrite()) return@mapIndexedNotNull null
             val name = runCatching { vol?.getDescription(ctx) }.getOrNull()
             val label = when {
                 i == 0 && !removable -> "This device"
@@ -377,7 +384,15 @@ object DownloadCenter {
             }
             DownloadPlace(d.absolutePath, label, freeBytes(d), removable)
         }
-        val picked = setting.takeIf { DownloadSinks.isTree(it) }?.let { DownloadPlace(it, DownloadSinks.treeLabel(ctx, it), -1L) }
+        val picked = setting.takeIf { DownloadSinks.isTree(it) }?.let { path ->
+            val uri = android.net.Uri.parse(path)
+            val id = runCatching { android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            val internal = uri.authority == "com.android.providers.downloads.documents" ||
+                id?.substringBefore(':')?.lowercase() in setOf("primary", "home", "emulated")
+            if (id == null || (RelayApp.instance.isTv() && internal) ||
+                ctx.contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission && it.isWritePermission }
+            ) null else DownloadPlace(path, "Previously selected folder", -1L)
+        }
         return volumes + listOfNotNull(picked)
     }
 
@@ -387,12 +402,8 @@ object DownloadCenter {
         return if (allowOwnStorageForTest) all else DownloadPlaces.allowed(RelayApp.instance.isTv(), all)
     }
 
-    /** Where a new download goes: the chosen place if it is allowed and there, else the first drive; null when there is none. */
-    fun target(ctx: Context, setting: String): String? {
-        val allowed = places(ctx, setting)
-        val pick = DownloadPlaces.pick(allowed, setting) ?: return null
-        return pick.path
-    }
+    fun target(ctx: Context, setting: String): String? =
+        DownloadDestination.resolve(places(ctx, setting), setting)?.path
 
     /** Waits until everything queued for the disk has been written (for tests). */
     fun flushForTest() {

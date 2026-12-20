@@ -32,7 +32,26 @@ class DownloadSink(private val ctx: Context, private val place: String) {
             }
         } ?: throw IOException("Could not list the download folder")
     }
-    private fun file(handle: String) = File(requireNotNull(Uri.parse(handle).path))
+    private fun local(path: File): File {
+        if (!DownloadDestination.confined(File(place), path)) throw IOException("Outside download folder")
+        return path
+    }
+
+    private fun file(handle: String): File {
+        val uri = Uri.parse(handle)
+        if (uri.scheme != "file") throw IOException("Invalid download handle")
+        return local(File(requireNotNull(uri.path)))
+    }
+
+    private fun document(handle: String): Uri {
+        val uri = Uri.parse(handle)
+        val base = Uri.parse(place)
+        if (uri.scheme != "content" || uri.authority != base.authority ||
+            DocumentsContract.getTreeDocumentId(uri) != DocumentsContract.getTreeDocumentId(base) ||
+            DocumentsContract.getDocumentId(uri) == DocumentsContract.getTreeDocumentId(base))
+            throw IOException("Outside download tree")
+        return uri
+    }
 
     fun present(): Boolean = runCatching {
         if (tree) {
@@ -51,6 +70,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
 
     fun create(relative: String, partial: Boolean): String {
         val names = relative.split('/')
+        if (names.any { it.isBlank() || it == "." || it == ".." }) throw IOException("Invalid download path")
         val leaf = names.last()
         if (tree) {
             var dir = root()
@@ -78,7 +98,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
                 return created.toString()
             }
         } else {
-            val dir = File(place, names.dropLast(1).joinToString("/"))
+            val dir = local(File(place, names.dropLast(1).joinToString("/")))
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create the download folder")
             for (index in 0..999) {
                 val target = File(dir, numbered(leaf, index))
@@ -91,11 +111,12 @@ class DownloadSink(private val ctx: Context, private val place: String) {
     /** Moves/renames [from] into [relative] when supported on the same volume/directory; returns null when a copy is needed. */
     fun move(from: String, relative: String): String? {
         val names = relative.split('/')
+        if (names.any { it.isBlank() || it == "." || it == ".." }) throw IOException("Invalid download path")
         val leaf = names.last()
         if (!tree) {
             val src = runCatching { file(from) }.getOrNull() ?: return null
             if (!src.exists()) return null
-            val dir = File(place, names.dropLast(1).joinToString("/"))
+            val dir = local(File(place, names.dropLast(1).joinToString("/")))
             if (!dir.isDirectory && !dir.mkdirs()) return null
             for (index in 0..999) {
                 val target = File(dir, numbered(leaf, index))
@@ -120,12 +141,12 @@ class DownloadSink(private val ctx: Context, private val place: String) {
                 dir = DocumentsContract.buildDocumentUriUsingTree(dir, existing.first)
             }
             val existing = children(dir)
-            val fromId = DocumentsContract.getDocumentId(Uri.parse(from))
+            val fromId = DocumentsContract.getDocumentId(document(from))
             if (existing.values.none { it.first == fromId }) return null
             for (index in 0..999) {
                 val name = numbered(leaf, index)
                 if (name in existing) continue
-                val renamed = DocumentsContract.renameDocument(resolver, Uri.parse(from), name) ?: return null
+                val renamed = DocumentsContract.renameDocument(resolver, document(from), name) ?: return null
                 return renamed.toString()
             }
             null
@@ -139,14 +160,14 @@ class DownloadSink(private val ctx: Context, private val place: String) {
     }
 
     fun lengthOrNull(handle: String): Long? =
-        if (tree) resolver.query(Uri.parse(handle), arrayOf(Document.COLUMN_SIZE), null, null, null)
+        if (tree) resolver.query(document(handle), arrayOf(Document.COLUMN_SIZE), null, null, null)
             ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
         else file(handle).let { if (it.exists()) it.length() else 0L }
 
     fun length(handle: String): Long = lengthOrNull(handle) ?: 0L
 
     private fun output(handle: String, append: Boolean) =
-        if (tree) ctx.contentResolver.openOutputStream(Uri.parse(handle), if (append) "wa" else "wt")
+        if (tree) ctx.contentResolver.openOutputStream(document(handle), if (append) "wa" else "wt")
             ?: throw IOException("Could not write to the download document")
         else java.io.FileOutputStream(file(handle), append)
 
@@ -171,7 +192,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
     }
 
     fun copy(from: String, to: String, still: () -> Boolean): Long {
-        val input = (if (tree) ctx.contentResolver.openInputStream(Uri.parse(from)) else file(from).inputStream())
+        val input = (if (tree) ctx.contentResolver.openInputStream(document(from)) else file(from).inputStream())
             ?: throw IOException("Could not read the partial download")
         return input.use { source ->
             output(to, false).use copy@{ target ->
@@ -189,7 +210,7 @@ class DownloadSink(private val ctx: Context, private val place: String) {
     }
 
     fun delete(handle: String) {
-        if (tree) DocumentsContract.deleteDocument(resolver, Uri.parse(handle)) else file(handle).delete()
+        if (tree) DocumentsContract.deleteDocument(resolver, document(handle)) else file(handle).delete()
     }
 }
 

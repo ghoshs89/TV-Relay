@@ -27,8 +27,7 @@ class DownloadPlacesTest {
     @Test fun theChosenPlaceWinsOtherwiseTheFirstDrive() {
         assertEquals(nas, DownloadPlaces.pick(listOf(usb, nas), nas.path))
         assertEquals(usb, DownloadPlaces.pick(listOf(usb, nas), ""))
-        // The setting names a drive that is gone: fall back rather than fail.
-        assertEquals(usb, DownloadPlaces.pick(listOf(usb), "/storage/GONE/files"))
+        assertNull(DownloadPlaces.pick(listOf(usb), "/storage/GONE/files"))
         assertNull(DownloadPlaces.pick(emptyList(), ""))
     }
 
@@ -40,7 +39,23 @@ class DownloadPlacesTest {
     @Test fun theOwnStorageSettingIsNotUsedOnATvWhenADriveIsThere() {
         // An old setting that named the TV's own storage must not send a new download there.
         val allowed = DownloadPlaces.allowed(true, listOf(own, usb))
-        assertEquals(usb, DownloadPlaces.pick(allowed, own.path))
+        assertNull(DownloadPlaces.pick(allowed, own.path))
+    }
+
+    @Test fun usbSubfoldersCannotEscapeOrFollowSymlinks() {
+        val drive = usb.copy(path = tmp.newFolder("drive").absolutePath)
+        val roots = listOf(drive)
+        val root = DownloadDestination.resolve(roots, "") as DownloadDestination.Local
+        val shows = requireNotNull(root.child("Shows", create = true))
+        assertEquals(root, shows.parent())
+        assertNull(root.parent())
+        assertEquals(shows, DownloadDestination.resolve(roots, shows.path))
+        assertNull(root.child("../escape", create = true))
+        assertNull(DownloadDestination.resolve(roots, shows.path + "/.."))
+        java.nio.file.Files.createSymbolicLink(root.directory.resolve("link").toPath(), tmp.root.toPath())
+        assertNull(root.child("link"))
+        assertEquals(listOf(shows), root.children())
+        assertNull(DownloadDestination.resolve(emptyList(), shows.path))
     }
 
     @Test fun aPartFileInAFolderGrowsByAppending() {

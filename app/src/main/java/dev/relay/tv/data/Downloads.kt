@@ -164,11 +164,12 @@ object DownloadPlaces {
     fun allowed(isTv: Boolean, places: List<DownloadPlace>): List<DownloadPlace> =
         if (isTv) places.filter { it.removable || it.isFolderPick } else places
 
-    /** The place the setting names if it is allowed, else the first allowed one; null when there is none. */
+    /** Display only. A missing explicit destination must never silently redirect to another drive. */
     fun pick(allowed: List<DownloadPlace>, setting: String): DownloadPlace? =
-        allowed.firstOrNull { it.path == setting } ?: allowed.firstOrNull { !it.isFolderPick } ?: allowed.firstOrNull()
+        if (setting.isEmpty()) allowed.firstOrNull() else allowed.firstOrNull { it.path == setting ||
+            (!it.isFolderPick && setting.startsWith(it.path + "/")) }
 
-    const val NO_DRIVE = "Connect a USB drive or choose a network folder in Settings → Library & guide → Downloads."
+    const val NO_DRIVE = "Connect a writable USB drive and refresh storage."
     const val NOT_CONNECTED = "Drive not connected"
 }
 

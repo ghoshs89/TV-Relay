@@ -146,6 +146,46 @@ class DownloadsAndMarksDeviceTest {
         }
     }
 
+    @Test fun tvRequiresRemovableStorageAndWritesToSelectedSubfolder() {
+        org.junit.Assume.assumeTrue(app.isTv())
+        configure()
+        DownloadCenter.allowOwnStorageForTest = false
+        val original = app.store.settings.downloadDir
+        val own = dev.relay.tv.data.DownloadPlace(app.filesDir.path, "Internal", 1_000_000_000)
+        val fixture = java.io.File(requireNotNull(app.getExternalFilesDir(null)), "fixture-${java.util.UUID.randomUUID()}")
+        val key = "movie:100001"
+        val request = listOf(Download(key = key, kind = "movie", title = "Demo film", streamId = "100001", ext = "ts"))
+        try {
+            DownloadCenter.volumesForTest = listOf(own)
+            instrumentation.runOnMainSync {
+                DownloadCenter.remove(key)
+                app.store.settings = app.store.settings.copy(downloadDir = own.path)
+                assertEquals(DownloadCenter.Start.NO_DRIVE, DownloadCenter.enqueue(app, request))
+            }
+            assertTrue(DownloadCenter.places(app).isEmpty())
+            val folder = fixture.resolve("Shows")
+            assertTrue(folder.mkdirs())
+            DownloadCenter.volumesForTest = listOf(own, own.copy(path = fixture.path, removable = true))
+            instrumentation.runOnMainSync {
+                app.store.settings = app.store.settings.copy(downloadDir = folder.path)
+                assertEquals(DownloadCenter.Start.QUEUED, DownloadCenter.enqueue(app, request))
+            }
+            val deadline = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < deadline && DownloadCenter.get(key)?.active == true) Thread.sleep(250)
+            val saved = requireNotNull(DownloadCenter.ready(key))
+            assertEquals(folder.path, saved.dir)
+            assertTrue(java.io.File(requireNotNull(android.net.Uri.parse(saved.uri!!).path)).length() > 0)
+        } finally {
+            instrumentation.runOnMainSync {
+                DownloadCenter.remove(key)
+                app.store.settings = app.store.settings.copy(downloadDir = original)
+            }
+            DownloadCenter.flushForTest()
+            DownloadCenter.volumesForTest = null
+            fixture.deleteRecursively()
+        }
+    }
+
     @Test fun aFilmDownloadsAndItsFileIsThere() {
         configure()
         val key = "movie:100001"

@@ -159,10 +159,10 @@ class DownloadService : Service() {
         val ctx = applicationContext
         fun allowed() = transfer.stop == null && !stopFlag.get() && DownloadCenter.accountId() == first.accountId
         if (!allowed()) return
-        val place = first.dir.ifEmpty { DownloadCenter.target(ctx, app.store.settings.downloadDir).orEmpty() }
-        if (place.isEmpty()) {
+        val place = DownloadCenter.target(ctx, first.dir.ifEmpty { app.store.settings.downloadDir })
+        if (place == null) {
             DownloadCenter.update(id) {
-                if (it.state == Download.QUEUED) it.copy(state = Download.PAUSED, error = DownloadPlaces.NO_DRIVE) else it
+                if (it.state == Download.QUEUED) it.copy(state = Download.PAUSED, error = if (first.dir.isEmpty()) DownloadPlaces.NO_DRIVE else DownloadPlaces.NOT_CONNECTED) else it
             }
             return
         }
