@@ -56,7 +56,7 @@ class SmbPlayback internal constructor(req: PlayRequest) {
 /** One positioned read at a time. The cursor advances only for bytes delivered to Media3. */
 @OptIn(UnstableApi::class)
 internal class SmbReadWindow(private val connect: () -> SmbReader) : Closeable {
-    private val buffer = ByteArray(256 * 1024)
+    private val buffer = ByteArray(SmbClient.READ_BUFFER_SIZE)
     private var file: SmbReader? = null
     private var offset = 0
     private var buffered = 0
@@ -156,18 +156,21 @@ internal class SmbDataSource(private val openReader: (String) -> SmbReader) : Ba
 
 /** Route before HTTP header resolution. Keep the read buffer out of ordinary web requests. */
 @OptIn(UnstableApi::class)
-internal class SmbRoutingSource(private val web: DataSource, private val access: SmbPlayback?) : DataSource {
+internal class SmbRoutingSource(private val web: DataSource, private val openReader: ((String) -> SmbReader)?) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
+    private var smb: SmbDataSource? = null
     private var selected: DataSource? = null
     override fun addTransferListener(listener: TransferListener) {
         listeners.add(listener)
         web.addTransferListener(listener)
-        (selected as? SmbDataSource)?.addTransferListener(listener)
+        smb?.addTransferListener(listener)
     }
     override fun open(dataSpec: DataSpec): Long {
+        close()
         val source = when (dataSpec.uri.scheme?.lowercase()) {
-            "relay-smb" -> SmbDataSource((access ?: throw SmbFailure(SmbError.SECURITY))::open).also { source ->
+            "relay-smb" -> smb ?: SmbDataSource(openReader ?: throw SmbFailure(SmbError.SECURITY)).also { source ->
                 listeners.forEach(source::addTransferListener)
+                smb = source
             }
             "smb" -> throw SmbFailure(SmbError.SECURITY)
             else -> web

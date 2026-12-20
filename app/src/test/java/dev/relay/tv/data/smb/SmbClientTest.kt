@@ -2,7 +2,6 @@ package dev.relay.tv.data.smb
 
 import com.hierynomus.mssmb2.SMB2Dialect
 import com.hierynomus.mssmb2.SMBApiException
-import com.hierynomus.security.jce.JceSecurityProvider
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.InetAddress
@@ -22,7 +21,9 @@ class SmbClientTest {
 
     @Test fun configAndNegotiatedPolicy() {
         val cfg = SmbClient.config(ip("192.168.1.1"))
-        assertTrue(cfg.securityProvider is JceSecurityProvider)
+        assertTrue(cfg.securityProvider is SmbSecurityProvider)
+        assertEquals(256 * 1024, cfg.readBufferSize)
+        assertEquals(128 * 1024, cfg.writeBufferSize)
         assertTrue(cfg.isSigningRequired && cfg.isSigningEnabled && !cfg.isEncryptData && !cfg.isDfsEnabled)
         assertEquals(setOf("SMB_3_1_1", "SMB_3_0_2", "SMB_3_0", "SMB_2_1"), cfg.supportedDialects.map { it.name }.toSet())
         val signed = SmbClient.Security(SMB2Dialect.SMB_2_1, true, false)
@@ -31,6 +32,16 @@ class SmbClientTest {
         assertThrows(SmbFailure::class.java) { SmbClient.checkSecurity(signed.copy(signingRequired = false), false) }
         SmbClient.checkSecurity(SmbClient.Security(SMB2Dialect.SMB_3_1_1, false, true), true)
         assertThrows(IllegalArgumentException::class.java) { SmbTarget("server", "share", "Guest", "") }
+    }
+
+    @Test fun onlyNewFolderComponentsAreOpenedRelativeToLockedParent() {
+        assertEquals(listOf("TV", "TV\\Saved"), SmbClient.folderPaths("", "TV/Saved"))
+        assertEquals(listOf("TV\\Saved\\Relay", "TV\\Saved\\Relay\\Movies"),
+            SmbClient.folderPaths("TV/Saved", "Relay/Movies"))
+        assertEquals(listOf("Relay", "Relay\\Movies"), SmbClient.folderPaths("", "Relay/Movies"))
+        assertTrue(SmbClient.folderPaths("TV/Saved", "").isEmpty())
+        assertThrows(SmbFailure::class.java) { SmbClient.folderPaths("TV/Saved", "Relay/../Other") }
+        assertThrows(SmbFailure::class.java) { SmbClient.folderPaths("TV/..", "Relay") }
     }
 
     @Test fun encryptionIsExplicitAndSetupDenialSuggestsSecuritySettings() {

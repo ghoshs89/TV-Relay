@@ -287,7 +287,8 @@ object PlaybackSources {
             val headers = headersFor(spec.uri.toString())
             if (headers.isEmpty()) spec else spec.withAdditionalHeaders(headers)
         }
-        val routed = DataSource.Factory { SmbRoutingSource(web.createDataSource(), downloads) }
+        val openReader = downloads?.let { it::open }
+        val routed = DataSource.Factory { SmbRoutingSource(web.createDataSource(), openReader) }
         return DefaultDataSource.Factory(context.applicationContext, routed)
     }
 

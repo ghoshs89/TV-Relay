@@ -115,8 +115,7 @@ internal class SmbDownloadSink(
             try {
                 val (disk, _) = SmbClient.connect(target, resources)
                 val sink = SmbDownloadSink(dest, download, DiskFiles(disk, target, readOnly = true))
-                val path = listOf(target.subfolder, sink.folder).filter { it.isNotEmpty() }.joinToString("/")
-                SmbClient.lockFolder(resources, disk, path)
+                SmbClient.lockFolder(resources, disk, sink.folder, lockedParent = target.subfolder)
                 val file = resources.keep(sink.reader())
                 object : SmbReader by file {
                     override fun close() = resources.close()
@@ -132,9 +131,10 @@ internal class SmbDownloadSink(
             val target = store.validated(dest.id) ?: throw SmbFailure(SmbError.SECURITY)
             return SmbClient.use(target) { disk, _ ->
                 val sink = SmbDownloadSink(dest, download, DiskFiles(disk, target))
-                val path = listOf(target.subfolder, sink.folder).filter { it.isNotEmpty() }.joinToString("/")
-                val depth = if (target.subfolder.isEmpty()) 0 else target.subfolder.count { it == '/' } + 1
-                SmbClient.withinFolder(disk, path, if (create) depth else Int.MAX_VALUE) { block(sink) }
+                SmbClient.Resources().use { resources ->
+                    SmbClient.lockFolder(resources, disk, sink.folder, lockedParent = target.subfolder, create = create)
+                    block(sink)
+                }
             }
         }
     }

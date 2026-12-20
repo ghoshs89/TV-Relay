@@ -6,7 +6,6 @@ import com.hierynomus.mssmb2.SMB2CreateOptions
 import com.hierynomus.mssmb2.SMB2Dialect
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
-import com.hierynomus.security.jce.JceSecurityProvider
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -121,11 +120,13 @@ internal object SmbClient {
 
     private val dialects = listOf(SMB2Dialect.SMB_3_1_1, SMB2Dialect.SMB_3_0_2, SMB2Dialect.SMB_3_0, SMB2Dialect.SMB_2_1)
 
+    const val READ_BUFFER_SIZE = 256 * 1024
+
     internal fun config(ip: InetAddress, requireEncryption: Boolean = false): SmbConfig = SmbConfig.builder()
-        .withSecurityProvider(JceSecurityProvider()).withSocketFactory(Pinned(ip))
+        .withSecurityProvider(SmbSecurityProvider()).withSocketFactory(Pinned(ip))
         .withDialects(dialects).withSigningEnabled(true).withSigningRequired(true)
         .withEncryptData(requireEncryption).withDfsEnabled(false).withMultiProtocolNegotiate(false)
-        .withDirectoryLeasingEnabled(false).withBufferSize(128 * 1024)
+        .withDirectoryLeasingEnabled(false).withBufferSize(128 * 1024).withReadBufferSize(READ_BUFFER_SIZE)
         .withTimeout(15, TimeUnit.SECONDS).withSoTimeout(30, TimeUnit.SECONDS).build()
 
     internal fun checkSecurity(security: Security, requireEncryption: Boolean) {
@@ -188,22 +189,23 @@ internal object SmbClient {
         share to security
     }
 
-    fun <T> withinFolder(disk: DiskShare, folder: String, createFrom: Int, block: () -> T): T =
-        Resources().use { resources ->
-            lockFolder(resources, disk, folder, createFrom)
-            block()
-        }
+    // The parent is already locked by connect(). Only open the additional relative components.
+    internal fun folderPaths(parent: String, folder: String): List<String> {
+        val base = if (parent.isEmpty()) emptyList() else parent.split('/')
+        val extra = if (folder.isEmpty()) emptyList() else folder.split('/')
+        val all = base + extra
+        if (all.size > 36 || !all.all(::safeSegment)) throw SmbFailure(SmbError.SECURITY)
+        return (base.size until all.size).map { all.take(it + 1).joinToString("\\") }
+    }
 
     // Hold each component without following reparse points or granting delete sharing.
-    fun lockFolder(resources: Resources, disk: DiskShare, folder: String, createFrom: Int = Int.MAX_VALUE) {
-        if (folder.isEmpty()) return
-        val segments = folder.split('/')
-        if (segments.size > 36 || !segments.all(::safeSegment)) throw SmbFailure(SmbError.SECURITY)
-        for (index in segments.indices) {
-            val path = segments.take(index + 1).joinToString("\\")
+    fun lockFolder(
+        resources: Resources, disk: DiskShare, folder: String, lockedParent: String = "", create: Boolean = false,
+    ) {
+        for (path in folderPaths(lockedParent, folder)) {
             val dir = resources.keep(disk.openDirectory(path, setOf(AccessMask.FILE_READ_ATTRIBUTES), null,
                 setOf(SMB2ShareAccess.FILE_SHARE_READ, SMB2ShareAccess.FILE_SHARE_WRITE),
-                if (index >= createFrom) SMB2CreateDisposition.FILE_OPEN_IF else SMB2CreateDisposition.FILE_OPEN,
+                if (create) SMB2CreateDisposition.FILE_OPEN_IF else SMB2CreateDisposition.FILE_OPEN,
                 setOf(SMB2CreateOptions.FILE_OPEN_REPARSE_POINT)))
             if (dir.fileInformation.basicInformation.fileAttributes and 0x400L != 0L) throw SmbFailure(SmbError.SECURITY)
         }

@@ -100,12 +100,16 @@ data class Download(
 
 /** Where downloads are written and what the files are called. Pure, so it can be tested. */
 object DownloadNames {
-    private val bad = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
+    private val bad = Regex("""[\\/:*?"<>|\p{Cc}]""")
+
+    private val whitespace = Regex("""[\s\p{Z}]+""")
 
     /** A name safe on every file system Android might put the folder on. */
-    fun clean(s: String): String = s.replace(bad, " ").replace(Regex("\\s+"), " ").trim().trim('.').take(80).ifBlank { "Untitled" }
+    fun clean(s: String): String = s.replace(bad, " ").replace(whitespace, " ")
+        .take(80).trim { it <= ' ' || it == '.' }.ifBlank { "Untitled" }
 
-    fun extension(ext: String): String = ext.trim().trimStart('.').lowercase().filter { it.isLetterOrDigit() }.ifBlank { "mp4" }
+    fun extension(ext: String): String = ext.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
+        .take(12).takeUnless { it.isBlank() || it == "part" } ?: "mp4"
 
     /** A chosen copy's container, from its file name ("….2160p.DV.mkv" → "mkv"); [fallback] when it doesn't say. */
     fun extensionOf(fileName: String?, fallback: String): String {

@@ -5,13 +5,14 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hierynomus.security.jce.JceSecurityProvider
 import dev.relay.tv.data.Download
 import dev.relay.tv.data.DownloadDestination
 import dev.relay.tv.data.smb.*
-import dev.relay.tv.player.SmbDataSource
+import dev.relay.tv.player.SmbRoutingSource
 import dev.relay.tv.player.SmbPlayback
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,6 +34,7 @@ class SmbIntegrationTest {
             file = "Relay/Movies/Film (2026).mkv")
         var offline = false
         var opens = 0
+        var readBuffer: ByteArray? = null
         val files = object : SmbFiles {
             override fun freeBytes() = Long.MAX_VALUE
             override fun open(name: String, create: Boolean): RemoteFile? {
@@ -47,6 +49,8 @@ class SmbIntegrationTest {
                     override val index = android.system.Os.stat(path.absolutePath).st_ino
                     override val length = file.length()
                     override fun read(position: Long, bytes: ByteArray, count: Int): Int {
+                        assertEquals(256 * 1024, bytes.size)
+                        if (readBuffer == null) readBuffer = bytes else assertSame(readBuffer, bytes)
                         if (offline) {
                             offline = false
                             throw SmbFailure(SmbError.OFFLINE)
@@ -86,7 +90,8 @@ class SmbIntegrationTest {
             assertTrue(root.resolve(d.file).isFile)
             val done = d.copy(state = Download.DONE, uri = final, bytes = data.size.toLong())
             val url = SmbPlayback.playbackUri(done)
-            val source = SmbDataSource { token ->
+            val source = SmbRoutingSource(ByteArrayDataSource(byteArrayOf(3))) { token ->
+                assertEquals(0, opens)
                 assertEquals("relay-smb://download/${d.localId}", token)
                 SmbDownloadSink(dest, done, files).reader()
             }
@@ -99,10 +104,14 @@ class SmbIntegrationTest {
                 assertEquals(data.size - n, source.read(out, n, out.size - n))
                 assertEquals(C.RESULT_END_OF_INPUT, source.read(out, 0, 1))
                 assertArrayEquals(data, out)
-                source.close()
+                // Direct reopen must close the previous reader and keep its allocated read window.
                 assertEquals(101L, source.open(spec.subrange(779L, 101L)))
                 assertEquals(101, source.read(out, 0, out.size))
                 assertArrayEquals(data.copyOfRange(779, 880), out.copyOf(101))
+                source.close()
+                assertEquals(1L, source.open(spec.subrange(10L, 1L)))
+                assertEquals(1, source.read(out, 0, 1))
+                assertEquals(data[10], out[0])
             } finally { source.close() }
             assertEquals(0, opens)
         } finally { root.deleteRecursively() }
@@ -135,5 +144,16 @@ class SmbIntegrationTest {
             if (algorithm.startsWith("HMAC")) assertTrue(algorithm, available)
         }
         assertEquals(16, jce.getDigest("MD4").digest().size)
+        val configured = SmbClient.config(java.net.InetAddress.getByName("192.168.1.2")).securityProvider
+        val mac = configured.getMac("AesCmac")
+        Log.i("RelayJceTest", "SMBJ AesCmac implementation=${mac.javaClass.simpleName}")
+        fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        mac.init(hex("2b7e151628aed2a6abf7158809cf4f3c"))
+        assertArrayEquals(hex("bb1d6929e95937287fa37d129b756746"), mac.doFinal())
+        val message = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411")
+        mac.update(message, 0, 16)
+        mac.update(message[16])
+        mac.update(message, 17, 23)
+        assertArrayEquals(hex("dfa66747de9ae63030ca32611497c827"), mac.doFinal())
     }
 }
