@@ -529,7 +529,7 @@ class AddonClient(client: OkHttpClient) {
                 resourceNames
             }
             val resource = resources.filterIsInstance<JsonObject>().firstOrNull { it["name"].str() == "subtitles" }
-            val metadataOnly = !streams && !subtitles && catalogs.isEmpty() && finalResources.any { it == "meta" || it == "catalog" }
+            val metadataOnly = !streams && finalResources.any { it == "meta" || it == "catalog" }
             val hints = o["behaviorHints"] as? JsonObject
             val configurable = hints?.get("configurable")?.flag() == true
             val configurationRequired = hints?.get("configurationRequired")?.flag() == true
