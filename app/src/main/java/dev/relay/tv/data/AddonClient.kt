@@ -318,12 +318,24 @@ class AddonClient(client: OkHttpClient) {
         const val DUCK_TOOLS_URL = "https://duck-tools.pages.dev/"
 
         private val MANIFEST_SUFFIX = Regex("(?i)/manifest\\.json$")
-        // Debrid service short names add-ons put in their stream names.
-        private const val SERVICES = "tb|trb|torbox|rd|ad|pm|dl|ed|oc|pkp|eb"
-        /** Not yet cached: `[TB download]`, `[TB⏳]`, `⏳`, `⬇`, "Uncached", "Not cached", "Download to TorBox". */
-        private val UNCACHED_MARKERS = Regex("(?i)⏳|⌛|⬇|📥|\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:$SERVICES)\\s*(?:download|dl|⏳|⬇)[^\\]]*\\]|\\bdownload\\s+to\\b|\\bneeds?\\s+download\\b")
-        /** Cached: `[TB+]`, `TB+`, `[TB⚡]`, `⚡`, "Instant", "Cached". */
-        private val CACHED_MARKERS = Regex("(?i)⚡|\\[\\s*(?:$SERVICES)\\s*(?:\\+|⚡)\\s*\\]|(?<![a-z])(?:$SERVICES)\\+|\\binstant\\b|(?<!un)(?<!not )(?<!not-)(?<!not_)(?<!not\\.)\\bcached\\b")
+        // Debrid service short names add-ons put in their stream names (no bare `en` to avoid `[EN+]` language tags).
+        private const val SERVICES = "tb|trb|torbox|rd|ad|pm|dl|ed|oc|pkp|eb|easynews|nzb|usenet"
+        /**
+         * Explicit uncached markers: `⏳`, `⌛`, `❌`, `🔴`, `[TB download]`, `[TB⏳]`, "Uncached", "Not cached",
+         * "Download to TorBox", and `⬇`/`📥` when not used as a file-size icon (e.g. `📥: 14.2 GB`, `⬇ 450 MB`).
+         */
+        private val UNCACHED_MARKERS = Regex(
+            "(?i)⏳|⌛|❌|🔴|(?:⬇|📥)(?!\\s*:?\\s*\\d+(?:\\.\\d+)?\\s*(?:[kmgt]?i?b|mbps|kbps|gbps)\\b)|" +
+                "\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:$SERVICES|en)\\s*(?:download|dl|⏳|⬇|❌)[^\\]]*\\]|" +
+                "\\bdownload\\s+to\\b|\\bneeds?\\s+download\\b",
+        )
+        /** Strong cached markers: `[TB+]`, `TB+`, `[TB⚡]`, `[EN ⚡]`, `⚡`, "Instant", "Cached". */
+        private val STRONG_CACHED_MARKERS = Regex(
+            "(?i)⚡|\\[\\s*(?:$SERVICES)\\s*(?:\\+|⚡|✅|✔)\\s*\\]|\\[\\s*en\\s*⚡\\s*\\]|" +
+                "(?<![a-z])(?:$SERVICES)\\+|\\binstant\\b|(?<!un)(?<!not )(?<!not-)(?<!not_)(?<!not\\.)\\bcached\\b",
+        )
+        /** Generic positive checkmarks used by some AIOStreams templates; explicit uncached markers take precedence. */
+        private val SOFT_CACHED_MARKERS = Regex("✅|✔️|✔|🟢")
         /** A 40-hex torrent hash as its own path segment of a link (Torrentio, MediaFusion resolve links). */
         private val HASH_IN_PATH = Regex("(?i)(?:^|/)([0-9a-f]{40})(?:/|$)")
 
@@ -498,18 +510,22 @@ class AddonClient(client: OkHttpClient) {
         }
 
         /**
-         * Whether an add-on's link is cached on TorBox, from what the add-on writes in the stream's name and title,
-         * with the reason. A link that says neither is [Source.Readiness.UNVERIFIED], never guessed as ready; so is
-         * one that says both. TorBox's own answer overrides this when the link's torrent hash is known.
+         * Whether an add-on's link is cached on TorBox, from structured hints or what the add-on writes in the stream's
+         * name and title/description. Explicit uncached markers take precedence over generic checkmarks (`✅`, `✔`, `🟢`),
+         * while conflicting strong cached + uncached markers return [Source.Readiness.UNVERIFIED].
          */
-        fun directState(name: String, title: String): Pair<Source.Readiness, String> {
+        fun directState(name: String, title: String, explicitCached: Boolean? = null): Pair<Source.Readiness, String> {
+            if (explicitCached == true) return Source.Readiness.READY to "add-on marked it cached"
+            if (explicitCached == false) return Source.Readiness.NEEDS_FETCH to "add-on marked it not cached"
             val text = "$name\n$title"
             val unc = UNCACHED_MARKERS.find(text)?.value?.trim()
-            val cac = CACHED_MARKERS.find(text)?.value?.trim()
+            val strongCac = STRONG_CACHED_MARKERS.find(text)?.value?.trim()
+            val softCac = SOFT_CACHED_MARKERS.find(text)?.value?.trim()
             return when {
-                unc != null && cac == null -> Source.Readiness.NEEDS_FETCH to "add-on marked it not cached ($unc)"
-                cac != null && unc == null -> Source.Readiness.READY to "add-on marked it cached ($cac)"
-                unc != null -> Source.Readiness.UNVERIFIED to "add-on gave mixed marks ($cac, $unc)"
+                unc != null && strongCac == null -> Source.Readiness.NEEDS_FETCH to "add-on marked it not cached ($unc)"
+                strongCac != null && unc == null -> Source.Readiness.READY to "add-on marked it cached ($strongCac)"
+                strongCac != null -> Source.Readiness.UNVERIFIED to "add-on gave mixed marks ($strongCac, $unc)"
+                softCac != null -> Source.Readiness.READY to "add-on marked it cached ($softCac)"
                 else -> Source.Readiness.UNVERIFIED to "add-on didn't say whether it is cached"
             }
         }
@@ -537,25 +553,36 @@ class AddonClient(client: OkHttpClient) {
             return rawAddonIdentity(canonical)
         }
 
+        private fun explicitBoolean(el: JsonElement?): Boolean? {
+            val p = el as? JsonPrimitive ?: return null
+            if (p is kotlinx.serialization.json.JsonNull) return null
+            return p.content.lowercase().toBooleanStrictOrNull()
+        }
+
         fun parseStreams(e: JsonElement, addonName: String, addonId: String = addonName): List<Source> {
             val list = e.at("streams").arr() ?: return emptyList()
             return list.mapIndexedNotNull { i, s ->
                 val o = s as? JsonObject ?: return@mapIndexedNotNull null
                 val hints = o["behaviorHints"] as? JsonObject
                 val name = o["name"].str().orEmpty()
-                val title = (o["title"].str() ?: o["description"].str()).orEmpty()
+                val rawTitle = o["title"].str().orEmpty()
+                val rawDesc = o["description"].str().orEmpty()
+                val primaryText = rawTitle.ifBlank { rawDesc }
+                val details = listOf(rawTitle, rawDesc).filter { it.isNotBlank() }.distinct().joinToString("\n")
                 val fileName = hints?.get("filename").str()
-                val size = hints?.get("videoSize").long()
-                val text = listOfNotNull(name, title, fileName).joinToString(" ")
+                val size = hints?.get("videoSize").long() ?: hints?.get("videoSize").str()?.toLongOrNull()
+                val text = listOfNotNull(name, details, fileName).joinToString(" ")
                 val traits = SourceParser.traits(text, size)
                 // Some add-ons (PenguPlay) pack search tags after "|^|"; they are for machines, not people.
-                val label = (fileName ?: title.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
+                val label = (fileName ?: primaryText.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
                     .substringBefore("|^|").trim().take(200)
-                val service = DebridService.detect(addonName, name, title)
+                val service = DebridService.detect(addonName, name, details)
                 val binge = hints?.get("bingeGroup").str()
                 val url = o["url"].str()
                 val hash = o["infoHash"].str()?.lowercase()?.takeIf { HASH.matches(it) }
-                val direct = directState(name, title)
+                val explicitCached = explicitBoolean((o["streamData"] as? JsonObject)?.get("cached"))
+                    ?: explicitBoolean(hints?.get("cached"))
+                val direct = directState(name, details, explicitCached)
                 when {
                     url != null && (url.startsWith("https://") || url.startsWith("http://")) -> Source(
                         id = "addon:$addonId:$i", origin = Source.Origin.ADDON, originName = addonName,
