@@ -123,6 +123,18 @@ class Tmdb(private val http: OkHttpClient, diskDir: java.io.File? = null) {
     /** What is already in RAM for a title (safe on the main thread); null when not yet loaded. */
     fun cached(tv: Boolean, tmdbId: String?, title: String, year: String? = null): Info? = cache[cacheKey(tv, tmdbId, title, year)]
 
+    /** Snapshot of in-memory IMDb -> TMDB IDs (zero disk I/O), keyed by `(tv, lowercase imdbId)`. */
+    fun cachedImdbToTmdb(): Map<Pair<Boolean, String>, String> = synchronized(cache) {
+        val out = HashMap<Pair<Boolean, String>, String>()
+        for ((k, info) in cache) {
+            val imdb = info.imdbId?.lowercase() ?: continue
+            val tmdb = validTmdbId(info.id) ?: continue
+            val tv = k.startsWith("tv:")
+            out[tv to imdb] = tmdb
+        }
+        out
+    }
+
     /** Cached filmography for a cast member (safe on the main thread). */
     fun cachedPerson(personId: String?, name: String): PersonCredits? {
         val id = validTmdbId(personId) ?: personNameToId[TitleVersions.normalize(name)] ?: return null

@@ -91,10 +91,10 @@ private enum class Edit { TMDB, RATINGS, AUDIO, SUBS, UA, XMLTV }
 
 private enum class SettingsPage(val title: String, val subtitle: String, val icon: ImageVector) {
     PLAYBACK("Playback & subtitles", "Auto-next, audio, subtitles, rewind", Icons.Filled.PlayArrow),
-    LIBRARY("Library & guide", "Languages, TMDB, MDBList, TorBox & add-ons", Icons.Filled.List),
+    LIBRARY("Library & guide", "Languages, TMDB, MDBList, Sources & add-ons", Icons.Filled.List),
     PROFILES("Profiles & parental controls", "Profiles, kids age limits, parent PIN", Icons.Filled.Person),
     ACCOUNT("Account & sync", "Playlist status, servers, device sync", Icons.Filled.AccountCircle),
-    STORAGE("Storage & performance", "Cache and download usage", RelayIcons.Storage),
+    STORAGE("Storage & downloads", "Cache, download location, and offline playback", RelayIcons.Storage),
     APPEARANCE("Appearance", "Start screen and display preferences", Icons.Filled.Star),
     BACKUP("Backup & phone", "Export, restore, library management", RelayIcons.Backup),
     ABOUT("About & diagnostics", "Updates, logs, library report", Icons.Filled.Info),
@@ -395,7 +395,84 @@ fun SettingsTab() {
                         }
                     }
                 }
-                SettingsPage.STORAGE -> item { StorageSettings(kidsLocked) }
+                SettingsPage.STORAGE -> {
+                    item { StorageSettings(kidsLocked) }
+                    item { Section("Downloads") }
+                    item {
+                        val ctx = LocalContext.current
+                        // Reading each drive's free space touches the disk: done off the screen thread, so moving
+                        // through Settings on a slow TV stick never waits on it.
+                        val places by produceState<List<dev.relay.tv.data.DownloadPlace>?>(null, s.downloadDir, driveTick) {
+                            value = withContext(Dispatchers.IO) { dev.relay.tv.data.DownloadCenter.places(ctx, s.downloadDir) }
+                        }
+                        val list = places
+                        val chosen = list?.let { dev.relay.tv.data.DownloadPlaces.pick(it, s.downloadDir) }
+                        Setting(
+                            "Where downloads are saved",
+                            when {
+                                list == null -> "Looking at the drives…"
+                                chosen == null && isTv -> "Choose a USB drive or add an SMB network folder."
+                                chosen == null -> "Select to connect a drive or refresh storage."
+                                else -> chosen.label + (if (isTv && s.downloadDir.startsWith(chosen.path + "/")) " · " + s.downloadDir.substringAfterLast('/') else "") +
+                                    (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +
+                                    if (list.size > 1) " · Select to switch" else ""
+                            },
+                            kidsLocked,
+                        ) {
+                            if (isTv) storageOpen = true
+                            else if (list != null && list.size > 1) {
+                                val next = list[(list.indexOf(chosen) + 1) % list.size]
+                                store.settings = store.settings.copy(downloadDir = next.path)
+                            } else driveTick++
+                        }
+                    }
+                    if (!isTv && current?.kids == false) item {
+                        Setting("Set up a TV network folder", "Send SMB credentials using a matching code", kidsLocked) {
+                            gate.run("Parent PIN to set up a network folder") { sendSmb = true }
+                        }
+                    }
+                    if (canPickFolder) {
+                        item {
+                            Setting(
+                                "Choose a folder for downloads",
+                                folderNote
+                                    ?: if (dev.relay.tv.data.DownloadSinks.isTree(s.downloadDir)) "Using a chosen folder · Select to choose another"
+                                    else "A network drive or any folder your file manager shows",
+                                kidsLocked,
+                            ) {
+                                if (!app.isTv()) runCatching { pickFolder.launch(null) }.onFailure {
+                                    folderNote = "Folder picker unavailable. Choose a connected drive instead."
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Setting("Pause downloads while watching", if (s.downloadPauseWhileWatching) "On" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadPauseWhileWatching = !s.downloadPauseWhileWatching)
+                        }
+                    }
+                    item {
+                        Setting("Download on Wi-Fi only", if (s.downloadWifiOnly) "On (waits on mobile data)" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadWifiOnly = !s.downloadWifiOnly)
+                        }
+                    }
+                    item {
+                        Setting("Delete a download after I've watched it", if (s.downloadDeleteWatched) "On" else "Off", kidsLocked) {
+                            store.settings = s.copy(downloadDeleteWatched = !s.downloadDeleteWatched)
+                        }
+                    }
+                    item {
+                        val n = dev.relay.tv.data.DownloadCenter.list().size
+                        val subtitle = when {
+                            current?.kids == true -> "View available downloads"
+                            n == 0 -> "Nothing downloaded yet"
+                            else -> "$n title${if (n == 1) "" else "s"} · ${String.format(java.util.Locale.US, "%.1f", dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB"
+                        }
+                        Setting("Open downloads", subtitle, false) {
+                            dev.relay.tv.ui.Dest.DOWNLOADS.open(app.ui)
+                        }
+                    }
+                }
                 SettingsPage.PLAYBACK -> {
                     item {
                         val returning = restore == SettingsPage.ADVANCED
@@ -541,21 +618,21 @@ fun SettingsTab() {
                     }
                     item {
                         Setting(
-                            "TorBox and add-ons (optional)",
+                            "Sources & add-ons (optional)",
                             when {
-                                s.torboxKey.isBlank() && s.addonUrls.isEmpty() -> "Not set · better copies of your films and series"
+                                s.torboxKey.isBlank() && s.addonUrls.isEmpty() -> "Not set · streams, catalogs, and subtitles"
                                 else -> listOfNotNull(if (s.torboxKey.isNotBlank()) "TorBox signed in" else null, if (s.addonUrls.isNotEmpty()) "${s.addonUrls.size} add-on(s)" else null).joinToString(" · ")
                             },
                             kidsLocked,
-                        ) { gate.run("Parent PIN for TorBox and add-ons") { torboxOpen = true } }
+                        ) { gate.run("Parent PIN for Sources & add-ons") { torboxOpen = true } }
                     }
-                    if (s.ratingsKey.isNotBlank()) {
-                        item {
+                    item {
                         Setting("Set up sources with a phone", "Transfer add-ons and API keys over your local network", kidsLocked) {
                             gate.run("Parent PIN to set up sources") { phoneSources = true }
                         }
                     }
-                    item {
+                    if (s.ratingsKey.isNotBlank()) {
+                        item {
                             val who = dev.relay.tv.data.MdbProfile.pick(store.profiles, s.mdbSyncProfile)
                                 ?.let { id -> store.profiles.firstOrNull { it.id == id }?.name }
                             Setting(
@@ -575,81 +652,6 @@ fun SettingsTab() {
                             Setting("Scores on posters", if (s.posterScores) "On (titles you've opened)" else "Off", false) {
                                 store.settings = s.copy(posterScores = !s.posterScores)
                             }
-                        }
-                    }
-                    item { Section("Downloads") }
-                    item {
-                        val ctx = LocalContext.current
-                        // Reading each drive's free space touches the disk: done off the screen thread, so moving
-                        // through Settings on a slow TV stick never waits on it.
-                        val places by produceState<List<dev.relay.tv.data.DownloadPlace>?>(null, s.downloadDir, driveTick) {
-                            value = withContext(Dispatchers.IO) { dev.relay.tv.data.DownloadCenter.places(ctx, s.downloadDir) }
-                        }
-                        val list = places
-                        val chosen = list?.let { dev.relay.tv.data.DownloadPlaces.pick(it, s.downloadDir) }
-                        Setting(
-                            "Where downloads are saved",
-                            when {
-                                list == null -> "Looking at the drives…"
-                                chosen == null && isTv -> "Choose a USB drive or add an SMB network folder."
-                                chosen == null -> "Select to connect a drive or refresh storage."
-                                else -> chosen.label + (if (isTv && s.downloadDir.startsWith(chosen.path + "/")) " · " + s.downloadDir.substringAfterLast('/') else "") +
-                                    (if (chosen.freeBytes >= 0) " · ${String.format(java.util.Locale.US, "%.1f", chosen.freeBytes / 1e9)} GB free" else "") +
-                                    if (list.size > 1) " · Select to switch" else ""
-                            },
-                            kidsLocked,
-                        ) {
-                            if (isTv) storageOpen = true
-                            else if (list != null && list.size > 1) {
-                                val next = list[(list.indexOf(chosen) + 1) % list.size]
-                                store.settings = s.copy(downloadDir = next.path)
-                            } else driveTick++
-                        }
-                    }
-                    if (!isTv && current?.kids == false) item {
-                        Setting("Set up a TV network folder", "Send SMB credentials using a matching code", kidsLocked) {
-                            gate.run("Parent PIN to set up a network folder") { sendSmb = true }
-                        }
-                    }
-                    if (canPickFolder) {
-                        item {
-                            Setting(
-                                "Choose a folder for downloads",
-                                folderNote
-                                    ?: if (dev.relay.tv.data.DownloadSinks.isTree(s.downloadDir)) "Using a chosen folder · Select to choose another"
-                                    else "A network drive or any folder your file manager shows",
-                                kidsLocked,
-                            ) {
-                                if (!app.isTv()) runCatching { pickFolder.launch(null) }.onFailure {
-                                    folderNote = "Folder picker unavailable. Choose a connected drive instead."
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Setting("Pause downloads while watching", if (s.downloadPauseWhileWatching) "On" else "Off", kidsLocked) {
-                            store.settings = s.copy(downloadPauseWhileWatching = !s.downloadPauseWhileWatching)
-                        }
-                    }
-                    item {
-                        Setting("Download on Wi-Fi only", if (s.downloadWifiOnly) "On (waits on mobile data)" else "Off", kidsLocked) {
-                            store.settings = s.copy(downloadWifiOnly = !s.downloadWifiOnly)
-                        }
-                    }
-                    item {
-                        Setting("Delete a download after I've watched it", if (s.downloadDeleteWatched) "On" else "Off", kidsLocked) {
-                            store.settings = s.copy(downloadDeleteWatched = !s.downloadDeleteWatched)
-                        }
-                    }
-                    item {
-                        val n = dev.relay.tv.data.DownloadCenter.list().size
-                        val subtitle = when {
-                            current?.kids == true -> "View available downloads"
-                            n == 0 -> "Nothing downloaded yet"
-                            else -> "$n title${if (n == 1) "" else "s"} · ${String.format(java.util.Locale.US, "%.1f", dev.relay.tv.data.DownloadCenter.usedBytes() / 1e9)} GB"
-                        }
-                        Setting("Open downloads", subtitle, false) {
-                            dev.relay.tv.ui.Dest.DOWNLOADS.open(app.ui)
                         }
                     }
                     item { Section("Channels & guide") }

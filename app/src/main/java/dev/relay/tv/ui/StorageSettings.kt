@@ -228,10 +228,6 @@ internal fun StorageSettings(kidsLocked: Boolean) {
                     key = "storage:rebuild-catalog",
                 )
             }
-
-            PillButton("Manage downloads", {
-                Dest.DOWNLOADS.open(app.ui)
-            }, key = "storage:manage-downloads")
         }
 
         if (clearing) {

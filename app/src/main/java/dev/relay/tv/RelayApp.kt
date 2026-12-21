@@ -50,6 +50,8 @@ class RelayApp : Application(), ImageLoaderFactory {
     var cinemetaBase: okhttp3.HttpUrl = dev.relay.tv.data.Cinemeta.DEFAULT_BASE
     private val sourcesLookupDelegate = lazy { dev.relay.tv.data.SourcesLookup(torbox, addons, dev.relay.tv.data.Cinemeta(http, cinemetaBase)) }
     val sourcesLookup: dev.relay.tv.data.SourcesLookup by sourcesLookupDelegate
+    private val addonCatalogsDelegate = lazy { dev.relay.tv.data.StremioCatalogRailProvider(addons) }
+    val addonCatalogs: dev.relay.tv.data.StremioCatalogRailProvider by addonCatalogsDelegate
     lateinit var ratings: Ratings
     lateinit var mdbSync: dev.relay.tv.data.MdbSync
     lateinit var enricher: dev.relay.tv.data.MetadataEnricher
@@ -96,6 +98,7 @@ class RelayApp : Application(), ImageLoaderFactory {
         store = Store(this)
         store.onSourcesConfigChanged = {
             if (sourcesLookupDelegate.isInitialized()) sourcesLookup.clearCache()
+            if (addonCatalogsDelegate.isInitialized()) addonCatalogs.clearCache()
         }
         registerActivityLifecycleCallbacks(dev.relay.tv.data.FlushOnStop(store))
         store.addWatchNextRows()
@@ -370,6 +373,7 @@ class RelayApp : Application(), ImageLoaderFactory {
                 if (::catalog.isInitialized) catalog.clearGuideCache()
                 if (suggestionsDelegate.isInitialized()) suggestions.trimEpisodes()
                 if (sourcesLookupDelegate.isInitialized()) sourcesLookup.clearCache()
+                if (addonCatalogsDelegate.isInitialized()) addonCatalogs.clearCache()
                 ui.homeLibraryRows.clear()
             },
             clearHeavy = {

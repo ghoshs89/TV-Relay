@@ -47,18 +47,56 @@ import dev.relay.tv.data.AppLog
 import dev.relay.tv.data.NuvioImport
 import dev.relay.tv.data.SourcesForm
 import dev.relay.tv.data.SourcesIntake
+import dev.relay.tv.data.StremioCatalogRailProvider
 import dev.relay.tv.data.StremioImport
 import dev.relay.tv.data.TorBoxClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private enum class TorBoxSubDialog { SIGN_IN, ADD_ADDON, IMPORT_STREMIO, IMPORT_NUVIO }
 
+private enum class AddonSection(val title: String) {
+    STREAMS("Stream add-ons"),
+    CATALOGS("Catalog & recommendation add-ons"),
+    SUBTITLES("Subtitle add-ons"),
+    UNCHECKED("Unchecked / other"),
+}
+
+private data class AddonRowItem(
+    val idx: Int,
+    val base: String,
+    val id: String,
+    val host: String,
+    val meta: AddonMeta?,
+    val isDisabled: Boolean,
+    val section: AddonSection,
+)
+
+private const val ADDON_META_STALE_MS = 24L * 3_600_000L
+
+private fun classifyAddonSection(meta: AddonMeta?): AddonSection {
+    if (meta == null) return AddonSection.UNCHECKED
+    val hasStreams = "stream" in meta.resources || (meta.resources.isEmpty() && meta.compatibilityNote != "Subtitles only" && meta.compatibilityNote != "Catalogs only" && meta.lastOkAt > 0L)
+    val hasCatalogs = "catalog" in meta.resources && meta.catalogs.isNotEmpty()
+    val hasSubtitles = "subtitles" in meta.resources
+    return when {
+        hasStreams -> AddonSection.STREAMS
+        hasCatalogs -> AddonSection.CATALOGS
+        hasSubtitles -> AddonSection.SUBTITLES
+        else -> AddonSection.UNCHECKED
+    }
+}
+
 /**
- * TorBox and add-ons in Settings: sign in to TorBox with a TV QR code, add Stremio add-ons (AIOStreams, Duck-Tools,
- * or any manifest.json URL) directly on the device, import stream add-ons once from a
- * Stremio or Nuvio account, run end-to-end "Test sources" checks, or remove individual add-ons. Keys and full add-on URLs
- * are never shown or logged.
+ * Unified "Sources & add-ons" dialog in Settings: TorBox status card, add-on action bar, sectioned add-on lists
+ * (Streams, Catalogs & recommendations, Subtitles with built-in OpenSubtitles v3 note, Unchecked/other),
+ * background auto-probing for missing/stale metadata, and guarded remove actions.
+ * Keys and full add-on URLs are never shown or logged.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,8 +110,50 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
     var plan by remember { mutableStateOf<String?>(null) }
     var probe by remember { mutableStateOf<List<String>?>(null) }
     var probing by remember { mutableStateOf(false) }
-    var refreshingId by remember { mutableStateOf<String?>(null) }
+    var refreshingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var refreshingAll by remember { mutableStateOf(false) }
+    var confirmRemoveItem by remember { mutableStateOf<AddonRowItem?>(null) }
+    var confirmRemoveAll by remember { mutableStateOf(false) }
+    var confirmRemoveTorbox by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    suspend fun probeOne(base: String) {
+        val id = AddonClient.addonIdentity(base)
+        val host = AddonClient.displayName("", base).removePrefix(" · ")
+        refreshingIds = refreshingIds + id
+        try {
+            val now = System.currentTimeMillis()
+            when (val check = app.addons.manifest(base)) {
+                is AddonClient.ManifestCheck.Ok -> {
+                    check.meta?.let { store.setAddonMeta(id, it) }
+                }
+                is AddonClient.ManifestCheck.Rejected -> {
+                    val prev = store.addonMeta()[id]
+                    store.setAddonMeta(
+                        id,
+                        (prev ?: AddonMeta(id = id, name = host)).copy(
+                            lastCheckedAt = now,
+                            lastError = AddonClient.safeError(check.reason),
+                        ),
+                    )
+                }
+            }
+        } finally {
+            refreshingIds = refreshingIds - id
+        }
+    }
+
+    suspend fun probeBatch(urls: List<String>) {
+        if (urls.isEmpty()) return
+        val gate = Semaphore(3)
+        coroutineScope {
+            urls.map { base ->
+                async {
+                    gate.withPermit { probeOne(base) }
+                }
+            }.awaitAll()
+        }
+    }
 
     LaunchedEffect(s.torboxKey) {
         plan = null
@@ -83,6 +163,18 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 is TorBoxClient.Result.Err -> if (r.failure == TorBoxClient.Failure.BadKey) "The saved key no longer works" else "Couldn't reach TorBox"
             }
         }
+    }
+
+    // Load cached metadata immediately on open, and asynchronously probe missing or stale (>24h) entries.
+    LaunchedEffect(s.addonUrls) {
+        if (s.addonUrls.isEmpty()) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val metas = store.addonMeta()
+        val due = s.addonUrls.filter { base ->
+            val m = metas[AddonClient.addonIdentity(base)]
+            m == null || m.lastCheckedAt <= 0L || (now - m.lastCheckedAt) >= ADDON_META_STALE_MS
+        }
+        if (due.isNotEmpty()) probeBatch(due)
     }
 
     when (sub) {
@@ -105,189 +197,148 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
         null -> Unit
     }
 
+    confirmRemoveTorbox.takeIf { it }?.let {
+        TorBoxConfirmDialog(
+            title = "Remove TorBox key?",
+            body = "Relay will stop searching your TorBox downloads and cached torrents until you connect again.",
+            confirmLabel = "Remove TorBox",
+            onDismiss = { confirmRemoveTorbox = false },
+            onConfirm = {
+                confirmRemoveTorbox = false
+                store.settings = store.settings.copy(torboxKey = "")
+                AppLog.i("Sources", "TorBox key removed")
+            },
+        )
+        return
+    }
+
+    confirmRemoveAll.takeIf { it }?.let {
+        TorBoxConfirmDialog(
+            title = "Remove all add-ons?",
+            body = "This removes all ${s.addonUrls.size} configured add-ons from this device.",
+            confirmLabel = "Remove all",
+            onDismiss = { confirmRemoveAll = false },
+            onConfirm = {
+                confirmRemoveAll = false
+                store.settings = store.settings.copy(addonUrls = emptyList(), disabledAddonIds = emptySet())
+                store.pruneAddonMeta(emptySet())
+                AppLog.i("Sources", "All add-ons removed")
+            },
+        )
+        return
+    }
+
+    confirmRemoveItem?.let { item ->
+        val displayTitle = item.meta?.name?.takeIf { it.isNotBlank() } ?: item.host
+        TorBoxConfirmDialog(
+            title = "Remove add-on?",
+            body = "$displayTitle · ${item.host}",
+            confirmLabel = "Remove",
+            onDismiss = { confirmRemoveItem = null },
+            onConfirm = {
+                confirmRemoveItem = null
+                val updated = store.settings.addonUrls.filterNot { AddonClient.addonIdentity(it) == item.id }
+                val keepIds = updated.map { AddonClient.addonIdentity(it) }.toSet()
+                store.settings = store.settings.copy(
+                    addonUrls = updated,
+                    disabledAddonIds = store.settings.disabledAddonIds.intersect(keepIds),
+                )
+                store.pruneAddonMeta(keepIds)
+                AppLog.i("Sources", "Removed add-on · ${item.host}")
+            },
+        )
+        return
+    }
+
+    val metas = store.addonMeta()
+    val items = s.addonUrls.mapIndexed { idx, base ->
+        val id = AddonClient.addonIdentity(base)
+        val meta = metas[id]
+        val host = AddonClient.displayName("", base).removePrefix(" · ")
+        AddonRowItem(
+            idx = idx,
+            base = base,
+            id = id,
+            host = host,
+            meta = meta,
+            isDisabled = id in s.disabledAddonIds,
+            section = classifyAddonSection(meta),
+        )
+    }
+    val hostCounts = items.groupingBy { it.host.lowercase() }.eachCount()
+    val bySection = items.groupBy { it.section }
+
     val first = remember { FocusRequester() }
     InitialFocus(first)
-    TvDialog(onDismiss, width = 660.dp) {
-        Text("TorBox and add-ons", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+    TvDialog(onDismiss, width = 680.dp) {
+        Text("Sources & add-ons", fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
         Text(
-            "With only a TorBox key, Relay searches your own TorBox downloads. To find 4K/HDR copies for any film or series, " +
-                "connect a Stremio-style add-on configured with your TorBox key—such as AIOStreams or Duck-Tools—or import your " +
-                "Stremio add-ons. Without any of this, Relay plays your IPTV copies as always.",
-            fontSize = Type.small, color = Palette.dim,
+            "Connect TorBox or Stremio add-ons for streams, catalogs, and subtitles. Your IPTV library always works on its own.",
+            fontSize = Type.small,
+            color = Palette.dim,
         )
-        val status = when {
-            s.torboxKey.isBlank() -> "Not signed in"
-            plan == null -> "Signed in · checking…"
-            else -> "Signed in · $plan"
-        }
-        Text("TorBox: $status", fontSize = Type.body, color = Palette.text)
 
-        if (s.addonUrls.isEmpty()) {
-            Text(
-                if (s.torboxKey.isBlank()) "Add-ons: none"
-                else "Add-ons: none yet. Add AIOStreams, Duck-Tools, or import from Stremio to unlock new copies.",
-                fontSize = Type.body, color = Palette.accent2,
-            )
-        } else {
-            val metas = store.addonMeta()
-            Text("Add-ons (${s.addonUrls.size}):", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.addonUrls.forEachIndexed { idx, base ->
-                    val id = AddonClient.addonIdentity(base)
-                    val meta = metas[id]
-                    val host = AddonClient.displayName("", base).removePrefix(" · ")
-                    val title = meta?.name?.takeIf { it.isNotBlank() } ?: host
-                    val version = meta?.version?.takeIf { it.isNotBlank() }?.let { "v$it" }
-                    val isDisabled = id in s.disabledAddonIds
-                    val hasStreams = meta != null && ("stream" in meta.resources || (meta.resources.isEmpty() && meta.compatibilityNote != "Subtitles only"))
-                    val hasSubtitles = meta != null && "subtitles" in meta.resources
-                    val statusLine = when {
-                        isDisabled -> "Disabled"
-                        meta?.lastError?.isNotBlank() == true -> "Error: ${meta.lastError}"
-                        meta != null && meta.lastCheckedAt > 0L ->
-                            "Checked ${DateUtils.getRelativeTimeSpanString(meta.lastCheckedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
-                        else -> "Not checked yet"
-                    }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Palette.surface, RoundedCornerShape(10.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                buildString {
-                                    append(title)
-                                    if (version != null) append(" · $version")
-                                },
-                                fontSize = Type.body,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isDisabled) Palette.dim else Palette.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (hasStreams) {
-                                Text(
-                                    "Streams",
-                                    fontSize = Type.label,
-                                    color = Palette.accent,
-                                    modifier = Modifier
-                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                            if (hasSubtitles) {
-                                Text(
-                                    "Subtitles",
-                                    fontSize = Type.label,
-                                    color = Palette.accent2,
-                                    modifier = Modifier
-                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                            if (meta?.configurationRequired == true) {
-                                Text(
-                                    "Config required",
-                                    fontSize = Type.label,
-                                    color = Palette.danger,
-                                    modifier = Modifier
-                                        .background(Palette.surface2, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            "$host · $statusLine",
-                            fontSize = Type.caption,
-                            color = if (!isDisabled && meta?.lastError?.isNotBlank() == true) Palette.danger else Palette.dim,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton(
-                                if (isDisabled) "Enable" else "Disable",
-                                {
-                                    val cur = store.settings.disabledAddonIds
-                                    val next = if (id in cur) cur - id else cur + id
-                                    store.settings = store.settings.copy(disabledAddonIds = next)
-                                    AppLog.i("Sources", "${if (id in cur) "Enabled" else "Disabled"} add-on · $host")
-                                },
-                                key = "tb:toggle:$idx:$id",
-                            )
-                            PillButton(
-                                if (refreshingId == id) "Refreshing…" else "Refresh",
-                                {
-                                    if (refreshingId == null) {
-                                        refreshingId = id
-                                        scope.launch {
-                                            try {
-                                                val now = System.currentTimeMillis()
-                                                when (val check = app.addons.manifest(base)) {
-                                                    is AddonClient.ManifestCheck.Ok -> {
-                                                        check.meta?.let { store.setAddonMeta(id, it) }
-                                                    }
-                                                    is AddonClient.ManifestCheck.Rejected -> {
-                                                        val prev = store.addonMeta()[id]
-                                                        store.setAddonMeta(
-                                                            id,
-                                                            (prev ?: AddonMeta(id = id, name = host)).copy(
-                                                                lastCheckedAt = now,
-                                                                lastError = check.reason,
-                                                            ),
-                                                        )
-                                                    }
-                                                }
-                                            } finally {
-                                                refreshingId = null
-                                            }
-                                        }
-                                    }
-                                },
-                                key = "tb:refresh:$idx:$id",
-                            )
-                            PillButton(
-                                "Remove",
-                                {
-                                    val updated = store.settings.addonUrls.filterIndexed { i, _ -> i != idx }
-                                    val keepIds = updated.map { AddonClient.addonIdentity(it) }.toSet()
-                                    store.settings = store.settings.copy(
-                                        addonUrls = updated,
-                                        disabledAddonIds = store.settings.disabledAddonIds.intersect(keepIds),
-                                    )
-                                    store.pruneAddonMeta(keepIds)
-                                    AppLog.i("Sources", "Removed add-on · $host")
-                                },
-                                key = "tb:rm:$idx",
-                                danger = true,
-                            )
-                        }
-                    }
+        // Dedicated TorBox status card with inline TorBox-only actions.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Palette.surface, RoundedCornerShape(10.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val status = when {
+                s.torboxKey.isBlank() -> "Not connected"
+                plan == null -> "Signed in · checking…"
+                else -> "Signed in · $plan"
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("TorBox", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+                Text(
+                    status,
+                    fontSize = Type.small,
+                    color = if (s.torboxKey.isBlank()) Palette.dim else Palette.accent2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    if (s.torboxKey.isBlank()) "Connect TorBox" else "Change key",
+                    { sub = TorBoxSubDialog.SIGN_IN },
+                    key = "tb:signin",
+                    focusRequester = if (s.torboxKey.isBlank()) first else null,
+                    primary = s.torboxKey.isBlank(),
+                    modifier = Modifier.testTag("torbox_signin_button"),
+                )
+                if (s.torboxKey.isNotBlank()) {
+                    PillButton(
+                        "Copy key",
+                        { copySensitive(ctx, "TorBox API key", s.torboxKey) },
+                        key = "tb:copy_key",
+                        modifier = Modifier.testTag("copy_torbox_key_button"),
+                    )
+                    PillButton(
+                        "Remove TorBox",
+                        { confirmRemoveTorbox = true },
+                        key = "tb:remove",
+                        danger = true,
+                    )
                 }
             }
         }
 
-        probe?.forEach { Text(it, fontSize = Type.small, color = Palette.dim) }
-
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Action bar directly above the sectioned add-on lists.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(
-                if (s.torboxKey.isBlank()) "Sign in to TorBox" else "Sign in again",
-                { sub = TorBoxSubDialog.SIGN_IN },
-                key = "tb:signin",
-                focusRequester = first,
-                primary = s.torboxKey.isBlank(),
-                modifier = Modifier.testTag("torbox_signin_button"),
-            )
-            PillButton(
-                "Add add-on",
+                "Add manifest URL",
                 { sub = TorBoxSubDialog.ADD_ADDON },
                 key = "tb:add_addon",
+                focusRequester = if (s.torboxKey.isNotBlank()) first else null,
                 primary = s.torboxKey.isNotBlank() && s.addonUrls.isEmpty(),
                 modifier = Modifier.testTag("add_addon_button"),
             )
@@ -303,6 +354,24 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                 key = "tb:import_nuvio",
                 modifier = Modifier.testTag("import_nuvio_button"),
             )
+            if (s.addonUrls.isNotEmpty()) {
+                PillButton(
+                    if (refreshingAll) "Refreshing…" else "Refresh all",
+                    {
+                        if (!refreshingAll) {
+                            refreshingAll = true
+                            scope.launch {
+                                try {
+                                    probeBatch(store.settings.addonUrls)
+                                } finally {
+                                    refreshingAll = false
+                                }
+                            }
+                        }
+                    },
+                    key = "tb:refresh_all",
+                )
+            }
             if (s.torboxKey.isNotBlank() || s.addonUrls.isNotEmpty()) {
                 PillButton(
                     if (probing) "Testing…" else "Test sources",
@@ -310,10 +379,19 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                         if (!probing) {
                             probing = true
                             scope.launch {
-                                val lines = app.sourcesLookup.probe(s.torboxKey, s.addonUrls)
-                                lines.forEach { AppLog.i("Sources", "Test: $it") }
-                                probe = lines
-                                probing = false
+                                try {
+                                    val lines = app.sourcesLookup.probe(
+                                        key = s.torboxKey,
+                                        addonUrls = s.addonUrls,
+                                        disabledAddonIds = s.disabledAddonIds,
+                                        addonMetas = store.addonMeta(),
+                                        onMeta = { store.setAddonMeta(it.id, it) },
+                                    )
+                                    lines.forEach { AppLog.i("Sources", "Test: $it") }
+                                    probe = lines
+                                } finally {
+                                    probing = false
+                                }
                             }
                         }
                     },
@@ -321,31 +399,212 @@ fun TorBoxDialog(onDismiss: () -> Unit) {
                     modifier = Modifier.testTag("test_sources_button"),
                 )
             }
-            if (s.torboxKey.isNotBlank()) {
-                PillButton(
-                    "Copy TorBox key",
-                    { copySensitive(ctx, "TorBox API key", s.torboxKey) },
-                    key = "tb:copy_key",
-                    modifier = Modifier.testTag("copy_torbox_key_button"),
-                )
+        }
+
+        probe?.let { lines ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Palette.surface, RoundedCornerShape(8.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                lines.forEach { Text(it, fontSize = Type.small, color = Palette.dim) }
             }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (s.torboxKey.isNotBlank()) {
-                PillButton("Remove TorBox", {
-                    store.settings = store.settings.copy(torboxKey = "")
-                    AppLog.i("Sources", "TorBox key removed")
-                }, key = "tb:remove", danger = true)
+        // Sectioned add-on lists. Multi-capability manifests appear once under their primary section
+        // (Streams > Catalogs > Subtitles > Unchecked) with all capability badges displayed on the card.
+        val streamList = bySection[AddonSection.STREAMS].orEmpty()
+        val catalogList = bySection[AddonSection.CATALOGS].orEmpty()
+        val subtitleList = bySection[AddonSection.SUBTITLES].orEmpty()
+        val uncheckedList = bySection[AddonSection.UNCHECKED].orEmpty()
+
+        @Composable
+        fun renderCard(item: AddonRowItem) {
+            val meta = item.meta
+            val title = meta?.name?.takeIf { it.isNotBlank() } ?: item.host
+            val version = meta?.version?.takeIf { it.isNotBlank() }?.let { "v$it" }
+            val hasStreams = meta != null && ("stream" in meta.resources || (meta.resources.isEmpty() && meta.compatibilityNote != "Subtitles only" && meta.compatibilityNote != "Catalogs only" && meta.lastOkAt > 0L))
+            val hasCatalogs = meta != null && "catalog" in meta.resources && meta.catalogs.isNotEmpty()
+            val hasSubtitles = meta != null && "subtitles" in meta.resources
+            val isChecking = item.id in refreshingIds
+            val disambig = if ((hostCounts[item.host.lowercase()] ?: 0) > 1) " ${AddonClient.disambiguator(item.id)}" else ""
+            val statusLine = when {
+                isChecking -> "Checking…"
+                item.isDisabled -> "Disabled"
+                meta?.lastError?.isNotBlank() == true -> "Error: ${meta.lastError}"
+                meta != null && meta.lastCheckedAt > 0L ->
+                    "Checked ${DateUtils.getRelativeTimeSpanString(meta.lastCheckedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
+                else -> "Not checked yet"
             }
+            val browsableCatalogs = meta?.catalogs?.filter { !it.requiresSearch }.orEmpty()
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Palette.surface, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        buildString {
+                            append(title)
+                            if (version != null) append(" · $version")
+                        },
+                        fontSize = Type.body,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (item.isDisabled) Palette.dim else Palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hasStreams) AddonBadge("Streams", Palette.accent)
+                    if (hasCatalogs) AddonBadge("Catalogs", Palette.accent2)
+                    if (hasSubtitles) AddonBadge("Subtitles", Palette.accent2)
+                    if (meta?.configurationRequired == true) AddonBadge("Config required", Palette.danger)
+                }
+                Text(
+                    "${item.host}$disambig · $statusLine",
+                    fontSize = Type.caption,
+                    color = if (!item.isDisabled && !isChecking && meta?.lastError?.isNotBlank() == true) Palette.danger else Palette.dim,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (hasCatalogs && browsableCatalogs.isNotEmpty()) {
+                    val catalogNote = if (browsableCatalogs.size > StremioCatalogRailProvider.MAX_RAILS_PER_ADDON) {
+                        "Showing ${StremioCatalogRailProvider.MAX_RAILS_PER_ADDON} of ${browsableCatalogs.size} catalogs on Home"
+                    } else {
+                        val names = browsableCatalogs.mapNotNull { it.name.takeIf(String::isNotBlank) ?: it.id.takeIf(String::isNotBlank) }.take(2).joinToString(", ")
+                        "${browsableCatalogs.size} catalog${if (browsableCatalogs.size == 1) "" else "s"}" + if (names.isNotEmpty()) " · $names" else ""
+                    }
+                    Text(
+                        catalogNote,
+                        fontSize = Type.caption,
+                        color = Palette.dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(
+                        if (item.isDisabled) "Enable" else "Disable",
+                        {
+                            val cur = store.settings.disabledAddonIds
+                            val next = if (item.id in cur) cur - item.id else cur + item.id
+                            store.settings = store.settings.copy(disabledAddonIds = next)
+                            AppLog.i("Sources", "${if (item.id in cur) "Enabled" else "Disabled"} add-on · ${item.host}")
+                        },
+                        key = "tb:toggle:${item.id}",
+                    )
+                    PillButton(
+                        if (isChecking) "Refreshing…" else "Refresh",
+                        {
+                            if (!isChecking) scope.launch { probeOne(item.base) }
+                        },
+                        key = "tb:refresh:${item.id}",
+                    )
+                    PillButton(
+                        "Remove",
+                        { confirmRemoveItem = item },
+                        key = "tb:rm:${item.id}",
+                        danger = true,
+                    )
+                }
+            }
+        }
+
+        if (items.isEmpty()) {
+            Text(
+                if (s.torboxKey.isBlank()) "No add-ons installed yet."
+                else "No add-ons installed yet. Add AIOStreams, Duck-Tools, or import from Stremio or Nuvio.",
+                fontSize = Type.small,
+                color = Palette.accent2,
+            )
+        } else {
+            if (streamList.isNotEmpty()) {
+                Text("${AddonSection.STREAMS.title} (${streamList.size})", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    streamList.forEach { renderCard(it) }
+                }
+            }
+            if (catalogList.isNotEmpty()) {
+                Text("${AddonSection.CATALOGS.title} (${catalogList.size})", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    catalogList.forEach { renderCard(it) }
+                }
+            }
+        }
+
+        // Subtitle add-ons section always shows the built-in OpenSubtitles v3 status note even with 0 third-party add-ons.
+        Text("${AddonSection.SUBTITLES.title} (${subtitleList.size})", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+        Text(
+            "Built-in OpenSubtitles v3: ${if (s.openSubtitlesV3) "On" else "Off"} (change in Playback & subtitles)",
+            fontSize = Type.caption,
+            color = Palette.dim,
+        )
+        if (subtitleList.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                subtitleList.forEach { renderCard(it) }
+            }
+        }
+
+        if (uncheckedList.isNotEmpty()) {
+            Text("${AddonSection.UNCHECKED.title} (${uncheckedList.size})", fontSize = Type.body, fontWeight = FontWeight.SemiBold, color = Palette.text)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                uncheckedList.forEach { renderCard(it) }
+            }
+        }
+
+        // Clean footer separating Remove all add-ons (with confirmation) and Close.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (s.addonUrls.size > 1) {
-                PillButton("Remove all add-ons", {
-                    store.settings = store.settings.copy(addonUrls = emptyList(), disabledAddonIds = emptySet())
-                    store.pruneAddonMeta(emptySet())
-                    AppLog.i("Sources", "All add-ons removed")
-                }, key = "tb:rmaddons", danger = true)
+                PillButton(
+                    "Remove all add-ons",
+                    { confirmRemoveAll = true },
+                    key = "tb:rmaddons",
+                    danger = true,
+                )
             }
             PillButton("Close", onDismiss, key = "tb:close", modifier = Modifier.testTag("torbox_close_button"))
+        }
+    }
+}
+
+@Composable
+private fun AddonBadge(label: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        label,
+        fontSize = Type.label,
+        color = color,
+        modifier = Modifier
+            .background(Palette.surface2, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TorBoxConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    InitialFocus(cancelFocus)
+    TvDialog(onDismiss, width = 520.dp) {
+        Text(title, fontSize = Type.heading, fontWeight = FontWeight.Bold, color = Palette.text)
+        Text(body, fontSize = Type.body, color = Palette.dim)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Cancel", onDismiss, key = "tb:confirm_cancel", focusRequester = cancelFocus)
+            PillButton(confirmLabel, onConfirm, key = "tb:confirm_ok", danger = true)
         }
     }
 }

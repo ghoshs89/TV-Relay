@@ -43,6 +43,27 @@ class AddonClient(client: OkHttpClient) {
         .followSslRedirects(false)
         .build()
 
+    private val catalogHttp = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    data class CatalogItem(
+        val type: String,
+        val imdbId: String? = null,
+        val tmdbId: String? = null,
+        val name: String = "",
+        val year: String? = null,
+    )
+
+    sealed interface CatalogResult {
+        data class Ok(val items: List<CatalogItem>) : CatalogResult
+        data class Failed(val reason: String) : CatalogResult
+    }
+
     data class Manifest(
         val id: String,
         val name: String,
@@ -59,6 +80,7 @@ class AddonClient(client: OkHttpClient) {
         val configurationRequired: Boolean = false,
         val subtitleTypes: List<String>? = null,
         val subtitlePrefixes: List<String>? = null,
+        val catalogs: List<AddonCatalogSummary> = emptyList(),
     )
 
     @Serializable
@@ -83,9 +105,9 @@ class AddonClient(client: OkHttpClient) {
 
     suspend fun manifest(base: String): ManifestCheck = withContext(Dispatchers.IO) {
         configurePageHint(base)?.let { return@withContext ManifestCheck.Rejected(it) }
-        val url = "$base/manifest.json".toHttpUrlOrNull() ?: return@withContext ManifestCheck.Rejected("Not a web address")
+        val url = resourceUrl(base, "manifest.json") ?: return@withContext ManifestCheck.Rejected("Not a web address")
         when (val resp = fetch(manifestHttp, url.toString())) {
-            is FetchResult.Failed -> ManifestCheck.Rejected(resp.reason, resp.retryAfterSec)
+            is FetchResult.Failed -> ManifestCheck.Rejected(safeError(resp.reason), resp.retryAfterSec)
             is FetchResult.Ok -> {
                 if (looksLikeHtml(resp.body)) {
                     return@withContext ManifestCheck.Rejected(
@@ -96,19 +118,21 @@ class AddonClient(client: OkHttpClient) {
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
                 val m = parseManifest(parsed)
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
-                if (!m.streams && !m.subtitles) {
+                val hasCatalogs = "catalog" in m.resources && m.catalogs.isNotEmpty()
+                if (!m.streams && !m.subtitles && !hasCatalogs) {
                     val reason = if (m.metadataOnly) {
-                        "${m.name} is a metadata/catalog add-on and doesn't offer streams—paste your AIOStreams manifest URL instead."
+                        "${m.name} is a metadata-only add-on with no streams, catalogs, or subtitles."
                     } else {
-                        "${m.name} doesn't offer streams or subtitles"
+                        "${m.name} doesn't offer streams, catalogs, or subtitles"
                     }
                     ManifestCheck.Rejected(reason)
                 } else {
                     val now = System.currentTimeMillis()
-                    val compatible = (m.streams || m.subtitles) && !m.configurationRequired
+                    val compatible = (m.streams || m.subtitles || hasCatalogs) && !m.configurationRequired
                     val note = when {
                         m.configurationRequired -> "Configuration required"
-                        !m.streams && m.subtitles -> "Subtitles only"
+                        !m.streams && !hasCatalogs && m.subtitles -> "Subtitles only"
+                        !m.streams && hasCatalogs && !m.subtitles -> "Catalogs only"
                         else -> ""
                     }
                     val meta = AddonMeta(
@@ -130,6 +154,7 @@ class AddonClient(client: OkHttpClient) {
                         lastCheckedAt = now,
                         lastOkAt = now,
                         lastError = "",
+                        catalogs = m.catalogs,
                     )
                     ManifestCheck.Ok(m, meta)
                 }
@@ -153,8 +178,9 @@ class AddonClient(client: OkHttpClient) {
         if (!IMDB.matches(imdbId)) return@withContext StreamResult.Ok(emptyList())
         val id = if (series && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
         val type = if (series) "series" else "movie"
-        when (val resp = fetch(streamHttp, "$base/stream/$type/$id.json")) {
-            is FetchResult.Failed -> StreamResult.Failed(resp.reason)
+        val url = resourceUrl(base, "stream", type, "$id.json") ?: return@withContext StreamResult.Failed("not a web address")
+        when (val resp = fetch(streamHttp, url.toString())) {
+            is FetchResult.Failed -> StreamResult.Failed(safeError(resp.reason))
             is FetchResult.Ok -> {
                 val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull()
                     ?: return@withContext StreamResult.Failed("bad response")
@@ -196,7 +222,8 @@ class AddonClient(client: OkHttpClient) {
             return@withContext SubtitleBatch(error = "invalid title ID")
         if (!supportsSubtitles(meta, type)) return@withContext SubtitleBatch(error = "unsupported")
         val id = if (type == "series") "$imdbId:$season:$episode" else imdbId
-        val resp = fetch(streamHttp, "$base/subtitles/$type/$id.json")
+        val url = resourceUrl(base, "subtitles", type, "$id.json") ?: return@withContext SubtitleBatch(error = "invalid address")
+        val resp = fetch(streamHttp, url.toString())
         if (resp is FetchResult.Failed) return@withContext SubtitleBatch(error = resp.reason.substringBefore(" ("))
         val parsed = runCatching { Jsons.json.parseToJsonElement((resp as FetchResult.Ok).body) }.getOrNull()
         val arr = parsed?.at("subtitles").arr() ?: return@withContext SubtitleBatch(error = "invalid response")
@@ -235,12 +262,33 @@ class AddonClient(client: OkHttpClient) {
             is StreamResult.Failed -> emptyList()
         }
 
+    /**
+     * Fetches a Stremio catalog (`/catalog/{type}/{id}.json`) with URL-encoded path segments, strict 1 MB cap,
+     * and bounded item parsing suitable for 32-bit Android TVs.
+     */
+    suspend fun fetchCatalog(base: String, type: String, catalogId: String): CatalogResult = withContext(Dispatchers.IO) {
+        val cleanType = type.trim().lowercase()
+        if (cleanType != "movie" && cleanType != "series") return@withContext CatalogResult.Failed("unsupported type")
+        val cleanId = catalogId.trim()
+        if (cleanId.isEmpty()) return@withContext CatalogResult.Failed("empty catalog id")
+        val url = resourceUrl(base, "catalog", cleanType, "$cleanId.json")
+            ?: return@withContext CatalogResult.Failed("not a web address")
+        when (val resp = fetch(catalogHttp, url.toString(), maxBytes = MAX_CATALOG_BYTES)) {
+            is FetchResult.Failed -> CatalogResult.Failed(safeError(resp.reason))
+            is FetchResult.Ok -> {
+                val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull()
+                    ?: return@withContext CatalogResult.Failed("bad response")
+                CatalogResult.Ok(parseCatalog(parsed, cleanType))
+            }
+        }
+    }
+
     private sealed interface FetchResult {
         data class Ok(val body: String) : FetchResult
         data class Failed(val reason: String, val retryAfterSec: Int? = null) : FetchResult
     }
 
-    private fun fetch(client: OkHttpClient, url: String): FetchResult {
+    private fun fetch(client: OkHttpClient, url: String, maxBytes: Long = MAX_BYTES): FetchResult {
         var current = url.toHttpUrlOrNull() ?: return FetchResult.Failed("not a web address")
         return try {
             var hops = 0
@@ -274,10 +322,10 @@ class AddonClient(client: OkHttpClient) {
                     }
                     if (!r.isSuccessful) return FetchResult.Failed("HTTP ${r.code}")
                     val body = r.body ?: return FetchResult.Failed("empty response")
-                    if (body.contentLength() > MAX_BYTES) return FetchResult.Failed("response too large")
+                    if (body.contentLength() > maxBytes) return FetchResult.Failed("response too large")
                     val src = body.source()
-                    src.request(MAX_BYTES + 1)
-                    if (src.buffer.size > MAX_BYTES) return FetchResult.Failed("response too large")
+                    src.request(maxBytes + 1)
+                    if (src.buffer.size > maxBytes) return FetchResult.Failed("response too large")
                     return FetchResult.Ok(src.buffer.readUtf8())
                 }
             }
@@ -296,8 +344,37 @@ class AddonClient(client: OkHttpClient) {
 
     companion object {
         private const val MAX_BYTES = 2L * 1024 * 1024
+        private const val MAX_CATALOG_BYTES = 1L * 1024 * 1024
+        private const val MAX_CATALOG_ITEMS = 60
         private const val MAX_REDIRECTS = 3
         val IMDB = Regex("^tt\\d{5,10}$")
+        private val TMDB_PREFIX = Regex("(?i)^tmdb:(\\d+)$")
+        private val YEAR_FOUR = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
+        fun parseCatalog(e: JsonElement, fallbackType: String): List<CatalogItem> {
+            val arr = e.at("metas").arr() ?: return emptyList()
+            val out = ArrayList<CatalogItem>(minOf(arr.size, MAX_CATALOG_ITEMS))
+            for (el in arr) {
+                val o = el as? JsonObject ?: continue
+                val type = (o["type"].str()?.trim()?.lowercase() ?: fallbackType)
+                if (type != "movie" && type != "series") continue
+                val rawId = o["id"].str()?.trim().orEmpty()
+                val explicitImdb = o["imdb_id"].str()?.trim()?.lowercase()?.takeIf { IMDB.matches(it) }
+                val idImdb = rawId.lowercase().takeIf { IMDB.matches(it) }
+                val imdbId = explicitImdb ?: idImdb
+                val tmdbFromId = TMDB_PREFIX.find(rawId)?.groupValues?.get(1)?.let { Tmdb.validTmdbId(it) }
+                val tmdbExplicit = o["tmdb_id"].str()?.let { Tmdb.validTmdbId(it) }
+                val tmdbId = tmdbExplicit ?: tmdbFromId
+                val name = o["name"].str()?.trim().orEmpty().take(120)
+                if (imdbId == null && tmdbId == null && name.isEmpty()) continue
+                val rawYear = o["releaseInfo"].str() ?: o["year"].str()
+                val year = rawYear?.let { YEAR_FOUR.find(it)?.groupValues?.get(1) }
+                out += CatalogItem(type = type, imdbId = imdbId, tmdbId = tmdbId, name = name, year = year)
+                if (out.size >= MAX_CATALOG_ITEMS) break
+            }
+            return out
+        }
+
         internal fun supportsSubtitles(meta: AddonMeta?, type: String): Boolean {
             if (meta == null) return true
             val types = meta.subtitleTypes ?: meta.types
@@ -312,12 +389,24 @@ class AddonClient(client: OkHttpClient) {
         const val DUCK_TOOLS_URL = "https://duck-tools.pages.dev/"
 
         private val MANIFEST_SUFFIX = Regex("(?i)/manifest\\.json$")
-        // Debrid service short names add-ons put in their stream names.
-        private const val SERVICES = "tb|trb|torbox|rd|ad|pm|dl|ed|oc|pkp|eb"
-        /** Not yet cached: `[TB download]`, `[TB⏳]`, `⏳`, `⬇`, "Uncached", "Not cached", "Download to TorBox". */
-        private val UNCACHED_MARKERS = Regex("(?i)⏳|⌛|⬇|📥|\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:$SERVICES)\\s*(?:download|dl|⏳|⬇)[^\\]]*\\]|\\bdownload\\s+to\\b|\\bneeds?\\s+download\\b")
-        /** Cached: `[TB+]`, `TB+`, `[TB⚡]`, `⚡`, "Instant", "Cached". */
-        private val CACHED_MARKERS = Regex("(?i)⚡|\\[\\s*(?:$SERVICES)\\s*(?:\\+|⚡)\\s*\\]|(?<![a-z])(?:$SERVICES)\\+|\\binstant\\b|(?<!un)(?<!not )(?<!not-)(?<!not_)(?<!not\\.)\\bcached\\b")
+        // Debrid service short names add-ons put in their stream names (no bare `en` to avoid `[EN+]` language tags).
+        private const val SERVICES = "tb|trb|torbox|rd|ad|pm|dl|ed|oc|pkp|eb|easynews|nzb|usenet"
+        /**
+         * Explicit uncached markers: `⏳`, `⌛`, `❌`, `🔴`, `[TB download]`, `[TB⏳]`, "Uncached", "Not cached",
+         * "Download to TorBox", and `⬇`/`📥` when not used as a file-size icon (e.g. `📥: 14.2 GB`, `⬇ 450 MB`).
+         */
+        private val UNCACHED_MARKERS = Regex(
+            "(?i)⏳|⌛|❌|🔴|(?:⬇|📥)(?!\\s*:?\\s*\\d+(?:\\.\\d+)?\\s*(?:[kmgt]?i?b|mbps|kbps|gbps)\\b)|" +
+                "\\buncached\\b|\\bnot[ ._-]?cached\\b|\\[\\s*(?:$SERVICES|en)\\s*(?:download|dl|⏳|⬇|❌)[^\\]]*\\]|" +
+                "\\bdownload\\s+to\\b|\\bneeds?\\s+download\\b",
+        )
+        /** Strong cached markers: `[TB+]`, `TB+`, `[TB⚡]`, `[EN ⚡]`, `⚡`, "Instant", "Cached". */
+        private val STRONG_CACHED_MARKERS = Regex(
+            "(?i)⚡|\\[\\s*(?:$SERVICES)\\s*(?:\\+|⚡|✅|✔)\\s*\\]|\\[\\s*en\\s*⚡\\s*\\]|" +
+                "(?<![a-z])(?:$SERVICES)\\+|\\binstant\\b|(?<!un)(?<!not )(?<!not-)(?<!not_)(?<!not\\.)\\bcached\\b",
+        )
+        /** Generic positive checkmarks used by some AIOStreams templates; explicit uncached markers take precedence. */
+        private val SOFT_CACHED_MARKERS = Regex("✅|✔️|✔|🟢")
         /** A 40-hex torrent hash as its own path segment of a link (Torrentio, MediaFusion resolve links). */
         private val HASH_IN_PATH = Regex("(?i)(?:^|/)([0-9a-f]{40})(?:/|$)")
 
@@ -341,32 +430,50 @@ class AddonClient(client: OkHttpClient) {
         }
 
         /**
-         * The add-on's base address from what a user pasted: `stremio://` becomes `https://`, a trailing
-         * `/manifest.json` (with or without query parameters) or `/` is dropped. Plain `http` is accepted only for
-         * addresses on the home network. Null when it can't be an add-on address.
+         * The add-on's base address from what a user pasted: `stremio://` becomes `https://` (or `http://` for LAN
+         * hosts), a trailing `/manifest.json` or `/` is dropped, and non-empty query parameters are preserved safely
+         * so query-based tokens are never silently truncated. Plain `http` is accepted only on the home network.
          */
         fun normalise(raw: String, isPrivateHost: (String) -> Boolean = ::privateHost): String? {
-            var s = raw.trim()
-            if (s.startsWith("stremio://", ignoreCase = true)) s = "https://" + s.substring("stremio://".length)
+            var s = raw.trim().trim('"', '\'')
+            val isStremio = s.startsWith("stremio://", ignoreCase = true)
+            if (isStremio) s = "https://" + s.substring("stremio://".length)
             val parsed = s.toHttpUrlOrNull() ?: return null
             if (parsed.scheme == "http" && !isPrivateHost(parsed.host)) return null
-            val rawPath = parsed.encodedPath
-            val hadManifest = MANIFEST_SUFFIX.containsMatchIn(rawPath)
-            val cleanPath = MANIFEST_SUFFIX.replace(rawPath, "").trimEnd('/')
+            val scheme = if (isStremio && isLanHost(parsed.host)) "http" else parsed.scheme
+            val cleanPath = MANIFEST_SUFFIX.replace(parsed.encodedPath, "").trimEnd('/')
             val rebuilt = parsed.newBuilder()
+                .scheme(scheme)
                 .encodedPath(cleanPath.ifEmpty { "/" })
-                .apply {
-                    if (hadManifest || parsed.query != null) query(null)
-                    fragment(null)
-                }
+                .fragment(null)
                 .build()
                 .toString()
-                .trimEnd('/')
-            return rebuilt
+            return if (parsed.encodedQuery == null) rebuilt.trimEnd('/') else rebuilt
         }
+
+        /**
+         * Builds an add-on resource URL by URL-encoding every path segment and preserving any query parameters
+         * attached to [base].
+         */
+        fun resourceUrl(base: String, vararg segments: String): HttpUrl? {
+            val parsed = base.toHttpUrlOrNull() ?: return null
+            val cleanPath = MANIFEST_SUFFIX.replace(parsed.encodedPath, "").trimEnd('/')
+            val b = parsed.newBuilder()
+                .encodedPath(cleanPath.ifEmpty { "/" })
+                .fragment(null)
+            for (seg in segments) b.addPathSegment(seg)
+            return b.build()
+        }
+
+        /** Redacts any secret URL/token fragments and caps an error message for storage or UI display. */
+        fun safeError(reason: String): String =
+            AppLog.redact(reason).replace(Regex("\\s+"), " ").trim().take(120)
 
         /** "Torrentio · torrentio.strem.fun": what Relay shows for an add-on; never the full address. */
         fun displayName(name: String, base: String): String = "$name · " + (base.toHttpUrlOrNull()?.host ?: "add-on")
+
+        /** Safe non-secret 4-hex disambiguator derived from [addonIdentity], shown when 2+ add-ons share a host. */
+        fun disambiguator(addonId: String): String = "#${addonId.take(4)}"
 
         /** A literal private (home network) address or `.local` name; no DNS lookup. */
         fun privateHost(host: String): Boolean {
@@ -412,11 +519,17 @@ class AddonClient(client: OkHttpClient) {
             val name = o["name"].str() ?: id
             val types = o["types"].arr()?.mapNotNull { it.str() }.orEmpty()
             val resources = o["resources"].arr().orEmpty()
-            val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }
+            val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }.distinct()
             val streams = resourceNames.any { it == "stream" }
             val subtitles = resourceNames.any { it == "subtitles" }
+            val catalogs = parseManifestCatalogs(o["catalogs"])
+            val finalResources = if (catalogs.isNotEmpty() && "catalog" !in resourceNames) {
+                resourceNames + "catalog"
+            } else {
+                resourceNames
+            }
             val resource = resources.filterIsInstance<JsonObject>().firstOrNull { it["name"].str() == "subtitles" }
-            val metadataOnly = !streams && resourceNames.any { it == "meta" || it == "catalog" }
+            val metadataOnly = !streams && finalResources.any { it == "meta" || it == "catalog" }
             val hints = o["behaviorHints"] as? JsonObject
             val configurable = hints?.get("configurable")?.flag() == true
             val configurationRequired = hints?.get("configurationRequired")?.flag() == true
@@ -436,26 +549,54 @@ class AddonClient(client: OkHttpClient) {
                 version = version,
                 description = description,
                 logo = logo,
-                resources = resourceNames,
+                resources = finalResources,
                 idPrefixes = idPrefixes,
                 configurable = configurable,
                 configurationRequired = configurationRequired,
+                catalogs = catalogs,
             )
         }
 
+        private fun parseManifestCatalogs(el: JsonElement?): List<AddonCatalogSummary> {
+            val arr = el.arr() ?: return emptyList()
+            val out = ArrayList<AddonCatalogSummary>()
+            val seen = HashSet<String>()
+            for (item in arr) {
+                val obj = item as? JsonObject ?: continue
+                val type = obj["type"].str()?.trim()?.lowercase() ?: continue
+                if (type != "movie" && type != "series") continue
+                val id = obj["id"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val key = "$type:$id"
+                if (!seen.add(key)) continue
+                val name = obj["name"].str()?.trim().orEmpty().take(60)
+                val extra = obj["extra"].arr().orEmpty()
+                val requiresSearch = extra.any { ex ->
+                    val eo = ex as? JsonObject ?: return@any false
+                    eo["name"].str() == "search" && eo["isRequired"]?.flag() == true
+                }
+                out += AddonCatalogSummary(type = type, id = id.take(120), name = name, requiresSearch = requiresSearch)
+                if (out.size >= 32) break
+            }
+            return out
+        }
+
         /**
-         * Whether an add-on's link is cached on TorBox, from what the add-on writes in the stream's name and title,
-         * with the reason. A link that says neither is [Source.Readiness.UNVERIFIED], never guessed as ready; so is
-         * one that says both. TorBox's own answer overrides this when the link's torrent hash is known.
+         * Whether an add-on's link is cached on TorBox, from structured hints or what the add-on writes in the stream's
+         * name and title/description. Explicit uncached markers take precedence over generic checkmarks (`✅`, `✔`, `🟢`),
+         * while conflicting strong cached + uncached markers return [Source.Readiness.UNVERIFIED].
          */
-        fun directState(name: String, title: String): Pair<Source.Readiness, String> {
+        fun directState(name: String, title: String, explicitCached: Boolean? = null): Pair<Source.Readiness, String> {
+            if (explicitCached == true) return Source.Readiness.READY to "add-on marked it cached"
+            if (explicitCached == false) return Source.Readiness.NEEDS_FETCH to "add-on marked it not cached"
             val text = "$name\n$title"
             val unc = UNCACHED_MARKERS.find(text)?.value?.trim()
-            val cac = CACHED_MARKERS.find(text)?.value?.trim()
+            val strongCac = STRONG_CACHED_MARKERS.find(text)?.value?.trim()
+            val softCac = SOFT_CACHED_MARKERS.find(text)?.value?.trim()
             return when {
-                unc != null && cac == null -> Source.Readiness.NEEDS_FETCH to "add-on marked it not cached ($unc)"
-                cac != null && unc == null -> Source.Readiness.READY to "add-on marked it cached ($cac)"
-                unc != null -> Source.Readiness.UNVERIFIED to "add-on gave mixed marks ($cac, $unc)"
+                unc != null && strongCac == null -> Source.Readiness.NEEDS_FETCH to "add-on marked it not cached ($unc)"
+                strongCac != null && unc == null -> Source.Readiness.READY to "add-on marked it cached ($strongCac)"
+                strongCac != null -> Source.Readiness.UNVERIFIED to "add-on gave mixed marks ($strongCac, $unc)"
+                softCac != null -> Source.Readiness.READY to "add-on marked it cached ($softCac)"
                 else -> Source.Readiness.UNVERIFIED to "add-on didn't say whether it is cached"
             }
         }
@@ -467,14 +608,26 @@ class AddonClient(client: OkHttpClient) {
             infoHash?.lowercase()?.takeIf { HASH.matches(it) }
                 ?: url.toHttpUrlOrNull()?.encodedPath?.let { HASH_IN_PATH.find(it)?.groupValues?.get(1)?.lowercase() }
 
+        /** Legacy raw-URL 12-hex hash (before canonical normalization), used only for Store init migration. */
+        internal fun rawAddonIdentity(raw: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.trim().trimEnd('/').toByteArray(Charsets.UTF_8))
+            return digest.take(6).joinToString("") { "%02x".format(it) }
+        }
+
         /**
-         * Stable, secret-free 12-hex identifier for one configured add-on address so two configurations sharing
-         * the same manifest name (such as two AIOStreams URLs) never collide on stream IDs or Compose row keys.
+         * Stable, secret-free 12-hex identifier for one configured add-on address (normalized before hashing) so two
+         * configurations sharing the same manifest name or host never collide on stream IDs, disabled state, or keys.
          */
         fun addonIdentity(base: String): String {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(base.trim().trimEnd('/').toByteArray(Charsets.UTF_8))
-            return digest.take(6).joinToString("") { "%02x".format(it) }
+            val canonical = normalise(base) ?: base.trim().trimEnd('/')
+            return rawAddonIdentity(canonical)
+        }
+
+        private fun explicitBoolean(el: JsonElement?): Boolean? {
+            val p = el as? JsonPrimitive ?: return null
+            if (p is kotlinx.serialization.json.JsonNull) return null
+            return p.content.lowercase().toBooleanStrictOrNull()
         }
 
         fun parseStreams(e: JsonElement, addonName: String, addonId: String = addonName): List<Source> {
@@ -483,19 +636,24 @@ class AddonClient(client: OkHttpClient) {
                 val o = s as? JsonObject ?: return@mapIndexedNotNull null
                 val hints = o["behaviorHints"] as? JsonObject
                 val name = o["name"].str().orEmpty()
-                val title = (o["title"].str() ?: o["description"].str()).orEmpty()
+                val rawTitle = o["title"].str().orEmpty()
+                val rawDesc = o["description"].str().orEmpty()
+                val primaryText = rawTitle.ifBlank { rawDesc }
+                val details = listOf(rawTitle, rawDesc).filter { it.isNotBlank() }.distinct().joinToString("\n")
                 val fileName = hints?.get("filename").str()
-                val size = hints?.get("videoSize").long()
-                val text = listOfNotNull(name, title, fileName).joinToString(" ")
+                val size = hints?.get("videoSize").long() ?: hints?.get("videoSize").str()?.toLongOrNull()
+                val text = listOfNotNull(name, details, fileName).joinToString(" ")
                 val traits = SourceParser.traits(text, size)
                 // Some add-ons (PenguPlay) pack search tags after "|^|"; they are for machines, not people.
-                val label = (fileName ?: title.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
+                val label = (fileName ?: primaryText.lineSequence().firstOrNull()?.trim()).orEmpty().ifEmpty { name }
                     .substringBefore("|^|").trim().take(200)
-                val service = DebridService.detect(addonName, name, title)
+                val service = DebridService.detect(addonName, name, details)
                 val binge = hints?.get("bingeGroup").str()
                 val url = o["url"].str()
                 val hash = o["infoHash"].str()?.lowercase()?.takeIf { HASH.matches(it) }
-                val direct = directState(name, title)
+                val explicitCached = explicitBoolean((o["streamData"] as? JsonObject)?.get("cached"))
+                    ?: explicitBoolean(hints?.get("cached"))
+                val direct = directState(name, details, explicitCached)
                 when {
                     url != null && (url.startsWith("https://") || url.startsWith("http://")) -> Source(
                         id = "addon:$addonId:$i", origin = Source.Origin.ADDON, originName = addonName,

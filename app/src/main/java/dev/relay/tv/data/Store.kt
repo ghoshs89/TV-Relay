@@ -220,10 +220,42 @@ class Store(ctx: Context) {
         write("addon_meta", cur + (id to meta), sync = false)
     }
 
+    fun setAddonMetas(updates: Map<String, AddonMeta>) {
+        if (updates.isEmpty()) return
+        val cur = addonMeta()
+        val next = cur + updates
+        if (next == cur) return
+        write("addon_meta", next, sync = false)
+    }
+
     fun pruneAddonMeta(keepIds: Set<String>) {
         val cur = addonMeta()
         val next = cur.filterKeys { it in keepIds }
         if (next.size != cur.size) write("addon_meta", next, sync = false)
+    }
+
+    init {
+        migrateAddonsOnInit()
+    }
+
+    /**
+     * One-time normalization and duplicate cleanup at Store startup (never inside a Compose getter):
+     * collapses exact canonical duplicates, preserves enabled state when any duplicate copy was enabled,
+     * and remaps legacy raw-URL `addon_meta` keys to canonical hashes before pruning orphans.
+     */
+    private fun migrateAddonsOnInit() {
+        val curSettings = read("settings", Settings())
+        val curMeta = read<Map<String, AddonMeta>>("addon_meta", emptyMap())
+        if (curSettings.addonUrls.isEmpty() && curSettings.disabledAddonIds.isEmpty() && curMeta.isEmpty()) return
+        val res = AddonUrls.dedupe(curSettings.addonUrls, curSettings.disabledAddonIds, curMeta)
+        if (!res.changed) return
+        val nextSettings = curSettings.copy(addonUrls = res.urls, disabledAddonIds = res.disabledIds)
+        cache["settings"] = nextSettings
+        cache["addon_meta"] = res.metas
+        prefs.edit()
+            .putString("settings", Jsons.json.encodeToString(nextSettings))
+            .putString("addon_meta", Jsons.json.encodeToString(res.metas))
+            .apply()
     }
 
     // ---------- Favourites ----------

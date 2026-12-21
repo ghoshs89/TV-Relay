@@ -48,6 +48,22 @@ class SourceMarksTest {
         assertEquals(Readiness.UNVERIFIED, state("⚡ 4K", "Uncached"))
         // "WEB-DL" and "DD+" aren't service tags.
         assertEquals(Readiness.UNVERIFIED, state("WEB-DL DD+ 5.1"))
+        // "[EN+]" is a language tag, not a debrid service; "[EN ⚡]" and "[EasyNews+]" are explicit.
+        assertEquals(Readiness.UNVERIFIED, state("[EN+] Some release 1080p"))
+        assertEquals(Readiness.READY, state("[EN ⚡] EasyNews 4K"))
+        assertEquals(Readiness.READY, state("[EasyNews+] 4K"))
+    }
+
+    @Test fun aiostreamsFileSizeIconsAndCheckmarkPrecedence() {
+        // Cached glyph + file-size icon (📥: 14.2 GB / ⬇ 450 MB) must stay READY, not UNVERIFIED.
+        assertEquals(Readiness.READY, state("⚡ [TB+] AIOStreams 4K", "Film.2024.mkv\n📥: 14.2 GB · ⬇ 450 MB"))
+        assertEquals(Readiness.READY, state("🟢 Duck Streams 4K", "Film.2024.mkv\n📥 12.4 GB"))
+        assertEquals(Readiness.READY, state("✅ AIOStreams 1080p", "Film.2024.mkv"))
+        // Explicit uncached markers take precedence over generic checkmarks (✅ / ✔ / 🟢).
+        assertEquals(Readiness.NEEDS_FETCH, state("✅ ⏳ AIOStreams 4K", "Film.2024.mkv"))
+        assertEquals(Readiness.NEEDS_FETCH, state("🟢 [TB download] 4K", "Film.2024.mkv"))
+        assertEquals(Readiness.NEEDS_FETCH, state("✔ Uncached 4K", "Film.2024.mkv"))
+        assertEquals(Readiness.NEEDS_FETCH, state("❌ 4K", "Film.2024.mkv"))
     }
 
     @Test fun theTorrentBehindALinkIsFoundInTheFieldOrThePath() {

@@ -51,6 +51,7 @@ object HomeLayout {
     }
 
     const val KIDS_AGE_PREFIX = "kidsAge:"
+    const val ADDON_CATALOG_PREFIX = "addonCat:"
 
     fun label(id: String): String = when (id) {
         UP_NEXT -> "Up next"

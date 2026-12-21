@@ -61,10 +61,61 @@ class AddonClientTest {
         assertTrue(AddonClient.configurePageHint("https://duck-tools.pages.dev/") != null)
         assertTrue(AddonClient.configurePageHint("https://duck-tools.pages.dev/quickstart") != null)
         assertNull(AddonClient.configurePageHint("https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json"))
+        // Non-empty query parameters are preserved safely so token parameters are never silently truncated.
+        val normalized = AddonClient.normalise("https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json?token=secret12345")
+        assertEquals("https://aiostreams.elfhosted.com/stremio/enc-cfg-123?token=secret12345", normalized)
         assertEquals(
-            "https://aiostreams.elfhosted.com/stremio/enc-cfg-123",
-            AddonClient.normalise("https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json?ref=duck"),
+            "https://aiostreams.elfhosted.com/stremio/enc-cfg-123/manifest.json?token=secret12345",
+            AddonClient.resourceUrl(normalized!!, "manifest.json").toString(),
         )
+        assertEquals(
+            "https://aiostreams.elfhosted.com/stremio/enc-cfg-123/catalog/movie/top%2F250%20picks.json?token=secret12345",
+            AddonClient.resourceUrl(normalized, "catalog", "movie", "top/250 picks.json").toString(),
+        )
+        val longToken = "a".repeat(1200)
+        assertEquals(
+            "https://aiostreams.elfhosted.com/stremio/$longToken",
+            AddonClient.normalise("stremio://aiostreams.elfhosted.com/stremio/$longToken/manifest.json"),
+        )
+        val secrets = dev.relay.tv.data.SourceSecrets.of(listOf(normalized))
+        assertTrue(secrets.contains("secret12345"))
+    }
+
+    @Test fun dedupeCollapsesExactDuplicatesPreservesSameHostAndRemapsMeta() {
+        val rawDup1 = "https://pengu.uk/manifest.json"
+        val rawDup2 = "stremio://PENGU.UK/"
+        val torrentioRd = "https://torrentio.strem.fun/realdebrid=aaa"
+        val torrentioTb = "https://torrentio.strem.fun/torbox=bbb"
+
+        val legacyRawId = AddonClient.rawAddonIdentity(rawDup1)
+        val canonPenguId = AddonClient.addonIdentity("https://pengu.uk")
+        val rdId = AddonClient.addonIdentity(torrentioRd)
+        val tbId = AddonClient.addonIdentity(torrentioTb)
+
+        // Two distinct configs on the same host get distinct IDs and safe non-secret disambiguators.
+        assertTrue(rdId != tbId)
+        assertTrue(AddonClient.disambiguator(rdId).startsWith("#"))
+        assertEquals(5, AddonClient.disambiguator(rdId).length)
+
+        // One duplicate disabled + one enabled => surviving canonical entry stays enabled.
+        val legacyMeta = dev.relay.tv.data.AddonMeta(id = legacyRawId, name = "PenguPlay", lastCheckedAt = 1_000L)
+        val res = dev.relay.tv.data.AddonUrls.dedupe(
+            urls = listOf(rawDup1, rawDup2, torrentioRd, torrentioTb),
+            disabledIds = setOf(legacyRawId, rdId),
+            metas = mapOf(legacyRawId to legacyMeta, "orphan123456" to dev.relay.tv.data.AddonMeta(id = "orphan123456", name = "Gone")),
+        )
+        assertEquals(listOf("https://pengu.uk", torrentioRd, torrentioTb), res.urls)
+        assertEquals(setOf(rdId), res.disabledIds)
+        assertEquals(setOf(canonPenguId), res.metas.keys)
+        assertEquals("PenguPlay", res.metas[canonPenguId]?.name)
+        assertEquals(canonPenguId, res.metas[canonPenguId]?.id)
+
+        // When ALL collapsed copies were disabled, surviving entry stays disabled.
+        val allDisabled = dev.relay.tv.data.AddonUrls.dedupe(
+            urls = listOf(rawDup1, rawDup2),
+            disabledIds = setOf(legacyRawId, canonPenguId),
+        )
+        assertEquals(setOf(canonPenguId), allDisabled.disabledIds)
     }
 
     @Test fun aiostreamsCachedAndUncachedDirectUrlsGetAccurateReadiness() {

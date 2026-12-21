@@ -163,7 +163,8 @@ class StremioImport(client: OkHttpClient, private val base: HttpUrl = DEFAULT_BA
                 val transportUrl = obj["transportUrl"].str().orEmpty()
                 val manifestEl = obj["manifest"]
                 val manifest = manifestEl?.let { AddonClient.parseManifest(it) }
-                if (manifest == null || (!manifest.streams && !manifest.subtitles) || manifest.id.lowercase() in SKIP_IDS) {
+                val supported = manifest != null && (manifest.streams || manifest.subtitles || manifest.catalogs.isNotEmpty())
+                if (!supported || manifest.id.lowercase() in SKIP_IDS) {
                     skipped++
                     continue
                 }
