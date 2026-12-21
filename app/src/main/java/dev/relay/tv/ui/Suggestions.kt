@@ -43,6 +43,7 @@ class Suggestions(private val app: RelayApp) {
         val upNext: List<UpNext.Item> = emptyList(),
         val rows: Recommendations.Rows = Recommendations.Rows.EMPTY,
         val kidsByAge: Map<String, List<TitleRef>> = emptyMap(),
+        val addonRails: List<dev.relay.tv.data.ExternalRail> = emptyList(),
     )
 
     data class PersonMatches(
@@ -91,12 +92,17 @@ class Suggestions(private val app: RelayApp) {
         val s = app.store.settings
         val filter = filterFor(pid, app.session.restrict(s), s.hiddenCats)
         fun keep(p: Recommendations.Pick) = filter.ok(p.title)
+        val allowAddon = app.session.profile?.kids == false
         val out = last.copy(
             rows = Recommendations.Rows(
                 last.rows.forYou.filter(::keep),
                 last.rows.because.map { (seed, picks) -> seed to picks.filter(::keep) }.filter { it.second.isNotEmpty() },
             ),
             kidsByAge = last.kidsByAge.mapValues { (_, list) -> list.filter { filter.ok(it) } }.filterValues { it.isNotEmpty() },
+            addonRails = if (!allowAddon) emptyList() else last.addonRails.mapNotNull { r ->
+                val kept = r.items.filter { filter.ok(it) }
+                if (kept.isEmpty()) null else r.copy(items = kept)
+            },
         )
         staleMemo = Triple(last, stamp, out)
         return out
@@ -142,6 +148,7 @@ class Suggestions(private val app: RelayApp) {
     }
 
     private var job: Job? = null
+    private var addonJob: Job? = null
 
     private val episodes = EpisodeCache { provider() }
     private val episodeGate = Semaphore(2)
@@ -151,6 +158,7 @@ class Suggestions(private val app: RelayApp) {
     fun clearProvider() {
         episodes.clear()
         job?.cancel()
+        addonJob?.cancel()
         pendingBuild = null
         restoreTried.clear()
         lastGood = emptyMap()
@@ -220,6 +228,7 @@ class Suggestions(private val app: RelayApp) {
         val pid = app.session.profileId
         restoreLastGood(pid, stamp)
         job?.cancel()
+        addonJob?.cancel()
         pendingStamp = stamp
         val generation = providerGeneration()
         val build = ProfileRowBuild(pid)
@@ -229,13 +238,76 @@ class Suggestions(private val app: RelayApp) {
                 val next = withContext(Dispatchers.Default) { compute(stamp, pid) } ?: return@launch
                 if (generation == providerGeneration() && build.canPublish(app.session.profileId, pendingBuild) &&
                     stamp == Companion.stamp(app, app.store.favs(pid))) {
-                    state = next
-                    keepLastGood(pid, next)
+                    val isAdult = app.session.profile?.kids == false && app.catalog.kidsGate() == null
+                    val carried = if (isAdult) lastGood[slot(pid)]?.addonRails.orEmpty() else emptyList()
+                    val initial = if (carried.isEmpty()) next else next.copy(addonRails = carried)
+                    state = initial
+                    keepLastGood(pid, initial)
+                    if (isAdult) {
+                        launchAddonRails(stamp, pid, generation, build)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLog.w("Suggestions", "Couldn't work out Watch next", e)
+            }
+        }
+    }
+
+    private fun launchAddonRails(stamp: String, pid: String, generation: Long, build: ProfileRowBuild) {
+        val s = app.store.settings
+        val metas = app.store.addonMeta()
+        val hasCatalogAddons = s.addonUrls.any { base ->
+            val id = dev.relay.tv.data.AddonClient.addonIdentity(base)
+            id !in s.disabledAddonIds && metas[id]?.let { m ->
+                !m.configurationRequired && "catalog" in m.resources && m.catalogs.any { !it.requiresSearch }
+            } == true
+        }
+        if (!hasCatalogAddons) {
+            if (state.addonRails.isNotEmpty()) {
+                val cleared = state.copy(addonRails = emptyList())
+                state = cleared
+                keepLastGood(pid, cleared)
+            }
+            return
+        }
+        val restrict = app.session.restrict(s)
+        val langs = app.session.langRank(s)
+        val dismissed = app.store.dismissed(pid)
+        val allowTitle = allowed(restrict, s.hiddenCats)
+        val c = app.catalog
+        val movies = c.movies
+        val series = c.series
+        val imdbToTmdb = app.tmdb.cachedImdbToTmdb()
+        addonJob = app.appScope.launch {
+            try {
+                val rails = app.addonCatalogs.loadRails(
+                    addonUrls = s.addonUrls,
+                    disabledAddonIds = s.disabledAddonIds,
+                    addonMetas = metas,
+                    movies = movies,
+                    series = series,
+                    movieRef = { m -> TitleRef.of(m, c.movieLang(m.id), c.vodCatKindOf(m.categoryId)) },
+                    seriesRef = { sr -> TitleRef.of(sr, c.seriesLang(sr.id), c.seriesCatKindOf(sr.categoryId)) },
+                    imdbToTmdb = imdbToTmdb,
+                    allowed = allowTitle,
+                    dismissed = dismissed,
+                    langs = langs,
+                )
+                if (generation == providerGeneration() &&
+                    build.canPublish(app.session.profileId, pendingBuild) &&
+                    app.session.profile?.kids == false &&
+                    stamp == Companion.stamp(app, app.store.favs(pid))
+                ) {
+                    val updated = state.copy(addonRails = rails)
+                    state = updated
+                    lastGood = lastGood + (slot(pid) to updated)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.d("Suggestions", "Add-on catalog rails skipped: ${e.message}")
             }
         }
     }
@@ -602,6 +674,13 @@ class Suggestions(private val app: RelayApp) {
             val dis = "${disMap.size}:${disMap.values.maxOrNull() ?: 0L}"
             val marksMap = app.store.marks(pid)
             val marks = "${marksMap.size}:${marksMap.values.maxOfOrNull { it.at } ?: 0L}"
+            val metas = app.store.addonMeta()
+            val catalogSig = s.addonUrls.mapNotNull { base ->
+                val id = dev.relay.tv.data.AddonClient.addonIdentity(base)
+                if (id in s.disabledAddonIds) return@mapNotNull null
+                val m = metas[id] ?: return@mapNotNull null
+                if ("catalog" !in m.resources || m.catalogs.isEmpty()) null else "$id:${m.catalogs.size}:${m.lastOkAt}"
+            }.joinToString(",")
             return listOf(
                 pid, app.suggestions.providerGeneration(), hist, histList.size, favs.size, favs.firstOrNull()?.at ?: 0L, dis, marks,
                 app.catalog.libraryVersion, app.catalog.langVersion,
@@ -611,6 +690,7 @@ class Suggestions(private val app: RelayApp) {
                 s.hiddenCats.hashCode(), app.session.langOrder(s).joinToString(","),
                 // MDBList scores nudge the order.
                 s.ratingsKey.isNotBlank(),
+                catalogSig,
             ).joinToString("|")
         }
     }

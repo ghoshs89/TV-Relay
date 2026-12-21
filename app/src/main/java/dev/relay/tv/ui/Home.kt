@@ -783,8 +783,14 @@ fun HomeTab() {
             first.filter { it in saved } + (saved - first.toSet())
         }
     }
-    val rows = remember(baseRows, isKids, kidsByAge) {
-        if (!isKids || kidsByAge.isEmpty()) baseRows
+    val addonRails = remember(isKids, watchNext) {
+        if (isKids) emptyList() else watchNext?.addonRails.orEmpty()
+    }
+    val addonRailsByKey = remember(addonRails) {
+        addonRails.associateBy { "${HomeLayout.ADDON_CATALOG_PREFIX}${it.key}" }
+    }
+    val rows = remember(baseRows, isKids, kidsByAge, addonRailsByKey) {
+        val core = if (!isKids || kidsByAge.isEmpty()) baseRows
         else buildList {
             val ageRows = kidsByAge.keys.map { "${HomeLayout.KIDS_AGE_PREFIX}$it" }
             var placed = false
@@ -797,6 +803,8 @@ fun HomeTab() {
             }
             if (!placed) addAll(0, ageRows)
         }.distinct()
+        // Append async add-on catalog rails below built-in rows so late arrival never shifts viewport or steals TV focus.
+        if (isKids || addonRailsByKey.isEmpty()) core else (core + addonRailsByKey.keys).distinct()
     }
     // Capture a focused card before Compose unregisters it when a sync changes the shelf.
     val previousContinueKeys = remember(pid) { arrayOf(emptyList<String>()) }
@@ -875,6 +883,16 @@ fun HomeTab() {
                 HeroFocus.Title(t.name, image, t, reason = pick.reason)
             }
         }
+        "addonCat" -> {
+            val rowKey = heroKey.substringBefore('|')
+            val itemKey = heroKey.substringAfter('|', "")
+            addonRailsByKey[rowKey]?.let { ext ->
+                ext.items.firstOrNull { it.key == itemKey }?.let { t ->
+                    val image = if (t.tv) catalog.seriesById[t.id]?.cover else catalog.movieById[t.id]?.poster
+                    HeroFocus.Title(t.name, image, t, reason = ext.addonName)
+                }
+            }
+        }
         else -> hero
     }
     val visibleHero = currentHero?.takeIf {
@@ -950,6 +968,26 @@ fun HomeTab() {
             item(key = row, contentType = rowType) {
                 CompositionLocalProvider(LocalRowPivotKey provides row, LocalCinematicHome provides tv) {
                 when {
+                    row.startsWith(HomeLayout.ADDON_CATALOG_PREFIX) -> {
+                        val ext = addonRailsByKey[row]
+                        if (!isKids && ext != null && ext.items.isNotEmpty()) {
+                            Rail(ext.title, ext.items, key = { it.key }, state = app.ui.railState("home:$pid:$row")) { t ->
+                                val img = if (t.tv) catalog.seriesById[t.id]?.cover else catalog.movieById[t.id]?.poster
+                                val rt = posterScore(if (t.tv) "s" else "m", t.id)
+                                PosterCard(
+                                    t.name, img,
+                                    {
+                                        if (t.tv) catalog.seriesById[t.id]?.let { nav.push(Route.SeriesDetail(it)) }
+                                        else catalog.movieById[t.id]?.let { nav.push(Route.MovieDetail(it)) }
+                                    },
+                                    key = "$row|${t.key}", width = posterWidth, subtitle = t.year,
+                                    badge = rt?.first, badgeColor = rt?.second ?: Palette.accent,
+                                    onFocused = { hero = HeroFocus.Title(t.name, img, t, reason = ext.addonName) },
+                                    wide = if (tv) t else null,
+                                )
+                            }
+                        }
+                    }
                     row.startsWith(HomeLayout.KIDS_AGE_PREFIX) -> {
                         val band = row.removePrefix(HomeLayout.KIDS_AGE_PREFIX)
                         val list = kidsByAge[band].orEmpty()

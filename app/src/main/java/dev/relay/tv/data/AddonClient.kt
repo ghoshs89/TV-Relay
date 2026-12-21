@@ -43,6 +43,27 @@ class AddonClient(client: OkHttpClient) {
         .followSslRedirects(false)
         .build()
 
+    private val catalogHttp = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    data class CatalogItem(
+        val type: String,
+        val imdbId: String? = null,
+        val tmdbId: String? = null,
+        val name: String = "",
+        val year: String? = null,
+    )
+
+    sealed interface CatalogResult {
+        data class Ok(val items: List<CatalogItem>) : CatalogResult
+        data class Failed(val reason: String) : CatalogResult
+    }
+
     data class Manifest(
         val id: String,
         val name: String,
@@ -241,12 +262,33 @@ class AddonClient(client: OkHttpClient) {
             is StreamResult.Failed -> emptyList()
         }
 
+    /**
+     * Fetches a Stremio catalog (`/catalog/{type}/{id}.json`) with URL-encoded path segments, strict 1 MB cap,
+     * and bounded item parsing suitable for 32-bit Android TVs.
+     */
+    suspend fun fetchCatalog(base: String, type: String, catalogId: String): CatalogResult = withContext(Dispatchers.IO) {
+        val cleanType = type.trim().lowercase()
+        if (cleanType != "movie" && cleanType != "series") return@withContext CatalogResult.Failed("unsupported type")
+        val cleanId = catalogId.trim()
+        if (cleanId.isEmpty()) return@withContext CatalogResult.Failed("empty catalog id")
+        val url = resourceUrl(base, "catalog", cleanType, "$cleanId.json")
+            ?: return@withContext CatalogResult.Failed("not a web address")
+        when (val resp = fetch(catalogHttp, url.toString(), maxBytes = MAX_CATALOG_BYTES)) {
+            is FetchResult.Failed -> CatalogResult.Failed(safeError(resp.reason))
+            is FetchResult.Ok -> {
+                val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull()
+                    ?: return@withContext CatalogResult.Failed("bad response")
+                CatalogResult.Ok(parseCatalog(parsed, cleanType))
+            }
+        }
+    }
+
     private sealed interface FetchResult {
         data class Ok(val body: String) : FetchResult
         data class Failed(val reason: String, val retryAfterSec: Int? = null) : FetchResult
     }
 
-    private fun fetch(client: OkHttpClient, url: String): FetchResult {
+    private fun fetch(client: OkHttpClient, url: String, maxBytes: Long = MAX_BYTES): FetchResult {
         var current = url.toHttpUrlOrNull() ?: return FetchResult.Failed("not a web address")
         return try {
             var hops = 0
@@ -280,10 +322,10 @@ class AddonClient(client: OkHttpClient) {
                     }
                     if (!r.isSuccessful) return FetchResult.Failed("HTTP ${r.code}")
                     val body = r.body ?: return FetchResult.Failed("empty response")
-                    if (body.contentLength() > MAX_BYTES) return FetchResult.Failed("response too large")
+                    if (body.contentLength() > maxBytes) return FetchResult.Failed("response too large")
                     val src = body.source()
-                    src.request(MAX_BYTES + 1)
-                    if (src.buffer.size > MAX_BYTES) return FetchResult.Failed("response too large")
+                    src.request(maxBytes + 1)
+                    if (src.buffer.size > maxBytes) return FetchResult.Failed("response too large")
                     return FetchResult.Ok(src.buffer.readUtf8())
                 }
             }
@@ -302,8 +344,37 @@ class AddonClient(client: OkHttpClient) {
 
     companion object {
         private const val MAX_BYTES = 2L * 1024 * 1024
+        private const val MAX_CATALOG_BYTES = 1L * 1024 * 1024
+        private const val MAX_CATALOG_ITEMS = 60
         private const val MAX_REDIRECTS = 3
         val IMDB = Regex("^tt\\d{5,10}$")
+        private val TMDB_PREFIX = Regex("(?i)^tmdb:(\\d+)$")
+        private val YEAR_FOUR = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
+        fun parseCatalog(e: JsonElement, fallbackType: String): List<CatalogItem> {
+            val arr = e.at("metas").arr() ?: return emptyList()
+            val out = ArrayList<CatalogItem>(minOf(arr.size, MAX_CATALOG_ITEMS))
+            for (el in arr) {
+                val o = el as? JsonObject ?: continue
+                val type = (o["type"].str()?.trim()?.lowercase() ?: fallbackType)
+                if (type != "movie" && type != "series") continue
+                val rawId = o["id"].str()?.trim().orEmpty()
+                val explicitImdb = o["imdb_id"].str()?.trim()?.lowercase()?.takeIf { IMDB.matches(it) }
+                val idImdb = rawId.lowercase().takeIf { IMDB.matches(it) }
+                val imdbId = explicitImdb ?: idImdb
+                val tmdbFromId = TMDB_PREFIX.find(rawId)?.groupValues?.get(1)?.let { Tmdb.validTmdbId(it) }
+                val tmdbExplicit = o["tmdb_id"].str()?.let { Tmdb.validTmdbId(it) }
+                val tmdbId = tmdbExplicit ?: tmdbFromId
+                val name = o["name"].str()?.trim().orEmpty().take(120)
+                if (imdbId == null && tmdbId == null && name.isEmpty()) continue
+                val rawYear = o["releaseInfo"].str() ?: o["year"].str()
+                val year = rawYear?.let { YEAR_FOUR.find(it)?.groupValues?.get(1) }
+                out += CatalogItem(type = type, imdbId = imdbId, tmdbId = tmdbId, name = name, year = year)
+                if (out.size >= MAX_CATALOG_ITEMS) break
+            }
+            return out
+        }
+
         internal fun supportsSubtitles(meta: AddonMeta?, type: String): Boolean {
             if (meta == null) return true
             val types = meta.subtitleTypes ?: meta.types
