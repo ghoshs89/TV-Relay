@@ -90,8 +90,8 @@ class AddonCatalogsTest {
                 addonMetas = mapOf(id to meta),
                 movies = movies,
                 series = emptyList<Series>(),
-                movieRef = { m -> TitleRef.of(m, "en") },
-                seriesRef = { s -> TitleRef.of(s, "en") },
+                movieRef = { m -> TitleRef.of(m, "en", null) },
+                seriesRef = { s -> TitleRef.of(s, "en", null) },
                 // In-memory IMDb -> TMDB map resolves tt0133093 -> 603 with zero disk I/O.
                 imdbToTmdb = mapOf((false to "tt0133093") to "603"),
                 allowed = { true },
