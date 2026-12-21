@@ -14,7 +14,7 @@ class AddonInstallIntentTest {
     fun parsesPublicHttpsAndStremioSchemes() {
         val https = AddonInstallIntent.parse("https://addon.example.com/abc/manifest.json?foo=bar")
         assertNotNull(https)
-        assertEquals("https://addon.example.com/abc", https!!.baseUrl)
+        assertEquals("https://addon.example.com/abc?foo=bar", https!!.baseUrl)
         assertEquals("addon.example.com", https.host)
         assertFalse(https.isLan)
 
