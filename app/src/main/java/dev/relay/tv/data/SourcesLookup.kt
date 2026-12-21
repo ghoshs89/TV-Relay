@@ -139,6 +139,7 @@ class SourcesLookup(
         disabledAddonIds: Set<String> = emptySet(),
         addonMetas: Map<String, AddonMeta> = emptyMap(),
         onUpdate: (List<Source>) -> Unit = {},
+        onMeta: (AddonMeta) -> Unit = {},
     ): Pair<List<Source>, Report> {
         val started = System.nanoTime()
         val failures = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -161,7 +162,7 @@ class SourcesLookup(
 
         val streamAddons = addonUrls.filter { base ->
             val id = AddonClient.addonIdentity(base)
-            id !in disabledAddonIds && !isSubtitleOnlyMeta(addonMetas[id])
+            id !in disabledAddonIds && !isNonStreamMeta(addonMetas[id])
         }
 
         var imdbFrom = if (q.imdbId != null) "TMDB" else null
@@ -184,7 +185,9 @@ class SourcesLookup(
                     val name = if (cachedName != null) {
                         cachedName
                     } else {
-                        val m = (addons.manifest(base) as? AddonClient.ManifestCheck.Ok)?.manifest
+                        val checked = addons.manifest(base) as? AddonClient.ManifestCheck.Ok
+                        checked?.meta?.let(onMeta)
+                        val m = checked?.manifest
                         if (m != null && !m.streams) return@async
                         m?.name?.also { n -> synchronized(cacheLock) { addonNames[base] = n } } ?: "Add-on"
                     }
@@ -426,6 +429,7 @@ class SourcesLookup(
         addonUrls: List<String>,
         disabledAddonIds: Set<String> = emptySet(),
         addonMetas: Map<String, AddonMeta> = emptyMap(),
+        onMeta: (AddonMeta) -> Unit = {},
     ): List<String> {
         val out = ArrayList<String>()
         fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
@@ -451,17 +455,28 @@ class SourcesLookup(
                 out += "$knownName · $host: disabled"
                 continue
             }
-            if (isSubtitleOnlyMeta(addonMetas[id])) {
-                val knownName = addonMetas[id]?.name?.takeIf { it.isNotBlank() } ?: "Add-on"
-                out += "$knownName · $host: subtitles only"
-                continue
-            }
             val t0 = System.nanoTime()
             when (val m = addons.manifest(base)) {
-                is AddonClient.ManifestCheck.Rejected -> out += "Add-on · $host: ${m.reason}"
+                is AddonClient.ManifestCheck.Rejected -> {
+                    val now = System.currentTimeMillis()
+                    val prev = addonMetas[id]
+                    onMeta(
+                        (prev ?: AddonMeta(id = id, name = host)).copy(
+                            lastCheckedAt = now,
+                            lastError = AddonClient.safeError(m.reason),
+                        ),
+                    )
+                    out += "Add-on · $host: ${m.reason}"
+                }
                 is AddonClient.ManifestCheck.Ok -> {
+                    m.meta?.let(onMeta)
                     if (!m.manifest.streams) {
-                        out += "${m.manifest.name} · $host: OK, subtitles only (${ms(t0)} ms)"
+                        val kindLabel = when {
+                            m.manifest.catalogs.isNotEmpty() && m.manifest.subtitles -> "${m.manifest.catalogs.size} catalog(s) + subtitles"
+                            m.manifest.catalogs.isNotEmpty() -> "${m.manifest.catalogs.size} catalog(s)"
+                            else -> "subtitles only"
+                        }
+                        out += "${m.manifest.name} · $host: OK, $kindLabel (${ms(t0)} ms)"
                         continue
                     }
                     val types = m.manifest.types
@@ -775,7 +790,7 @@ class SourcesLookup(
         return sb.toString()
     }
 
-    private fun isSubtitleOnlyMeta(meta: AddonMeta?): Boolean =
+    private fun isNonStreamMeta(meta: AddonMeta?): Boolean =
         meta != null && meta.resources.isNotEmpty() && "stream" !in meta.resources
 
     companion object {

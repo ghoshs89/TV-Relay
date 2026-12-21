@@ -258,6 +258,14 @@ data class Settings(
 )
 
 @Serializable
+data class AddonCatalogSummary(
+    val type: String,
+    val id: String,
+    val name: String = "",
+    val requiresSearch: Boolean = false,
+)
+
+@Serializable
 data class AddonMeta(
     val id: String,
     val name: String = "",
@@ -277,6 +285,7 @@ data class AddonMeta(
     val subtitleTypes: List<String>? = null,
     val subtitlePrefixes: List<String>? = null,
     val manifestId: String = "",
+    val catalogs: List<AddonCatalogSummary> = emptyList(),
 )
 
 /** A programme the viewer wants to be told about when it starts. Times are as shown in the guide. */

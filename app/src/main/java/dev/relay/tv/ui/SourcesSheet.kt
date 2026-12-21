@@ -195,6 +195,7 @@ fun rememberSources(key: Any?, runtimeSec: Int?, initiallyOpen: Boolean = false,
                 },
                 disabledAddonIds = s.disabledAddonIds,
                 addonMetas = app.store.addonMeta(),
+                onMeta = { app.store.setAddonMeta(it.id, it) },
             )
             state.report = report
             AppLog.d("Sources", report.logLine(safeLogKey(key)))

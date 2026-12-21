@@ -59,6 +59,7 @@ class AddonClient(client: OkHttpClient) {
         val configurationRequired: Boolean = false,
         val subtitleTypes: List<String>? = null,
         val subtitlePrefixes: List<String>? = null,
+        val catalogs: List<AddonCatalogSummary> = emptyList(),
     )
 
     @Serializable
@@ -83,9 +84,9 @@ class AddonClient(client: OkHttpClient) {
 
     suspend fun manifest(base: String): ManifestCheck = withContext(Dispatchers.IO) {
         configurePageHint(base)?.let { return@withContext ManifestCheck.Rejected(it) }
-        val url = "$base/manifest.json".toHttpUrlOrNull() ?: return@withContext ManifestCheck.Rejected("Not a web address")
+        val url = resourceUrl(base, "manifest.json") ?: return@withContext ManifestCheck.Rejected("Not a web address")
         when (val resp = fetch(manifestHttp, url.toString())) {
-            is FetchResult.Failed -> ManifestCheck.Rejected(resp.reason, resp.retryAfterSec)
+            is FetchResult.Failed -> ManifestCheck.Rejected(safeError(resp.reason), resp.retryAfterSec)
             is FetchResult.Ok -> {
                 if (looksLikeHtml(resp.body)) {
                     return@withContext ManifestCheck.Rejected(
@@ -96,19 +97,21 @@ class AddonClient(client: OkHttpClient) {
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
                 val m = parseManifest(parsed)
                     ?: return@withContext ManifestCheck.Rejected("Not a Stremio add-on manifest")
-                if (!m.streams && !m.subtitles) {
+                val hasCatalogs = "catalog" in m.resources && m.catalogs.isNotEmpty()
+                if (!m.streams && !m.subtitles && !hasCatalogs) {
                     val reason = if (m.metadataOnly) {
-                        "${m.name} is a metadata/catalog add-on and doesn't offer streams—paste your AIOStreams manifest URL instead."
+                        "${m.name} is a metadata-only add-on with no streams, catalogs, or subtitles."
                     } else {
-                        "${m.name} doesn't offer streams or subtitles"
+                        "${m.name} doesn't offer streams, catalogs, or subtitles"
                     }
                     ManifestCheck.Rejected(reason)
                 } else {
                     val now = System.currentTimeMillis()
-                    val compatible = (m.streams || m.subtitles) && !m.configurationRequired
+                    val compatible = (m.streams || m.subtitles || hasCatalogs) && !m.configurationRequired
                     val note = when {
                         m.configurationRequired -> "Configuration required"
-                        !m.streams && m.subtitles -> "Subtitles only"
+                        !m.streams && !hasCatalogs && m.subtitles -> "Subtitles only"
+                        !m.streams && hasCatalogs && !m.subtitles -> "Catalogs only"
                         else -> ""
                     }
                     val meta = AddonMeta(
@@ -130,6 +133,7 @@ class AddonClient(client: OkHttpClient) {
                         lastCheckedAt = now,
                         lastOkAt = now,
                         lastError = "",
+                        catalogs = m.catalogs,
                     )
                     ManifestCheck.Ok(m, meta)
                 }
@@ -153,8 +157,9 @@ class AddonClient(client: OkHttpClient) {
         if (!IMDB.matches(imdbId)) return@withContext StreamResult.Ok(emptyList())
         val id = if (series && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
         val type = if (series) "series" else "movie"
-        when (val resp = fetch(streamHttp, "$base/stream/$type/$id.json")) {
-            is FetchResult.Failed -> StreamResult.Failed(resp.reason)
+        val url = resourceUrl(base, "stream", type, "$id.json") ?: return@withContext StreamResult.Failed("not a web address")
+        when (val resp = fetch(streamHttp, url.toString())) {
+            is FetchResult.Failed -> StreamResult.Failed(safeError(resp.reason))
             is FetchResult.Ok -> {
                 val parsed = runCatching { Jsons.json.parseToJsonElement(resp.body) }.getOrNull()
                     ?: return@withContext StreamResult.Failed("bad response")
@@ -196,7 +201,8 @@ class AddonClient(client: OkHttpClient) {
             return@withContext SubtitleBatch(error = "invalid title ID")
         if (!supportsSubtitles(meta, type)) return@withContext SubtitleBatch(error = "unsupported")
         val id = if (type == "series") "$imdbId:$season:$episode" else imdbId
-        val resp = fetch(streamHttp, "$base/subtitles/$type/$id.json")
+        val url = resourceUrl(base, "subtitles", type, "$id.json") ?: return@withContext SubtitleBatch(error = "invalid address")
+        val resp = fetch(streamHttp, url.toString())
         if (resp is FetchResult.Failed) return@withContext SubtitleBatch(error = resp.reason.substringBefore(" ("))
         val parsed = runCatching { Jsons.json.parseToJsonElement((resp as FetchResult.Ok).body) }.getOrNull()
         val arr = parsed?.at("subtitles").arr() ?: return@withContext SubtitleBatch(error = "invalid response")
@@ -341,32 +347,50 @@ class AddonClient(client: OkHttpClient) {
         }
 
         /**
-         * The add-on's base address from what a user pasted: `stremio://` becomes `https://`, a trailing
-         * `/manifest.json` (with or without query parameters) or `/` is dropped. Plain `http` is accepted only for
-         * addresses on the home network. Null when it can't be an add-on address.
+         * The add-on's base address from what a user pasted: `stremio://` becomes `https://` (or `http://` for LAN
+         * hosts), a trailing `/manifest.json` or `/` is dropped, and non-empty query parameters are preserved safely
+         * so query-based tokens are never silently truncated. Plain `http` is accepted only on the home network.
          */
         fun normalise(raw: String, isPrivateHost: (String) -> Boolean = ::privateHost): String? {
-            var s = raw.trim()
-            if (s.startsWith("stremio://", ignoreCase = true)) s = "https://" + s.substring("stremio://".length)
+            var s = raw.trim().trim('"', '\'')
+            val isStremio = s.startsWith("stremio://", ignoreCase = true)
+            if (isStremio) s = "https://" + s.substring("stremio://".length)
             val parsed = s.toHttpUrlOrNull() ?: return null
             if (parsed.scheme == "http" && !isPrivateHost(parsed.host)) return null
-            val rawPath = parsed.encodedPath
-            val hadManifest = MANIFEST_SUFFIX.containsMatchIn(rawPath)
-            val cleanPath = MANIFEST_SUFFIX.replace(rawPath, "").trimEnd('/')
+            val scheme = if (isStremio && isLanHost(parsed.host)) "http" else parsed.scheme
+            val cleanPath = MANIFEST_SUFFIX.replace(parsed.encodedPath, "").trimEnd('/')
             val rebuilt = parsed.newBuilder()
+                .scheme(scheme)
                 .encodedPath(cleanPath.ifEmpty { "/" })
-                .apply {
-                    if (hadManifest || parsed.query != null) query(null)
-                    fragment(null)
-                }
+                .fragment(null)
                 .build()
                 .toString()
-                .trimEnd('/')
-            return rebuilt
+            return if (parsed.encodedQuery == null) rebuilt.trimEnd('/') else rebuilt
         }
+
+        /**
+         * Builds an add-on resource URL by URL-encoding every path segment and preserving any query parameters
+         * attached to [base].
+         */
+        fun resourceUrl(base: String, vararg segments: String): HttpUrl? {
+            val parsed = base.toHttpUrlOrNull() ?: return null
+            val cleanPath = MANIFEST_SUFFIX.replace(parsed.encodedPath, "").trimEnd('/')
+            val b = parsed.newBuilder()
+                .encodedPath(cleanPath.ifEmpty { "/" })
+                .fragment(null)
+            for (seg in segments) b.addPathSegment(seg)
+            return b.build()
+        }
+
+        /** Redacts any secret URL/token fragments and caps an error message for storage or UI display. */
+        fun safeError(reason: String): String =
+            AppLog.redact(reason).replace(Regex("\\s+"), " ").trim().take(120)
 
         /** "Torrentio · torrentio.strem.fun": what Relay shows for an add-on; never the full address. */
         fun displayName(name: String, base: String): String = "$name · " + (base.toHttpUrlOrNull()?.host ?: "add-on")
+
+        /** Safe non-secret 4-hex disambiguator derived from [addonIdentity], shown when 2+ add-ons share a host. */
+        fun disambiguator(addonId: String): String = "#${addonId.take(4)}"
 
         /** A literal private (home network) address or `.local` name; no DNS lookup. */
         fun privateHost(host: String): Boolean {
@@ -412,11 +436,17 @@ class AddonClient(client: OkHttpClient) {
             val name = o["name"].str() ?: id
             val types = o["types"].arr()?.mapNotNull { it.str() }.orEmpty()
             val resources = o["resources"].arr().orEmpty()
-            val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }
+            val resourceNames = resources.mapNotNull { r -> r.str() ?: (r as? JsonObject)?.get("name").str() }.distinct()
             val streams = resourceNames.any { it == "stream" }
             val subtitles = resourceNames.any { it == "subtitles" }
+            val catalogs = parseManifestCatalogs(o["catalogs"])
+            val finalResources = if (catalogs.isNotEmpty() && "catalog" !in resourceNames) {
+                resourceNames + "catalog"
+            } else {
+                resourceNames
+            }
             val resource = resources.filterIsInstance<JsonObject>().firstOrNull { it["name"].str() == "subtitles" }
-            val metadataOnly = !streams && resourceNames.any { it == "meta" || it == "catalog" }
+            val metadataOnly = !streams && !subtitles && catalogs.isEmpty() && finalResources.any { it == "meta" || it == "catalog" }
             val hints = o["behaviorHints"] as? JsonObject
             val configurable = hints?.get("configurable")?.flag() == true
             val configurationRequired = hints?.get("configurationRequired")?.flag() == true
@@ -436,11 +466,35 @@ class AddonClient(client: OkHttpClient) {
                 version = version,
                 description = description,
                 logo = logo,
-                resources = resourceNames,
+                resources = finalResources,
                 idPrefixes = idPrefixes,
                 configurable = configurable,
                 configurationRequired = configurationRequired,
+                catalogs = catalogs,
             )
+        }
+
+        private fun parseManifestCatalogs(el: JsonElement?): List<AddonCatalogSummary> {
+            val arr = el.arr() ?: return emptyList()
+            val out = ArrayList<AddonCatalogSummary>()
+            val seen = HashSet<String>()
+            for (item in arr) {
+                val obj = item as? JsonObject ?: continue
+                val type = obj["type"].str()?.trim()?.lowercase() ?: continue
+                if (type != "movie" && type != "series") continue
+                val id = obj["id"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val key = "$type:$id"
+                if (!seen.add(key)) continue
+                val name = obj["name"].str()?.trim().orEmpty().take(60)
+                val extra = obj["extra"].arr().orEmpty()
+                val requiresSearch = extra.any { ex ->
+                    val eo = ex as? JsonObject ?: return@any false
+                    eo["name"].str() == "search" && eo["isRequired"]?.flag() == true
+                }
+                out += AddonCatalogSummary(type = type, id = id.take(120), name = name, requiresSearch = requiresSearch)
+                if (out.size >= 32) break
+            }
+            return out
         }
 
         /**
@@ -467,14 +521,20 @@ class AddonClient(client: OkHttpClient) {
             infoHash?.lowercase()?.takeIf { HASH.matches(it) }
                 ?: url.toHttpUrlOrNull()?.encodedPath?.let { HASH_IN_PATH.find(it)?.groupValues?.get(1)?.lowercase() }
 
+        /** Legacy raw-URL 12-hex hash (before canonical normalization), used only for Store init migration. */
+        internal fun rawAddonIdentity(raw: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.trim().trimEnd('/').toByteArray(Charsets.UTF_8))
+            return digest.take(6).joinToString("") { "%02x".format(it) }
+        }
+
         /**
-         * Stable, secret-free 12-hex identifier for one configured add-on address so two configurations sharing
-         * the same manifest name (such as two AIOStreams URLs) never collide on stream IDs or Compose row keys.
+         * Stable, secret-free 12-hex identifier for one configured add-on address (normalized before hashing) so two
+         * configurations sharing the same manifest name or host never collide on stream IDs, disabled state, or keys.
          */
         fun addonIdentity(base: String): String {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(base.trim().trimEnd('/').toByteArray(Charsets.UTF_8))
-            return digest.take(6).joinToString("") { "%02x".format(it) }
+            val canonical = normalise(base) ?: base.trim().trimEnd('/')
+            return rawAddonIdentity(canonical)
         }
 
         fun parseStreams(e: JsonElement, addonName: String, addonId: String = addonName): List<Source> {

@@ -14,8 +14,14 @@ object SourceSecrets {
         val out = ArrayList<String>()
         for (u in addonUrls) {
             out += u
+            val parsed = u.toHttpUrlOrNull() ?: continue
             // Path pieces long enough to be a key or an encoded configuration.
-            u.toHttpUrlOrNull()?.pathSegments?.filter { it.length >= 12 }?.let(out::addAll)
+            parsed.pathSegments.filter { it.length >= 12 }.let(out::addAll)
+            // Query strings and parameter values that may carry auth tokens or API keys.
+            parsed.encodedQuery?.takeIf { it.length >= 12 }?.let(out::add)
+            for (i in 0 until parsed.querySize) {
+                parsed.queryParameterValue(i)?.takeIf { it.length >= 8 }?.let(out::add)
+            }
         }
         return out + links
     }
@@ -24,6 +30,63 @@ object SourceSecrets {
     fun remember(link: String) {
         if (links.size > 50) links.clear()
         links += link
+    }
+}
+
+/** Canonical URL deduplication and metadata/disabled-ID remapping for configured add-ons. */
+object AddonUrls {
+    data class DedupeResult(
+        val urls: List<String>,
+        val disabledIds: Set<String>,
+        val metas: Map<String, AddonMeta>,
+        val changed: Boolean,
+    )
+
+    /**
+     * Normalizes [urls], collapses exact canonical duplicates preserving first occurrence, keeps the surviving
+     * entry enabled if ANY collapsed duplicate was enabled (only disabled if ALL collapsed copies were disabled),
+     * and remaps legacy raw-URL [metas] keys to canonical [AddonClient.addonIdentity] keys before pruning orphans.
+     */
+    fun dedupe(
+        urls: List<String>,
+        disabledIds: Set<String>,
+        metas: Map<String, AddonMeta> = emptyMap(),
+    ): DedupeResult {
+        val outUrls = ArrayList<String>(urls.size)
+        val enabledByCanonId = LinkedHashMap<String, Boolean>()
+        val bestMetaByCanonId = LinkedHashMap<String, AddonMeta>()
+
+        for (raw in urls) {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) continue
+            val canon = AddonClient.normalise(trimmed) ?: trimmed.trimEnd('/')
+            val rawId = AddonClient.rawAddonIdentity(raw)
+            val canonId = AddonClient.addonIdentity(canon)
+
+            if (canonId !in enabledByCanonId) {
+                outUrls += canon
+                enabledByCanonId[canonId] = false
+            }
+            val copyDisabled = rawId in disabledIds || canonId in disabledIds
+            if (!copyDisabled) {
+                // Surviving entry stays enabled if ANY collapsed copy was enabled.
+                enabledByCanonId[canonId] = true
+            }
+
+            // Pick the freshest cached metadata among rawId and canonId for this canonical URL.
+            for (candidateKey in listOf(canonId, rawId)) {
+                val m = metas[candidateKey] ?: continue
+                val remapped = if (m.id == canonId) m else m.copy(id = canonId)
+                val existing = bestMetaByCanonId[canonId]
+                if (existing == null || remapped.lastCheckedAt > existing.lastCheckedAt) {
+                    bestMetaByCanonId[canonId] = remapped
+                }
+            }
+        }
+
+        val nextDisabled = enabledByCanonId.filterValues { enabled -> !enabled }.keys.toSet()
+        val changed = outUrls != urls || nextDisabled != disabledIds || bestMetaByCanonId != metas
+        return DedupeResult(outUrls, nextDisabled, bestMetaByCanonId, changed)
     }
 }
 
@@ -91,7 +154,8 @@ object SourcesIntake {
                 lines += "Removed add-on · $host"
             }
             form.addons.isNotBlank() -> {
-                val planned = if (form.replaceAddons) ArrayList<String>() else form.existingAddons.toMutableList()
+                val baseExisting = AddonUrls.dedupe(form.existingAddons, emptySet()).urls
+                val planned = if (form.replaceAddons) ArrayList<String>() else baseExisting.toMutableList()
                 val kept = ArrayList<String>()
                 for (raw in form.addons.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
                     val hint = AddonClient.configurePageHint(raw)
@@ -134,7 +198,7 @@ object SourcesIntake {
         return KeysResult(lines, changed = true)
     }
 
-    /** Validates and appends stream-capable add-ons imported from a Stremio or Nuvio account, respecting the add-on limit. */
+    /** Validates and appends supported add-ons imported from a Stremio or Nuvio account, respecting the add-on limit. */
     suspend fun mergeImported(
         existingAddons: List<String>,
         imported: List<StremioImport.ImportedAddon>,
@@ -143,13 +207,15 @@ object SourcesIntake {
         sourceName: String = "Stremio",
     ): KeysResult {
         if (imported.isEmpty()) {
-            return KeysResult(listOf("No stream add-ons found in that $sourceName account."), changed = false)
+            return KeysResult(listOf("No supported add-ons found in that $sourceName account."), changed = false)
         }
         val lines = ArrayList<String>()
-        val planned = existingAddons.toMutableList()
+        val baseExisting = AddonUrls.dedupe(existingAddons, emptySet()).urls
+        val planned = baseExisting.toMutableList()
         val kept = ArrayList<String>()
         for (item in imported) {
-            if (item.baseUrl in planned) {
+            val canon = AddonClient.normalise(item.baseUrl) ?: continue
+            if (canon in planned) {
                 lines += "Already saved: ${item.name} · ${item.host}"
                 continue
             }
@@ -157,10 +223,10 @@ object SourcesIntake {
                 lines += "Skipped ${item.name} · ${item.host}: limit of ${AddonClient.MAX_ADDONS} add-ons reached"
                 continue
             }
-            when (val c = checkAddon(item.baseUrl)) {
+            when (val c = checkAddon(canon)) {
                 is AddonCheck.Ok -> {
-                    planned += item.baseUrl
-                    kept += item.baseUrl
+                    planned += canon
+                    kept += canon
                     lines += "Imported: ${c.name} · ${item.host}"
                 }
                 is AddonCheck.Rejected -> lines += "Skipped ${item.host}: ${c.reason}"

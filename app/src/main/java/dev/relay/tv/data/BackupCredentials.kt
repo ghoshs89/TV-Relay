@@ -26,18 +26,19 @@ class SourceCredentials(
     fun isEmpty(): Boolean = tmdb == null && ratings == null && torbox == null && addons == null && xmltvUrl == null
 
     fun applyTo(settings: Settings, replaceAddons: Boolean): Settings {
-        val urls = when {
+        val combined = when {
             addons == null -> settings.addonUrls
             replaceAddons -> addons
-            else -> (settings.addonUrls + addons).distinct()
+            else -> settings.addonUrls + addons
         }
-        require(urls.size <= AddonClient.MAX_ADDONS) { "Too many add-ons. Remove an add-on on this device first." }
+        val deduped = AddonUrls.dedupe(combined, settings.disabledAddonIds)
+        require(deduped.urls.size <= AddonClient.MAX_ADDONS) { "Too many add-ons. Remove an add-on on this device first." }
         return settings.copy(
             tmdbKey = tmdb ?: settings.tmdbKey,
             ratingsKey = ratings ?: settings.ratingsKey,
             torboxKey = torbox ?: settings.torboxKey,
-            addonUrls = urls,
-            disabledAddonIds = settings.disabledAddonIds.intersect(urls.map(AddonClient::addonIdentity).toSet()),
+            addonUrls = deduped.urls,
+            disabledAddonIds = deduped.disabledIds,
             xmltvUrl = xmltvUrl ?: settings.xmltvUrl,
         )
     }
